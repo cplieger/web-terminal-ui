@@ -10,16 +10,12 @@ interface SoundEvent {
   readonly id: string;
   readonly sound?: unknown;
   readonly soundSeq?: number;
-  /** The `timeStamp` of the event that carried it: the engine status client's
-   *  `receivedAt`. */
-  readonly receivedAt?: number;
 }
 
 /** One page's DECPS player. */
 export interface SoundPlayer {
   /** Schedule the event's notes; true when at least one note was accepted. A
-   *  sound that is not playable now, or has no `receivedAt` at or after the
-   *  gesture that last unlocked sound, is dropped, never queued. */
+   *  sound that is not playable now is dropped, never queued. */
   deliver(ev: SoundEvent): boolean;
   /** The session left the page: stop its notes. Its dedupe state and the part
    *  of its budget already played stay, so a session the page re-admits under
@@ -71,7 +67,6 @@ type AudioContextCtorLike = new () => AudioContextLike;
 export interface GestureLike {
   readonly type: string;
   readonly isTrusted: boolean;
-  readonly timeStamp: number;
   readonly key?: string;
   readonly pointerType?: string;
 }
@@ -203,9 +198,6 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
   let ctx: AudioContextLike | undefined;
   let offState: Unsubscribe | undefined;
   let needsGesture = true;
-  // Every loss sets needsGesture, so the gesture that clears it is later than
-  // any loss, and a sound older than it predates the user's return.
-  let unlockedAt = 0;
   let destroyed = false;
   let offActivation: Unsubscribe | undefined;
 
@@ -314,13 +306,7 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
     if (!current) {
       return;
     }
-    if (needsGesture) {
-      needsGesture = false;
-      // A message the browser received before this gesture can be dispatched
-      // after it (https://html.spec.whatwg.org/multipage/server-sent-events.html#dispatchMessage),
-      // but its timeStamp stays older than this one.
-      unlockedAt = ev.timeStamp;
-    }
+    needsGesture = false;
     // Not awaited: statechange reports the start, and a resume() settling after
     // a loss must not stand in for the gesture the loss requires.
     current.resume().catch(() => undefined);
@@ -451,8 +437,7 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
         return false;
       }
       const notes = admit(ev);
-      const fresh = ev.receivedAt !== undefined && ev.receivedAt >= unlockedAt;
-      if (notes === undefined || needsGesture || !fresh || ctx?.state !== "running") {
+      if (notes === undefined || needsGesture || ctx?.state !== "running") {
         return false;
       }
       return play(ctx, ev.id, notes);

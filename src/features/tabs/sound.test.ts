@@ -1,6 +1,6 @@
-// tabs feature: a session sounds only while the tabs model holds it, and a
-// sound received before the unlocking gesture never plays. The SoundEnv is the
-// fake, because a test cannot dispatch a trusted gesture.
+// tabs feature: a session sounds only while the tabs model holds it, and the
+// unlocking gesture leaves the status stream open. The SoundEnv is the fake,
+// because a test cannot dispatch a trusted gesture.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
@@ -211,7 +211,6 @@ const CHIME = [
 /** One 7 s note, long enough to still be playing when the test acts. */
 const LONG = [{ volume: 3, duration: 224, note: 13 }];
 
-/** A status carrying a sound, received now by the fake's clock. */
 function withSound(id: string, sound: unknown, soundSeq: number): SessionStatus {
   const title = id === "s1" ? "one" : "two";
   return {
@@ -221,7 +220,6 @@ function withSound(id: string, sound: unknown, soundSeq: number): SessionStatus 
     status: "idle",
     sound,
     soundSeq,
-    receivedAt: fake().clock.t * 1000,
   } as SessionStatus;
 }
 
@@ -374,7 +372,7 @@ describe("tabs: sounds from the status stream", () => {
     ["the first gesture", false],
     ["the gesture after an audio interruption", true],
   ])(
-    "across %s, a sound received before it stays silent and its notification posts once",
+    "across %s, the stream stays open, a sound before it stays silent and each notification posts once",
     async (_name, interrupted) => {
       const posts: string[] = [];
       vi.stubGlobal(
@@ -402,26 +400,30 @@ describe("tabs: sounds from the status stream", () => {
       }
       const streams = wire.streams.length;
       const stream = wire.streams.at(-1);
-      fake().clock.t = 1;
+      stream?.callbacks.onStatus(
+        number({ ...withSound("s2", CHIME, 1), notification: "Task finished", notificationSeq: 1 }),
+      );
+      expect(oscillators()).toBe(0);
+      expect(posts).toEqual(["Task finished"]);
       const inFlight = number({
-        ...withSound("s2", CHIME, 1),
-        notification: "Task finished",
-        notificationSeq: 1,
+        id: "s2",
+        title: "two",
+        createdAt: "2",
+        status: "idle",
+        notification: "Needs input",
+        notificationSeq: 2,
       });
-      fake().clock.t = 2;
+
       fake().gesture();
       fake().ctx().setState("running");
       expect(wire.streams).toHaveLength(streams);
       expect(stream?.closed).toBe(false);
-
       stream?.callbacks.onStatus(inFlight);
-      expect(oscillators()).toBe(0);
-      expect(posts).toEqual(["Task finished"]);
+      expect(posts).toEqual(["Task finished", "Needs input"]);
 
-      fake().clock.t = 3;
       stream?.callbacks.onStatus(number(withSound("s2", CHIME, 2)));
       expect(oscillators()).toBe(3);
-      expect(posts).toEqual(["Task finished"]);
+      expect(posts).toEqual(["Task finished", "Needs input"]);
     },
   );
 

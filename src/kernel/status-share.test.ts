@@ -1,6 +1,7 @@
 // kernel/status-share.ts tests: the one-stream-per-path rule, the fan-out, the
 // two ways a stream is closed (the last subscriber leaving, and dispose), the
-// suspend and restore a page freeze or return drives.
+// suspend and restore a page freeze or return drives, and a stream that fails
+// to open.
 
 import { describe, it, expect, vi } from "vitest";
 import type { SessionStatus, StatusStreamCallbacks } from "@cplieger/web-terminal-engine";
@@ -324,8 +325,8 @@ describe("status share: suspend and restore", () => {
     f.gesture();
     f.ctx().setState("running");
     const sound = [{ volume: 3, duration: 5, note: 13 }];
-    const stale = { ...status("s1"), sound, soundSeq: 1, receivedAt: 0 };
-    const fresh = { ...status("s1"), sound, soundSeq: 2, receivedAt: 0 };
+    const stale = { ...status("s1"), sound, soundSeq: 1 };
+    const fresh = { ...status("s1"), sound, soundSeq: 2 };
     old?.callbacks.onStatus(stale);
     expect(f.ctx().oscillators).toHaveLength(0);
     streams[1]?.callbacks.onStatus(fresh);

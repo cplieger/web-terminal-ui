@@ -151,7 +151,6 @@ export interface FakeSoundEnv {
   /** Set to make the constructor throw. */
   ctorThrows: boolean;
   activation: boolean | undefined;
-  /** A trusted event whose `timeStamp` is the clock's time in ms, as DOM's is. */
   fire(type: string, init?: Partial<GestureLike>, target?: Target): void;
   /** A trusted, qualifying key press. */
   gesture(): void;
@@ -192,7 +191,7 @@ export function fakeSoundEnv(opts: { ctor?: boolean } = {}): FakeSoundEnv {
       now: () => clock.t,
     },
     fire(type, init = {}, target = "doc") {
-      const ev: GestureLike = { type, isTrusted: true, timeStamp: clock.t * 1000, ...init };
+      const ev: GestureLike = { type, isTrusted: true, ...init };
       for (const r of registered.filter((x) => x.target === target && x.type === type)) {
         r.handler(ev);
       }
