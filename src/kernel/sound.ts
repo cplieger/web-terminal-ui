@@ -198,6 +198,10 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
   let ctx: AudioContextLike | undefined;
   let offState: Unsubscribe | undefined;
   let needsGesture = true;
+  // Whether the page has seen the context running since the last loss. A
+  // context still resuming after a gesture is not a loss; one seen running and
+  // now not is, whichever of deliver and statechange observes it first.
+  let reached = false;
   let destroyed = false;
   let offActivation: Unsubscribe | undefined;
 
@@ -257,7 +261,15 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
   function lose(): void {
     cancel();
     needsGesture = true;
+    reached = false;
     arm();
+  }
+
+  function leave(c: AudioContextLike): void {
+    lose();
+    if (c.state === "closed") {
+      discard();
+    }
   }
 
   function discard(): void {
@@ -282,13 +294,11 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
         return;
       }
       if (made.state === "running") {
+        reached = true;
         disarmIfRunning();
         return;
       }
-      lose();
-      if (made.state === "closed") {
-        discard();
-      }
+      leave(made);
     };
     made.addEventListener("statechange", onState);
     offState = () => {
@@ -307,6 +317,7 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
       return;
     }
     needsGesture = false;
+    reached = current.state === "running";
     // Not awaited: statechange reports the start, and a resume() settling after
     // a loss must not stand in for the gesture the loss requires.
     current.resume().catch(() => undefined);
@@ -437,9 +448,16 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
         return false;
       }
       const notes = admit(ev);
-      if (notes === undefined || needsGesture || ctx?.state !== "running") {
+      if (notes === undefined || needsGesture || !ctx) {
         return false;
       }
+      if (ctx.state !== "running") {
+        if (reached) {
+          leave(ctx);
+        }
+        return false;
+      }
+      reached = true;
       return play(ctx, ev.id, notes);
     },
     silence(id): void {

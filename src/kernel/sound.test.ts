@@ -176,6 +176,33 @@ describe("sound: interruption", () => {
     expect(play(player, "a", 1, chime)).toBe(true);
   });
 
+  it("a delivery that sees the interruption before statechange cancels and re-arms at once", () => {
+    const { f, player, ctx } = unlocked();
+    expect(play(player, "a", 1, [n(3, 224, 13)])).toBe(true);
+    f.clock.t = 1;
+    ctx.renderState("interrupted");
+    expect(play(player, "a", 2, chime)).toBe(false);
+    expect(ctx.live()).toHaveLength(0);
+    expect(f.armed("keydown")).toBe(true);
+    f.clock.t = 2;
+    ctx.renderState("running");
+    expect(play(player, "a", 3, chime)).toBe(false);
+    ctx.setState("running");
+    ctx.setState("running");
+    expect(play(player, "a", 4, chime)).toBe(false);
+    f.gesture();
+    expect(play(player, "a", 5, chime)).toBe(true);
+  });
+
+  it("a delivery while the first gesture's resume() is pending is dropped without a loss", () => {
+    const { f, player } = setup();
+    f.gesture();
+    expect(play(player, "a", 1, chime)).toBe(false);
+    f.ctx().setState("running");
+    expect(f.armed("keydown")).toBe(false);
+    expect(play(player, "a", 2, chime)).toBe(true);
+  });
+
   it("a spontaneous running after an interruption, before any tap, leaves a fresh sound dropped", () => {
     const { player, ctx } = unlocked();
     ctx.setState("interrupted");

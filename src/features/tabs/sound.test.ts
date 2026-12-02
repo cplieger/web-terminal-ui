@@ -427,6 +427,46 @@ describe("tabs: sounds from the status stream", () => {
     },
   );
 
+  it("two distinct batches the browser hands over after the return tap both play, and their notification posts once", async () => {
+    const posts: string[] = [];
+    vi.stubGlobal(
+      "Notification",
+      class {
+        static permission = "granted";
+        onclick = null;
+        constructor(_title: string, options?: { body?: string }) {
+          posts.push(options?.body ?? "");
+        }
+        close = (): void => undefined;
+      },
+    );
+    const monitorFeature = activityMonitor();
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    term = await mountTerminal(root, {
+      features: () => [monitorFeature, tabs({ activityMonitor: monitorFeature })],
+    });
+    await until(() => chips(root).length === server.list.length);
+    const number = engineNumbering();
+    unlock();
+    fake().ctx().setState("interrupted");
+    const queued = [
+      number({ ...withSound("s2", CHIME, 1), notification: "Task finished", notificationSeq: 1 }),
+      number(withSound("s2", CHIME, 2)),
+    ];
+
+    fake().gesture();
+    fake().ctx().setState("running");
+    const stream = wire.streams.at(-1);
+    for (const status of queued) {
+      stream?.callbacks.onStatus(status);
+    }
+    expect(oscillators()).toBe(6);
+    expect(posts).toEqual(["Task finished"]);
+    stream?.callbacks.onStatus(queued[1] as SessionStatus);
+    expect(oscillators()).toBe(6);
+  });
+
   it("builds no player when tabs has no status monitor", async () => {
     const root = document.createElement("div");
     document.body.appendChild(root);

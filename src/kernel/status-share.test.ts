@@ -376,4 +376,41 @@ describe("status share: a stream that fails to open", () => {
     expect(bad.onStatus).toHaveBeenCalledTimes(1);
     logged.mockRestore();
   });
+
+  it("a restore failure whose onError subscribes to a later path opens that path once and closes it once", () => {
+    const failing = new Set<string>();
+    const { share, streams } = harness(failing);
+    let late: (() => void) | undefined;
+    const bad = {
+      onStatus: vi.fn(),
+      onError: () => {
+        late = share.subscribe("/good", { onStatus: vi.fn() });
+      },
+    };
+    share.suspend();
+    share.subscribe("/bad", bad);
+    const unsubscribeGood = share.subscribe("/good", { onStatus: vi.fn() });
+    failing.add("/bad");
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    share.restore();
+    logged.mockRestore();
+
+    const good = only(streams);
+    expect(good.path).toBe("/good");
+    unsubscribeGood();
+    late?.();
+    expect(good.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("a restore failure whose onError suspends the share opens no later path", () => {
+    const failing = new Set(["/bad"]);
+    const { share, streams } = harness(failing);
+    share.suspend();
+    share.subscribe("/bad", { onStatus: vi.fn(), onError: () => share.suspend() });
+    share.subscribe("/good", { onStatus: vi.fn() });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    share.restore();
+    logged.mockRestore();
+    expect(streams).toHaveLength(0);
+  });
 });

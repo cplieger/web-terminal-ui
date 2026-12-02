@@ -87,8 +87,19 @@ export function createStatusShare(connect: StatusConnector): StatusShare {
     shared.stream = self.stream;
   }
 
+  // A subscriber's onError can subscribe, unsubscribe or suspend, so each path
+  // is checked again before its open: opening a path that already has a stream
+  // would orphan that stream's only handle.
   function openAll(): void {
-    for (const [path, shared] of streams) {
+    for (const [path, shared] of [...streams]) {
+      if (
+        suspended ||
+        streams.get(path) !== shared ||
+        shared.subscribers.size === 0 ||
+        shared.stream
+      ) {
+        continue;
+      }
       try {
         open(path, shared);
       } catch (err) {
