@@ -306,6 +306,7 @@ export function createEngineFake(fakeOpts: EngineFakeOptions = {}): EngineFake {
       pendingInputBytes: vi.fn(() => 0),
       holdInput: vi.fn(() => () => undefined),
       sendEphemeral: vi.fn(() => true),
+      sendEphemeralOnly: vi.fn(() => true),
       setClientFocus: vi.fn(),
       sendResize: vi.fn(() => {
         const size = consumer?.computeSize();
