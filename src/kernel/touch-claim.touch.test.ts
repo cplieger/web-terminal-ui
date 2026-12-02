@@ -407,3 +407,18 @@ describe("a touch the session switch interrupted", () => {
     expect(answers).toEqual([true, false]);
   });
 });
+
+describe("a plain tap with tracking off", () => {
+  it("focuses the input when a reconnect makes the modes unknown and known again while the finger is down", async () => {
+    const m = await mountTracking();
+    fake.announceModes({ mouseMode: 0 });
+    const t = performance.now();
+    pointer("pointerdown", m.row, Y, t);
+    touch("touchstart", m.row, Y, t, true);
+    fake.modes().setKnown(false);
+    fake.modes().setKnown(true);
+    pointer("pointerup", m.row, Y, t + 40);
+    const end = touch("touchend", m.row, Y, t + 40, false);
+    expect([end.defaultPrevented, document.activeElement]).toEqual([false, m.input]);
+  });
+});
