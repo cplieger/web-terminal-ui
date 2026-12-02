@@ -386,6 +386,12 @@ export interface ShellContext {
    *  that has already opened has its `onOpen` called at once, since the stream
    *  carries only future changes and the open is what a consumer resyncs on. */
   subscribeStatus(path: string, callbacks: StatusStreamCallbacks): Unsubscribe;
+  /** Close every status stream and open a fresh one per path at once, for the
+   *  same subscribers, whose `onOpen` fires again. A message the browser queued
+   *  on a closed stream is never delivered, so a consumer can fence off what the
+   *  server sent before a moment such as a user's gesture. Does nothing while
+   *  the page is frozen or hidden in the back-forward cache. */
+  reopenStatus(): void;
   /** The page's one browser notifier. A feature reports the events it sees
    *  through `deliver`, a notification-capable session through `arm` and a user
    *  gesture through `gesture`; the terminal decides whether to post and when to

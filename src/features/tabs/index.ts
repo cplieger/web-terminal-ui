@@ -474,7 +474,14 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       const tablist = ctx.tablist();
       const monitor = opts.activityMonitor ? ctx.use(opts.activityMonitor) : undefined;
       // Sounds ride the status stream, so a page without a monitor builds no player.
-      const sounds = monitor ? createSoundPlayer(browserSoundEnv(doc)) : undefined;
+      // The unlock reopens it, so a sound sent before the gesture never plays after it.
+      const sounds = monitor
+        ? createSoundPlayer(browserSoundEnv(doc), {
+            onUnlock: () => {
+              ctx.shell.reopenStatus();
+            },
+          })
+        : undefined;
       if (sounds) {
         ctx.defer(() => {
           sounds.destroy();
@@ -681,6 +688,19 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // after it: the commit decided those changes, so they are not inputs.
       const raisedInCommit: ((m: TabsModel) => TabsModel)[] = [];
 
+      // A session's sound stops the moment the model lets it go, whichever input
+      // removed it and whether or not a commit ever built its chip.
+      function setModel(next: TabsModel): void {
+        const prev = model;
+        model = next;
+        if (sounds) {
+          for (const id of prev.sessions.keys()) {
+            if (!next.sessions.has(id)) {
+              sounds.silence(id);
+            }
+          }
+        }
+      }
       function update(f: (m: TabsModel) => TabsModel): void {
         if (tornDown()) {
           return;
@@ -689,7 +709,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           raisedInCommit.push(f);
           return;
         }
-        model = f(model);
+        setModel(f(model));
       }
       /** A server or page fact: committed in the next frame with whatever else lands in it. */
       function serverInput(f: (m: TabsModel) => TabsModel): void {
@@ -4015,7 +4035,6 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           endEdit();
         }
         ctx.shell.notifications.forget(t.id);
-        sounds?.forget(t.id);
         bannerSeq.delete(t.id);
         t.aria.remove();
         // A live drag holds references to chips, so tell it first.
@@ -4176,10 +4195,10 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           applying = null;
         }
         committed = next;
-        model = step.model;
+        setModel(step.model);
         switchHint = null;
         for (const f of raisedInCommit.splice(0)) {
-          model = f(model);
+          setModel(f(model));
           scheduleCommit();
         }
         for (const reel of reels) {

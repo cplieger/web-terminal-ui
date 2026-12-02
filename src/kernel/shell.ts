@@ -882,6 +882,9 @@ function createShellInto(
     },
     attention,
     subscribeStatus: (path, callbacks) => statusShare.subscribe(path, callbacks),
+    reopenStatus: () => {
+      statusShare.reopen();
+    },
     notifications,
     split,
     restoreSplit: (committed, selected) =>

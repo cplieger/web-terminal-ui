@@ -1,6 +1,5 @@
-// A recording Web Audio and page-event stand-in for kernel/sound.ts: the
-// player's whole SoundEnv, driven by a test clock shared by the audio and
-// player timelines.
+// A recording Web Audio and page-event stand-in for kernel/sound.ts, on one
+// test clock; a context's audio clock advances only while it runs.
 
 import type { GestureLike, SoundEnv } from "../kernel/sound.js";
 
@@ -77,9 +76,13 @@ export class FakeAudioContext {
   closes = 0;
   rejectResume = false;
   private readonly listeners = new Set<() => void>();
+  private audioAt = 0;
+  private runningSince = 0;
   constructor(private readonly clock: Clock) {}
   get currentTime(): number {
-    return this.clock.t;
+    return this.state === "running"
+      ? this.audioAt + this.clock.t - this.runningSince
+      : this.audioAt;
   }
   createOscillator(): FakeOscillator {
     const osc = new FakeOscillator();
@@ -111,10 +114,20 @@ export class FakeAudioContext {
   }
   /** Move to `state` and fire `statechange`, as the browser does. */
   setState(state: string): void {
-    this.state = state;
+    this.renderState(state);
     for (const l of [...this.listeners]) {
       l();
     }
+  }
+  /** Move to `state` without firing `statechange`: rendering stopped or
+   *  started before the page's task observes it. */
+  renderState(state: string): void {
+    if (this.state === "running" && state !== "running") {
+      this.audioAt = this.currentTime;
+    } else if (this.state !== "running" && state === "running") {
+      this.runningSince = this.clock.t;
+    }
+    this.state = state;
   }
   /** Oscillators not cancelled, in creation order. */
   live(): FakeOscillator[] {

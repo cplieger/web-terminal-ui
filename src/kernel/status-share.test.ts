@@ -14,10 +14,14 @@ interface FakeStream {
   readonly close: ReturnType<typeof vi.fn>;
 }
 
-/** A share over a recording connector: every stream it opened, oldest first. */
-function harness(): { share: StatusShare; streams: FakeStream[] } {
+/** A share over a recording connector: every stream it opened, oldest first.
+ *  A path in `failing` throws on open, as EventSource does on a bad URL. */
+function harness(failing = new Set<string>()): { share: StatusShare; streams: FakeStream[] } {
   const streams: FakeStream[] = [];
   const share = createStatusShare((path, callbacks) => {
+    if (failing.has(path)) {
+      throw new SyntaxError(`bad URL ${path}`);
+    }
     const close = vi.fn();
     streams.push({ path, callbacks, close });
     return { close };
@@ -326,5 +330,94 @@ describe("status share: suspend and restore", () => {
     expect(f.ctx().oscillators).toHaveLength(0);
     streams[1]?.callbacks.onStatus(fresh);
     expect(f.ctx().oscillators).toHaveLength(1);
+  });
+});
+
+describe("status share: reopen", () => {
+  it("closes every stream, opens a fresh one per path, and forwards nothing from the old", () => {
+    const { share, streams } = harness();
+    const a = { onStatus: vi.fn(), onOpen: vi.fn() };
+    share.subscribe("/events", a);
+    const old = streams[0];
+    old?.callbacks.onOpen?.();
+    share.reopen();
+    expect(old?.close).toHaveBeenCalledTimes(1);
+    expect(streams).toHaveLength(2);
+    old?.callbacks.onStatus(status("s1"));
+    expect(a.onStatus).not.toHaveBeenCalled();
+    share.subscribe("/events", { onStatus: vi.fn(), onOpen: vi.fn() });
+    streams[1]?.callbacks.onOpen?.();
+    expect(a.onOpen).toHaveBeenCalledTimes(2);
+    streams[1]?.callbacks.onStatus(status("s1"));
+    expect(a.onStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("does nothing while suspended", () => {
+    const { share, streams } = harness();
+    share.subscribe("/events", { onStatus: vi.fn() });
+    share.suspend();
+    share.reopen();
+    expect(streams).toHaveLength(1);
+    share.restore();
+    expect(streams).toHaveLength(2);
+  });
+
+  it("a sound the browser queued on the old stream never plays after the reopen", () => {
+    const { share, streams } = harness();
+    const f = fakeSoundEnv();
+    const player = createSoundPlayer(f.env, { onUnlock: () => share.reopen() });
+    share.subscribe("/events", { onStatus: (s) => player.deliver(s) });
+    const queued = streams[0];
+    f.gesture();
+    f.ctx().setState("running");
+    const sound = [{ volume: 3, duration: 5, note: 13 }];
+    queued?.callbacks.onStatus({ ...status("s1"), sound, soundSeq: 1 });
+    expect(f.ctx().oscillators).toHaveLength(0);
+    streams[1]?.callbacks.onStatus({ ...status("s1"), sound, soundSeq: 2 });
+    expect(f.ctx().oscillators).toHaveLength(1);
+  });
+});
+
+describe("status share: a stream that fails to open", () => {
+  it("a failed first open propagates, keeps no entry, and the next subscribe opens", () => {
+    const failing = new Set(["/bad"]);
+    const { share, streams } = harness(failing);
+    const refused = { onStatus: vi.fn() };
+    expect(() => share.subscribe("/bad", refused)).toThrow(SyntaxError);
+    failing.clear();
+    const a = { onStatus: vi.fn() };
+    share.subscribe("/bad", a);
+    expect(streams.map((s) => s.path)).toEqual(["/bad"]);
+    streams[0]?.callbacks.onStatus(status("s1"));
+    expect(a.onStatus).toHaveBeenCalledTimes(1);
+    expect(refused.onStatus).not.toHaveBeenCalled();
+  });
+
+  it("restore opens the other paths, reports the failure to that path's subscribers, and retries it later", () => {
+    const failing = new Set<string>();
+    const { share, streams } = harness(failing);
+    const bad = { onStatus: vi.fn(), onError: vi.fn() };
+    const good = { onStatus: vi.fn(), onError: vi.fn() };
+    share.suspend();
+    share.subscribe("/bad", bad);
+    share.subscribe("/good", good);
+    failing.add("/bad");
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(() => {
+      share.restore();
+    }).not.toThrow();
+    expect(logged).toHaveBeenCalled();
+    expect(bad.onError).toHaveBeenCalledTimes(1);
+    expect(good.onError).not.toHaveBeenCalled();
+    expect(streams.map((s) => s.path)).toEqual(["/good"]);
+    streams[0]?.callbacks.onStatus(status("s1"));
+    expect(good.onStatus).toHaveBeenCalledTimes(1);
+
+    failing.clear();
+    share.subscribe("/bad", { onStatus: vi.fn() });
+    expect(streams.map((s) => s.path)).toEqual(["/good", "/bad"]);
+    streams[1]?.callbacks.onStatus(status("s2"));
+    expect(bad.onStatus).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
   });
 });

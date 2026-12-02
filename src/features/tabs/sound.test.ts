@@ -1,21 +1,40 @@
-// tabs feature: a session's DECPS sound reaches the page's player only while the
-// tabs model holds that session, and a removal the page acts on stops it. The
-// player's own rules are kernel/sound.test.ts's; here its SoundEnv is the fake,
-// because a test cannot dispatch a trusted gesture.
+// tabs feature: a session sounds only while the tabs model holds it, and the
+// unlock reopens the status stream. The SoundEnv is the fake, because a test
+// cannot dispatch a trusted gesture.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SessionStatus } from "@cplieger/web-terminal-engine";
+import type * as Engine from "@cplieger/web-terminal-engine";
+import type { SessionStatus, StatusStreamCallbacks } from "@cplieger/web-terminal-engine";
 import { tabs } from "./index.js";
 import { CLOSE_TOMBSTONE_MS } from "./model.js";
 import { engineNumbering } from "./test-helpers/sessions-server.js";
 import { mountTerminal } from "../../test-helpers/mount.js";
 import { fakeSoundEnv, type FakeSoundEnv } from "../../test-helpers/fake-audio.js";
 import type { TerminalFeature, TerminalHandle } from "../../kernel/types.js";
-import type { ActivityMonitorApi } from "../activity-monitor.js";
+import { activityMonitor, type ActivityMonitorApi } from "../activity-monitor.js";
 import { presetSingle } from "../../presets/single.js";
 import type * as Sound from "../../kernel/sound.js";
 
 const audio = vi.hoisted(() => ({ fake: undefined as FakeSoundEnv | undefined, envs: 0 }));
+const wire = vi.hoisted(() => ({
+  streams: [] as { callbacks: StatusStreamCallbacks; closed: boolean }[],
+}));
+
+vi.mock("@cplieger/web-terminal-engine", async (importActual) => {
+  const actual = await importActual<typeof Engine>();
+  return {
+    ...actual,
+    connectStatusStream: (_path: string, callbacks: StatusStreamCallbacks) => {
+      const stream = { callbacks, closed: false };
+      wire.streams.push(stream);
+      return {
+        close: () => {
+          stream.closed = true;
+        },
+      };
+    },
+  };
+});
 
 vi.mock("../../kernel/sound.js", async (importActual) => {
   const actual = await importActual<typeof Sound>();
@@ -129,6 +148,7 @@ let term: TerminalHandle | undefined;
 beforeEach(() => {
   audio.fake = fakeSoundEnv();
   audio.envs = 0;
+  wire.streams.length = 0;
   server = {
     list: [
       { id: "s1", title: "one", createdAt: "1", status: "idle" },
@@ -274,6 +294,38 @@ describe("tabs: sounds from the status stream", () => {
     expect(oscillators()).toBe(1);
   });
 
+  it("a failed close re-admitted after the tombstone keeps the budget it already spent", async () => {
+    server.deleteStatus = 500;
+    const monitor = fakeMonitor();
+    const root = await mount(monitor);
+    unlock();
+    monitor.emit(withSound("s2", LONG, 1));
+    fake().clock.t = 7;
+    closeTab(root, 1);
+    await until(() => chips(root).length === 1);
+    expect(chips(root)).toHaveLength(1);
+
+    passTombstone();
+    fake().clock.t = 23;
+    monitor.emit(withSound("s2", LONG, 2));
+    expect(oscillators()).toBe(1);
+    monitor.emit(withSound("s2", CHIME, 3));
+    expect(oscillators()).toBe(4);
+  });
+
+  it("stops a new session's sound when it is removed before any commit builds its chip", async () => {
+    const monitor = fakeMonitor();
+    const root = await mount(monitor);
+    unlock();
+    monitor.emit({ ...withSound("s3", LONG, 1), title: "three", createdAt: "3" });
+    const playing = fake().ctx().oscillators[0];
+    expect(playing?.cancelled).toBe(false);
+    monitor.emit({ id: "s3", removed: true } as SessionStatus);
+    expect(playing?.cancelled).toBe(true);
+    await until(() => false, 5);
+    expect(chips(root)).toHaveLength(2);
+  });
+
   it("plays again for a session a reconcile re-adds after a failed close", async () => {
     server.deleteStatus = 500;
     const monitor = fakeMonitor();
@@ -315,6 +367,37 @@ describe("tabs: sounds from the status stream", () => {
     await until(() => chips(root).length === 2);
     expect(chips(root)).toHaveLength(2);
   });
+
+  it.each([
+    ["the first gesture", false],
+    ["the gesture after an audio interruption", true],
+  ])(
+    "%s reopens the status stream, so a sound queued before it never plays",
+    async (_name, interrupted) => {
+      const monitorFeature = activityMonitor();
+      const root = document.createElement("div");
+      document.body.appendChild(root);
+      term = await mountTerminal(root, {
+        features: () => [monitorFeature, tabs({ activityMonitor: monitorFeature })],
+      });
+      await until(() => chips(root).length === server.list.length);
+      const number = engineNumbering();
+      if (interrupted) {
+        unlock();
+        fake().ctx().setState("interrupted");
+      }
+      const opened = wire.streams.length;
+      const queued = wire.streams.at(-1);
+      fake().gesture();
+      fake().ctx().setState("running");
+      expect(queued?.closed).toBe(true);
+      expect(wire.streams).toHaveLength(opened + 1);
+      queued?.callbacks.onStatus(number(withSound("s2", CHIME, 1)));
+      expect(oscillators()).toBe(0);
+      wire.streams.at(-1)?.callbacks.onStatus(number(withSound("s2", CHIME, 2)));
+      expect(oscillators()).toBe(3);
+    },
+  );
 
   it("builds no player when tabs has no status monitor", async () => {
     const root = document.createElement("div");

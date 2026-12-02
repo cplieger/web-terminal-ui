@@ -15,15 +15,22 @@ export interface StatusShare {
    *  one's unsubscribe closes it; a subscriber joining a stream that has already
    *  opened has its `onOpen` called at once, since the stream carries only future
    *  changes and that subscriber missed the open it would resync on. A callback
-   *  that throws is logged and never propagated, from this call as from the stream. */
+   *  that throws is logged and never propagated, from this call as from the stream.
+   *  When the path has no stream, because its last open threw, this call opens
+   *  it; a throw from that open propagates and leaves this subscriber out. */
   subscribe(path: string, callbacks: StatusStreamCallbacks): Unsubscribe;
   /** The page is freezing or leaving: close every stream and forward nothing a
    *  closed stream still delivers. Subscriptions stay. Idempotent. */
   suspend(): void;
   /** Reopen each subscribed path after `suspend()`, for the same subscribers,
-   *  whose `onOpen` fires when the fresh stream opens. Does nothing unless
-   *  suspended. */
+   *  whose `onOpen` fires when the fresh stream opens. A path whose open throws
+   *  calls its subscribers' `onError` and opens again on its next `subscribe`;
+   *  the other paths open regardless. Does nothing unless suspended. */
   restore(): void;
+  /** Close every stream and open a fresh one per path at once, for the same
+   *  subscribers, forwarding nothing the closed streams still deliver; a failed
+   *  open is handled as in `restore()`. Does nothing while suspended. */
+  reopen(): void;
   /** Close every stream. A later unsubscribe releases nothing and throws nothing. */
   dispose(): void;
 }
@@ -56,7 +63,7 @@ function fanOut(
 export function createStatusShare(connect: StatusConnector): StatusShare {
   const streams = new Map<string, SharedStream>();
   let suspended = false;
-  // Raised by suspend() and dispose(). A stream's callbacks forward only while
+  // Raised by suspend(), reopen() and dispose(). A stream's callbacks forward only while
   // the generation they opened under is current: a callback the browser queued
   // before a freeze must not reach a subscriber after the return.
   let generation = 0;
@@ -86,15 +93,32 @@ export function createStatusShare(connect: StatusConnector): StatusShare {
     });
   }
 
-  function entry(path: string): SharedStream {
-    const existing = streams.get(path);
-    if (existing) {
-      return existing;
+  function openAll(): void {
+    for (const [path, shared] of streams) {
+      try {
+        open(path, shared);
+      } catch (err) {
+        shared.stream = undefined;
+        console.error("web-terminal-ui: status stream failed to open", path, err);
+        fanOut(shared.subscribers, (cb) => cb.onError?.());
+      }
     }
-    const shared: SharedStream = { subscribers: new Set(), stream: undefined, opened: false };
-    streams.set(path, shared);
-    if (!suspended) {
-      open(path, shared);
+  }
+
+  function closeAll(): void {
+    generation += 1;
+    for (const shared of streams.values()) {
+      shared.stream?.close();
+      shared.stream = undefined;
+      shared.opened = false;
+    }
+  }
+
+  function entry(path: string): SharedStream {
+    let shared = streams.get(path);
+    if (!shared) {
+      shared = { subscribers: new Set(), stream: undefined, opened: false };
+      streams.set(path, shared);
     }
     return shared;
   }
@@ -103,6 +127,17 @@ export function createStatusShare(connect: StatusConnector): StatusShare {
     subscribe(path, callbacks) {
       const shared = entry(path);
       shared.subscribers.add(callbacks);
+      if (!suspended && !shared.stream) {
+        try {
+          open(path, shared);
+        } catch (err) {
+          shared.subscribers.delete(callbacks);
+          if (shared.subscribers.size === 0) {
+            streams.delete(path);
+          }
+          throw err;
+        }
+      }
       if (shared.opened) {
         deliver(callbacks, (cb) => cb.onOpen?.());
       }
@@ -123,21 +158,21 @@ export function createStatusShare(connect: StatusConnector): StatusShare {
         return;
       }
       suspended = true;
-      generation += 1;
-      for (const shared of streams.values()) {
-        shared.stream?.close();
-        shared.stream = undefined;
-        shared.opened = false;
-      }
+      closeAll();
     },
     restore() {
       if (!suspended) {
         return;
       }
       suspended = false;
-      for (const [path, shared] of streams) {
-        open(path, shared);
+      openAll();
+    },
+    reopen() {
+      if (suspended) {
+        return;
       }
+      closeAll();
+      openAll();
     },
     dispose() {
       generation += 1;

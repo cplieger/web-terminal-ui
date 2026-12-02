@@ -17,8 +17,10 @@ export interface SoundPlayer {
   /** Schedule the event's notes; true when at least one note was accepted. A
    *  sound that is not playable now is dropped, never queued. */
   deliver(ev: SoundEvent): boolean;
-  /** The session is gone: stop its notes and drop its dedupe and budget state. */
-  forget(id: string): void;
+  /** The session left the page: stop its notes. Its dedupe state and the part
+   *  of its budget already played stay, so a session the page re-admits under
+   *  the same id neither replays a sound nor gets a fresh budget. */
+  silence(id: string): void;
   /** Stop every note, keeping dedupe and budget state. */
   stop(): void;
   /** Remove every listener and close the audio context. */
@@ -175,8 +177,11 @@ interface Voice {
 
 interface Held {
   readonly id: string;
-  /** Audio time the note ends. */
+  /** Audio times the note starts and ends. */
+  readonly start: number;
   readonly end: number;
+  /** The note's entry in its session's budget. */
+  readonly interval: Interval;
   /** Absent for a rest or a zero-volume note, which only occupies time. */
   readonly voice: Voice | undefined;
 }
@@ -185,7 +190,15 @@ function overlap(iv: Interval, from: number, to: number): number {
   return Math.max(0, Math.min(iv.end, to) - Math.max(iv.start, from));
 }
 
-export function createSoundPlayer(env: SoundEnv): SoundPlayer {
+/** Hooks a player's owner supplies. */
+export interface SoundPlayerOptions {
+  /** Called in the gesture's task each time a gesture unlocks sound: the first
+   *  one, and the first after each loss. A status message the browser queued
+   *  before the gesture can run after it, so the owner restarts delivery there. */
+  onUnlock?: () => void;
+}
+
+export function createSoundPlayer(env: SoundEnv, opts: SoundPlayerOptions = {}): SoundPlayer {
   const lastSeq = new Map<string, number>();
   const budget = new Map<string, Interval[]>();
   let held: Held[] = [];
@@ -206,31 +219,36 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
     disconnect(h);
   }
 
-  function cutIntervals(): void {
-    const now = env.now();
-    for (const [id, list] of budget) {
-      const kept: Interval[] = [];
-      for (const iv of list) {
-        iv.end = Math.min(iv.end, now);
-        if (iv.end > iv.start) {
-          kept.push(iv);
-        }
+  /** Stop the notes `drop` selects, charging each what the audio clock played:
+   *  it stops with rendering, which the page can observe much later. */
+  function cut(drop: (h: Held) => boolean): void {
+    const played = ctx?.currentTime;
+    const touched = new Set<string>();
+    held = held.filter((h) => {
+      if (!drop(h)) {
+        return true;
       }
+      release(h);
+      const elapsed = played === undefined ? 0 : Math.max(0, Math.min(played, h.end) - h.start);
+      h.interval.end = h.interval.start + elapsed;
+      touched.add(h.id);
+      return false;
+    });
+    for (const id of touched) {
+      const kept = (budget.get(id) ?? []).filter((iv) => iv.end > iv.start);
       if (kept.length > 0) {
         budget.set(id, kept);
       } else {
         budget.delete(id);
       }
     }
+    if (playing && !held.some((h) => h.id === playing?.id)) {
+      playing = undefined;
+    }
   }
 
   function cancel(): void {
-    for (const h of held) {
-      release(h);
-    }
-    held = [];
-    playing = undefined;
-    cutIntervals();
+    cut(() => true);
   }
 
   function arm(): void {
@@ -296,7 +314,10 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
     if (!current) {
       return;
     }
-    needsGesture = false;
+    if (needsGesture) {
+      needsGesture = false;
+      opts.onUnlock?.();
+    }
     // Not awaited: statechange reports the start, and a resume() settling after
     // a loss must not stand in for the gesture the loss requires.
     current.resume().catch(() => undefined);
@@ -404,7 +425,7 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
       if (held.length >= MAX_HELD_NOTES || end > t0 + LOOK_AHEAD_S || !fitsBudget(list, interval)) {
         break;
       }
-      held.push({ id, end, voice: schedule(c, n, at, end) });
+      held.push({ id, start: at, end, interval, voice: schedule(c, n, at, end) });
       list.push(interval);
       at = end;
       accepted += 1;
@@ -432,19 +453,8 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
       }
       return play(ctx, ev.id, notes);
     },
-    forget(id): void {
-      held = held.filter((h) => {
-        if (h.id !== id) {
-          return true;
-        }
-        release(h);
-        return false;
-      });
-      if (playing?.id === id) {
-        playing = undefined;
-      }
-      budget.delete(id);
-      lastSeq.delete(id);
+    silence(id): void {
+      cut((h) => h.id === id);
     },
     stop: cancel,
     destroy(): void {

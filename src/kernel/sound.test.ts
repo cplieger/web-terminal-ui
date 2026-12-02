@@ -485,6 +485,32 @@ describe("sound: look-ahead and budget", () => {
     expect(play(player, "a", 2, [n(3, ticks, 13)])).toBe(accepted);
   });
 
+  it("an interruption the page observes late charges only what the audio clock played", () => {
+    const { f, player, ctx } = unlocked();
+    play(player, "a", 1, [n(3, 224, 13)]);
+    f.clock.t = 1;
+    ctx.renderState("interrupted");
+    f.clock.t = 6;
+    ctx.setState("interrupted");
+    f.clock.t = 7;
+    ctx.setState("running");
+    f.gesture();
+    expect(play(player, "a", 2, [n(3, 224, 13)])).toBe(true);
+  });
+
+  it("an interruption the page observes late still charges a note it played whole", () => {
+    const { f, player, ctx } = unlocked();
+    play(player, "a", 1, [n(3, 224, 13)]);
+    f.clock.t = 1;
+    ctx.renderState("interrupted");
+    f.clock.t = 6;
+    ctx.setState("interrupted");
+    f.clock.t = 7;
+    ctx.setState("running");
+    f.gesture();
+    expect(play(player, "a", 2, [n(3, 225, 13)])).toBe(false);
+  });
+
   it("a note played whole still counts after a later interruption", () => {
     const { f, player, ctx } = unlocked();
     play(player, "a", 1, [n(3, 224, 13)]);
@@ -519,25 +545,58 @@ describe("sound: look-ahead and budget", () => {
   });
 });
 
-describe("sound: forget and stop", () => {
-  it("forget() stops that session's sources and starts it fresh", () => {
-    const { player, ctx } = unlocked();
-    play(player, "a", 1, chime);
-    play(player, "a", 2, [n(3, 200, 13)]);
-    player.forget("a");
+describe("sound: onUnlock", () => {
+  it("fires on the gesture that unlocks, not on a later one, and again after a loss", () => {
+    const f = fakeSoundEnv();
+    const onUnlock = vi.fn();
+    createSoundPlayer(f.env, { onUnlock });
+    f.fire("keydown", { key: "Escape" });
+    expect(onUnlock).not.toHaveBeenCalled();
+    f.gesture();
+    expect(onUnlock).toHaveBeenCalledTimes(1);
+    f.gesture();
+    expect(onUnlock).toHaveBeenCalledTimes(1);
+    f.ctx().setState("running");
+    f.ctx().setState("interrupted");
+    f.gesture();
+    expect(onUnlock).toHaveBeenCalledTimes(2);
+    f.fire("freeze");
+    f.gesture();
+    expect(onUnlock).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("sound: silence and stop", () => {
+  it("silence() stops that session's sources, frees the slot, and keeps its dedupe and played budget", () => {
+    const { f, player, ctx } = unlocked();
+    play(player, "a", 1, [n(3, 224, 13)]);
+    f.clock.t = 4;
+    player.silence("a");
     expect(ctx.oscillators.every((o) => o.cancelled && o.disconnected)).toBe(true);
     expect(play(player, "b", 1, [n(3, 5, 13)])).toBe(true);
-    expect(ctx.oscillators[4]?.startAt).toBe(0);
-    player.forget("b");
-    expect(play(player, "a", 2, [n(3, 255, 13)])).toBe(true);
+    player.silence("b");
+    expect(play(player, "a", 1, [n(3, 1, 13)])).toBe(false);
+    expect(play(player, "a", 2, [n(3, 129, 13)])).toBe(false);
+    expect(play(player, "a", 3, [n(3, 128, 13)])).toBe(true);
   });
 
-  it("forget() of a silent session leaves the playing one alone", () => {
+  it("silence() of a silent session leaves the playing one alone", () => {
     const { player, ctx } = unlocked();
     play(player, "a", 1, chime);
-    player.forget("b");
+    player.silence("b");
     expect(ctx.live()).toHaveLength(3);
     expect(play(player, "b", 1, chime)).toBe(false);
+  });
+
+  it("a failed close re-admitted after the tombstone gets no fresh budget", () => {
+    const { f, player } = unlocked();
+    play(player, "a", 1, [n(3, 224, 13)]);
+    f.clock.t = 7;
+    player.silence("a");
+    f.clock.t = 23;
+    expect(play(player, "a", 2, [n(3, 224, 13)])).toBe(false);
+    f.clock.t = 29;
+    expect(play(player, "a", 3, [n(3, 224, 13)])).toBe(true);
   });
 
   it("stop() cancels every source and keeps dedupe and budget history", () => {

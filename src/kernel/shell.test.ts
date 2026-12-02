@@ -141,6 +141,18 @@ describe("ctx.shell.subscribeStatus: page freeze and return", () => {
     },
   );
 
+  it("reopenStatus closes each stream and opens a fresh one for the same subscriber", async () => {
+    const { ctx } = await mountWithProbe();
+    const seen = vi.fn();
+    ctx.shell.subscribeStatus("/api/sessions/events", { onStatus: seen });
+    ctx.shell.reopenStatus();
+    expect(closeCalls()).toEqual([1, 0]);
+    streams[0]?.callbacks.onStatus(live);
+    expect(seen).not.toHaveBeenCalled();
+    streams[1]?.callbacks.onStatus(live);
+    expect(seen).toHaveBeenCalledTimes(1);
+  });
+
   it("a pageshow with no leave before it, as on the initial load, opens no second stream", async () => {
     const { ctx } = await mountWithProbe();
     ctx.shell.subscribeStatus("/api/sessions/events", { onStatus: vi.fn() });
