@@ -278,7 +278,6 @@ export function createEngineFake(fakeOpts: EngineFakeOptions = {}): EngineFake {
       stickToBottom: vi.fn(),
       scrollToBottom: vi.fn(),
       scrollByPage: vi.fn(),
-      scrollBy: vi.fn(),
       isUserScrolledUp: vi.fn(() => false),
       currentScrollTop: vi.fn(() => 0),
       adjustForContentShift: vi.fn(),

@@ -78,6 +78,9 @@ export function contextMenu(opts: ContextMenuOptions = {}): TerminalFeature {
       // selection THIS press produced (the OS callout owns it) from one that was
       // already on screen (ours to offer Copy for).
       let pressSelection = "";
+      // The press's latest move, read once its dispatch is over: a move a later
+      // listener cancelled (the engine taking a scroll) makes the press a drag.
+      let lastMove: TouchEvent | null = null;
 
       const clip = (): ClipboardApi | undefined =>
         opts.clipboard ? ctx.use(opts.clipboard) : undefined;
@@ -224,13 +227,15 @@ export function contextMenu(opts: ContextMenuOptions = {}): TerminalFeature {
         pressY = t.clientY;
         pressOnLink = onLink(e.target);
         pressSelection = selectionTextWithin(surface);
+        lastMove = null;
       };
       const onTouchMove = (e: TouchEvent): void => {
         const t = e.touches.length === 1 ? e.touches[0] : undefined;
-        if (!t) {
+        if (!t || lastMove?.defaultPrevented === true) {
           pressLive = false;
           return;
         }
+        lastMove = e;
         // A drag is a scroll or a selection-extend, both the browser's.
         if (
           Math.abs(t.clientX - pressX) > TAP_MOVEMENT_PX ||
@@ -242,8 +247,9 @@ export function contextMenu(opts: ContextMenuOptions = {}): TerminalFeature {
       // The whole touch decision, made with the gesture complete: every input is
       // a settled fact, so there is nothing here to race and nothing to retract.
       const onTouchEnd = (e: TouchEvent): void => {
-        const live = pressLive;
+        const live = pressLive && lastMove?.defaultPrevented !== true;
         pressLive = false;
+        lastMove = null;
         if (!live || pressOnLink) {
           return;
         }

@@ -276,6 +276,29 @@ describe("contextMenu — touch long-press, classified at release", () => {
     expect(isOpen(root)).toBe(false);
   });
 
+  it("leaves a hold alone whose small moves the terminal took as a scroll", async () => {
+    const { root, surface } = await mount();
+    // Registered after the feature's own listener, as a scroll that claims the
+    // gesture can be: the press is read only once each move's dispatch is over.
+    const claim = (e: Event): void => {
+      e.preventDefault();
+    };
+    surface.addEventListener("touchmove", claim);
+    surface.dispatchEvent(touch("touchstart", { x: 30, y: 40 }, 1000));
+    surface.dispatchEvent(touch("touchmove", { x: 30, y: 48 }, 1300));
+    surface.dispatchEvent(touch("touchend", { x: 30, y: 48 }, 1700));
+    surface.removeEventListener("touchmove", claim);
+    expect(isOpen(root)).toBe(false);
+  });
+
+  it("still opens on a hold whose small moves nobody took", async () => {
+    const { root, surface } = await mount();
+    surface.dispatchEvent(touch("touchstart", { x: 30, y: 40 }, 1000));
+    surface.dispatchEvent(touch("touchmove", { x: 30, y: 48 }, 1300));
+    surface.dispatchEvent(touch("touchend", { x: 30, y: 48 }, 1700));
+    expect(isOpen(root)).toBe(true);
+  });
+
   it("stands down when the press selected text (the OS callout owns Copy)", async () => {
     const { root, surface } = await mount();
     surface.dispatchEvent(touch("touchstart", { x: 30, y: 40 }, 1000));
