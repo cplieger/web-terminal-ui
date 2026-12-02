@@ -111,6 +111,45 @@ describe("ctx.shell.subscribeStatus: one stream per page", () => {
   });
 });
 
+describe("ctx.shell.subscribeStatus: page freeze and return", () => {
+  const live = {
+    id: "s1",
+    status: "working",
+    title: "",
+    createdAt: "2026-01-01T00:00:00Z",
+  } as const;
+
+  it.each([
+    ["freeze", "resume", document],
+    ["pagehide", "pageshow", window],
+  ] as const)(
+    "%s closes the stream and %s reopens it for the same subscriber",
+    async (leave, back, target) => {
+      const { ctx } = await mountWithProbe();
+      const seen = vi.fn();
+      ctx.shell.subscribeStatus("/api/sessions/events", { onStatus: seen });
+      target.dispatchEvent(new Event(leave));
+      expect(closeCalls()).toEqual([1]);
+      streams[0]?.callbacks.onStatus(live);
+      expect(seen).not.toHaveBeenCalled();
+
+      target.dispatchEvent(new Event(back));
+      target.dispatchEvent(new Event(back));
+      expect(streams.map((s) => s.path)).toEqual(["/api/sessions/events", "/api/sessions/events"]);
+      streams[1]?.callbacks.onStatus(live);
+      expect(seen).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("a pageshow with no leave before it, as on the initial load, opens no second stream", async () => {
+    const { ctx } = await mountWithProbe();
+    ctx.shell.subscribeStatus("/api/sessions/events", { onStatus: vi.fn() });
+    window.dispatchEvent(new Event("pageshow"));
+    expect(streams).toHaveLength(1);
+    expect(closeCalls()).toEqual([0]);
+  });
+});
+
 describe("ctx.shell.notifications: one notifier per page", () => {
   /** Two shell-scoped features capturing their contexts, in setup order. */
   async function mountWithTwoProbes(): Promise<[TerminalContext, TerminalContext]> {

@@ -1,9 +1,12 @@
-// kernel/status-share.ts tests: the one-stream-per-path rule, the fan-out, and
-// the two ways a stream is closed (the last subscriber leaving, and dispose).
+// kernel/status-share.ts tests: the one-stream-per-path rule, the fan-out, the
+// two ways a stream is closed (the last subscriber leaving, and dispose), and
+// the suspend and restore a page freeze or return drives.
 
 import { describe, it, expect, vi } from "vitest";
 import type { SessionStatus, StatusStreamCallbacks } from "@cplieger/web-terminal-engine";
 import { createStatusShare, type StatusShare } from "./status-share.js";
+import { createSoundPlayer } from "./sound.js";
+import { fakeSoundEnv } from "../test-helpers/fake-audio.js";
 
 interface FakeStream {
   readonly path: string;
@@ -212,5 +215,116 @@ describe("status share: dispose", () => {
     share.dispose();
     only(streams).callbacks.onStatus(status("late"));
     expect(seen).not.toHaveBeenCalled();
+  });
+});
+
+describe("status share: suspend and restore", () => {
+  it("closes on suspend, reopens on restore for the same subscriber, and its last unsubscribe closes the new stream", () => {
+    const { share, streams } = harness();
+    const a = { onStatus: vi.fn(), onOpen: vi.fn() };
+    const off = share.subscribe("/events", a);
+    share.suspend();
+    expect(streams[0]?.close).toHaveBeenCalledTimes(1);
+    share.restore();
+    expect(streams).toHaveLength(2);
+    streams[1]?.callbacks.onOpen?.();
+    expect(a.onOpen).toHaveBeenCalledTimes(1);
+    streams[1]?.callbacks.onStatus(status("s1"));
+    expect(a.onStatus).toHaveBeenCalledTimes(1);
+    off();
+    expect(streams[1]?.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("forwards nothing a suspended stream still delivers, before or after the restore", () => {
+    const { share, streams } = harness();
+    const a = { onStatus: vi.fn(), onOpen: vi.fn(), onError: vi.fn() };
+    share.subscribe("/events", a);
+    const old = streams[0];
+    share.suspend();
+    old?.callbacks.onStatus(status("s1"));
+    share.restore();
+    old?.callbacks.onStatus(status("s2"));
+    old?.callbacks.onOpen?.();
+    old?.callbacks.onError?.();
+    expect(a.onStatus).not.toHaveBeenCalled();
+    expect(a.onOpen).not.toHaveBeenCalled();
+    expect(a.onError).not.toHaveBeenCalled();
+  });
+
+  it("restore() with no prior suspend() opens nothing and fans out nothing", () => {
+    const { share, streams } = harness();
+    const a = { onStatus: vi.fn(), onOpen: vi.fn() };
+    share.subscribe("/events", a);
+    share.restore();
+    expect(streams).toHaveLength(1);
+    expect(a.onOpen).not.toHaveBeenCalled();
+  });
+
+  it("a doubled suspend and restore opens one new stream per path and one onOpen per subscriber", () => {
+    const { share, streams } = harness();
+    const a = { onStatus: vi.fn(), onOpen: vi.fn() };
+    const b = { onStatus: vi.fn(), onOpen: vi.fn() };
+    share.subscribe("/events", a);
+    share.subscribe("/other", b);
+    share.suspend();
+    share.suspend();
+    share.restore();
+    share.restore();
+    expect(streams.map((s) => s.path)).toEqual(["/events", "/other", "/events", "/other"]);
+    expect(streams.slice(0, 2).map((s) => s.close.mock.calls.length)).toEqual([1, 1]);
+    streams[2]?.callbacks.onOpen?.();
+    streams[3]?.callbacks.onOpen?.();
+    expect(a.onOpen).toHaveBeenCalledTimes(1);
+    expect(b.onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("a subscriber joining while suspended opens nothing and gets onOpen only from the fresh stream", () => {
+    const { share, streams } = harness();
+    const a = { onStatus: vi.fn(), onOpen: vi.fn() };
+    const b = { onStatus: vi.fn(), onOpen: vi.fn() };
+    share.subscribe("/events", a);
+    streams[0]?.callbacks.onOpen?.();
+    expect(a.onOpen).toHaveBeenCalledTimes(1);
+    share.suspend();
+    share.subscribe("/events", b);
+    share.subscribe("/new", { onStatus: vi.fn() });
+    expect(streams).toHaveLength(1);
+    expect(b.onOpen).not.toHaveBeenCalled();
+    share.restore();
+    expect(streams.map((s) => s.path)).toEqual(["/events", "/events", "/new"]);
+    expect(a.onOpen).toHaveBeenCalledTimes(1);
+    expect(b.onOpen).not.toHaveBeenCalled();
+    streams[1]?.callbacks.onOpen?.();
+    expect(a.onOpen).toHaveBeenCalledTimes(2);
+    expect(b.onOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("an unsubscribe while suspended deletes the path, so restore reopens nothing for it", () => {
+    const { share, streams } = harness();
+    const off = share.subscribe("/events", { onStatus: vi.fn() });
+    share.suspend();
+    off();
+    share.restore();
+    expect(streams).toHaveLength(1);
+    expect(streams[0]?.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("a sound queued on the old stream never plays; only the fresh stream's sound does", () => {
+    const { share, streams } = harness();
+    const f = fakeSoundEnv();
+    const player = createSoundPlayer(f.env);
+    share.subscribe("/events", { onStatus: (s) => player.deliver(s) });
+    const old = streams[0];
+    share.suspend();
+    share.restore();
+    f.gesture();
+    f.ctx().setState("running");
+    const sound = [{ volume: 3, duration: 5, note: 13 }];
+    const stale = { ...status("s1"), sound, soundSeq: 1 };
+    const fresh = { ...status("s1"), sound, soundSeq: 2 };
+    old?.callbacks.onStatus(stale);
+    expect(f.ctx().oscillators).toHaveLength(0);
+    streams[1]?.callbacks.onStatus(fresh);
+    expect(f.ctx().oscillators).toHaveLength(1);
   });
 });

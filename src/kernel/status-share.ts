@@ -17,13 +17,22 @@ export interface StatusShare {
    *  changes and that subscriber missed the open it would resync on. A callback
    *  that throws is logged and never propagated, from this call as from the stream. */
   subscribe(path: string, callbacks: StatusStreamCallbacks): Unsubscribe;
+  /** The page is freezing or leaving: close every stream and forward nothing a
+   *  closed stream still delivers. Subscriptions stay. Idempotent. */
+  suspend(): void;
+  /** Reopen each subscribed path after `suspend()`, for the same subscribers,
+   *  whose `onOpen` fires when the fresh stream opens. Does nothing unless
+   *  suspended. */
+  restore(): void;
   /** Close every stream. A later unsubscribe releases nothing and throws nothing. */
   dispose(): void;
 }
 
+/** One path's subscribers, which outlive any one stream across suspend and
+ *  restore. */
 interface SharedStream {
-  readonly stream: StatusStream;
   readonly subscribers: Set<StatusStreamCallbacks>;
+  stream: StatusStream | undefined;
   opened: boolean;
 }
 
@@ -46,34 +55,53 @@ function fanOut(
 
 export function createStatusShare(connect: StatusConnector): StatusShare {
   const streams = new Map<string, SharedStream>();
+  let suspended = false;
+  // Raised by suspend() and dispose(). A stream's callbacks forward only while
+  // the generation they opened under is current: a callback the browser queued
+  // before a freeze must not reach a subscriber after the return.
+  let generation = 0;
 
-  function open(path: string): SharedStream {
-    const subscribers = new Set<StatusStreamCallbacks>();
-    const shared: SharedStream = {
-      subscribers,
-      opened: false,
-      stream: connect(path, {
-        onOpen() {
+  function open(path: string, shared: SharedStream): void {
+    const gen = generation;
+    const live = (): boolean => gen === generation;
+    shared.stream = connect(path, {
+      onOpen() {
+        if (live()) {
           shared.opened = true;
-          fanOut(subscribers, (cb) => cb.onOpen?.());
-        },
-        onStatus(status) {
-          fanOut(subscribers, (cb) => {
+          fanOut(shared.subscribers, (cb) => cb.onOpen?.());
+        }
+      },
+      onStatus(status) {
+        if (live()) {
+          fanOut(shared.subscribers, (cb) => {
             cb.onStatus(status);
           });
-        },
-        onError() {
-          fanOut(subscribers, (cb) => cb.onError?.());
-        },
-      }),
-    };
+        }
+      },
+      onError() {
+        if (live()) {
+          fanOut(shared.subscribers, (cb) => cb.onError?.());
+        }
+      },
+    });
+  }
+
+  function entry(path: string): SharedStream {
+    const existing = streams.get(path);
+    if (existing) {
+      return existing;
+    }
+    const shared: SharedStream = { subscribers: new Set(), stream: undefined, opened: false };
     streams.set(path, shared);
+    if (!suspended) {
+      open(path, shared);
+    }
     return shared;
   }
 
   return {
     subscribe(path, callbacks) {
-      const shared = streams.get(path) ?? open(path);
+      const shared = entry(path);
       shared.subscribers.add(callbacks);
       if (shared.opened) {
         deliver(callbacks, (cb) => cb.onOpen?.());
@@ -85,14 +113,38 @@ export function createStatusShare(connect: StatusConnector): StatusShare {
         }
         if (streams.get(path) === shared) {
           streams.delete(path);
-          shared.stream.close();
+          shared.stream?.close();
+          shared.stream = undefined;
         }
       };
     },
+    suspend() {
+      if (suspended) {
+        return;
+      }
+      suspended = true;
+      generation += 1;
+      for (const shared of streams.values()) {
+        shared.stream?.close();
+        shared.stream = undefined;
+        shared.opened = false;
+      }
+    },
+    restore() {
+      if (!suspended) {
+        return;
+      }
+      suspended = false;
+      for (const [path, shared] of streams) {
+        open(path, shared);
+      }
+    },
     dispose() {
+      generation += 1;
       for (const shared of streams.values()) {
         shared.subscribers.clear();
-        shared.stream.close();
+        shared.stream?.close();
+        shared.stream = undefined;
       }
       streams.clear();
     },

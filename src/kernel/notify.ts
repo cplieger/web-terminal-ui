@@ -40,7 +40,7 @@ export function shouldNotify(sessionIsActive: boolean, pageVisible: boolean): bo
 
 /** Bound on each per-session map: each key is a live session server-side, so a
  *  real page is nowhere near this and a hostile stream cannot grow it. */
-const MAX_TRACKED_SESSIONS = 200;
+export const MAX_TRACKED_SESSIONS = 200;
 
 export function createNotifier(env: NotifierEnv): Notifier {
   // Highest sequence delivered per session. The engine never replays a
