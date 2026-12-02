@@ -12,20 +12,18 @@ type StatusConnector = (path: string, callbacks: StatusStreamCallbacks) => Statu
 /** The shell's shared status streams. */
 export interface StatusShare {
   /** Subscribe to the stream at `path`. The first subscriber opens it, the last
-   *  one's unsubscribe closes it; a subscriber joining a stream that has already
-   *  opened has its `onOpen` called at once, since the stream carries only future
-   *  changes and that subscriber missed the open it would resync on. A callback
-   *  that throws is logged and never propagated, from this call as from the stream.
-   *  When the path has no stream, because its last open threw, this call opens
-   *  it; a throw from that open propagates and leaves this subscriber out. */
+   *  one's unsubscribe closes it. A subscriber joining an opened stream gets
+   *  `onOpen` at once, since the stream carries only future changes. A throwing
+   *  callback is logged, never propagated. A path with no stream (its last open
+   *  threw) is opened here; a throw from that open propagates and leaves this
+   *  subscriber out. */
   subscribe(path: string, callbacks: StatusStreamCallbacks): Unsubscribe;
   /** The page is freezing or leaving: close every stream and forward nothing a
    *  closed stream still delivers. Subscriptions stay. Idempotent. */
   suspend(): void;
-  /** Reopen each subscribed path after `suspend()`, for the same subscribers,
-   *  whose `onOpen` fires when the fresh stream opens. A path whose open throws
-   *  calls its subscribers' `onError` and opens again on its next `subscribe`;
-   *  the other paths open regardless. Does nothing unless suspended. */
+  /** Reopen each subscribed path after `suspend()`, firing `onOpen` as each opens.
+   *  A path whose open throws calls only its subscribers' `onError` and reopens
+   *  on the path's next `subscribe`. Does nothing unless suspended. */
   restore(): void;
   /** Close every stream. A later unsubscribe releases nothing and throws nothing. */
   dispose(): void;
@@ -94,8 +92,6 @@ export function createStatusShare(connect: StatusConnector): StatusShare {
       try {
         open(path, shared);
       } catch (err) {
-        shared.stream = undefined;
-        shared.opened = false;
         console.error("web-terminal-ui: status stream failed to open", path, err);
         fanOut(shared.subscribers, (cb) => cb.onError?.());
       }
