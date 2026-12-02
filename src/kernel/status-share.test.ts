@@ -1,6 +1,6 @@
 // kernel/status-share.ts tests: the one-stream-per-path rule, the fan-out, the
-// two ways a stream is closed (the last subscriber leaving, and dispose), and
-// the suspend and restore a page freeze or return drives.
+// two ways a stream is closed (the last subscriber leaving, and dispose), the
+// suspend and restore a page freeze or return drives, and reopen's overlap.
 
 import { describe, it, expect, vi } from "vitest";
 import type { SessionStatus, StatusStreamCallbacks } from "@cplieger/web-terminal-engine";
@@ -334,22 +334,91 @@ describe("status share: suspend and restore", () => {
 });
 
 describe("status share: reopen", () => {
-  it("closes every stream, opens a fresh one per path, and forwards nothing from the old", () => {
+  it("keeps the old stream forwarding without sound until the fresh one opens, then closes it", () => {
     const { share, streams } = harness();
-    const a = { onStatus: vi.fn(), onOpen: vi.fn() };
+    const a = { onStatus: vi.fn(), onOpen: vi.fn(), onError: vi.fn() };
     share.subscribe("/events", a);
     const old = streams[0];
     old?.callbacks.onOpen?.();
     share.reopen();
-    expect(old?.close).toHaveBeenCalledTimes(1);
     expect(streams).toHaveLength(2);
-    old?.callbacks.onStatus(status("s1"));
-    expect(a.onStatus).not.toHaveBeenCalled();
-    share.subscribe("/events", { onStatus: vi.fn(), onOpen: vi.fn() });
-    streams[1]?.callbacks.onOpen?.();
-    expect(a.onOpen).toHaveBeenCalledTimes(2);
-    streams[1]?.callbacks.onStatus(status("s1"));
+    expect(old?.close).not.toHaveBeenCalled();
+
+    const note = { ...status("s1"), notification: "done", notificationSeq: 4 };
+    old?.callbacks.onStatus({
+      ...note,
+      sound: [{ volume: 3, duration: 5, note: 13 }],
+      soundSeq: 2,
+    });
     expect(a.onStatus).toHaveBeenCalledTimes(1);
+    expect(a.onStatus).toHaveBeenLastCalledWith(note);
+    old?.callbacks.onError?.();
+    old?.callbacks.onOpen?.();
+    expect(a.onError).not.toHaveBeenCalled();
+    expect(a.onOpen).toHaveBeenCalledTimes(1);
+
+    streams[1]?.callbacks.onOpen?.();
+    expect(old?.close).toHaveBeenCalledTimes(1);
+    expect(a.onOpen).toHaveBeenCalledTimes(2);
+    old?.callbacks.onStatus(status("s2"));
+    expect(a.onStatus).toHaveBeenCalledTimes(1);
+    const sounding = {
+      ...status("s1"),
+      sound: [{ volume: 3, duration: 5, note: 13 }],
+      soundSeq: 3,
+    };
+    streams[1]?.callbacks.onStatus(sounding);
+    expect(a.onStatus).toHaveBeenLastCalledWith(sounding);
+  });
+
+  it("closes the old stream when the fresh one errors before it opens, and forwards that error", () => {
+    const { share, streams } = harness();
+    const a = { onStatus: vi.fn(), onError: vi.fn() };
+    share.subscribe("/events", a);
+    share.reopen();
+    streams[1]?.callbacks.onError?.();
+    expect(streams[0]?.close).toHaveBeenCalledTimes(1);
+    expect(a.onError).toHaveBeenCalledTimes(1);
+    streams[0]?.callbacks.onStatus(status("s1"));
+    expect(a.onStatus).not.toHaveBeenCalled();
+  });
+
+  it("a second reopen closes the stream the first one replaced", () => {
+    const { share, streams } = harness();
+    const a = { onStatus: vi.fn() };
+    share.subscribe("/events", a);
+    share.reopen();
+    share.reopen();
+    expect(streams).toHaveLength(3);
+    expect(streams[0]?.close).toHaveBeenCalledTimes(1);
+    expect(streams[1]?.close).not.toHaveBeenCalled();
+    streams[0]?.callbacks.onStatus(status("s0"));
+    streams[1]?.callbacks.onStatus(status("s1"));
+    expect(a.onStatus.mock.calls.map(([s]) => (s as SessionStatus).id)).toEqual(["s1"]);
+  });
+
+  it.each([
+    ["suspend", (share: StatusShare) => share.suspend()],
+    ["dispose", (share: StatusShare) => share.dispose()],
+  ])("%s closes the replaced stream as well as the fresh one", (_name, end) => {
+    const { share, streams } = harness();
+    const a = { onStatus: vi.fn() };
+    share.subscribe("/events", a);
+    share.reopen();
+    end(share);
+    expect(streams[0]?.close).toHaveBeenCalledTimes(1);
+    expect(streams[1]?.close).toHaveBeenCalledTimes(1);
+    streams[0]?.callbacks.onStatus(status("s1"));
+    expect(a.onStatus).not.toHaveBeenCalled();
+  });
+
+  it("the last unsubscribe during a reopen closes both streams", () => {
+    const { share, streams } = harness();
+    const off = share.subscribe("/events", { onStatus: vi.fn() });
+    share.reopen();
+    off();
+    expect(streams[0]?.close).toHaveBeenCalledTimes(1);
+    expect(streams[1]?.close).toHaveBeenCalledTimes(1);
   });
 
   it("does nothing while suspended", () => {
@@ -379,6 +448,20 @@ describe("status share: reopen", () => {
 });
 
 describe("status share: a stream that fails to open", () => {
+  it("a reopen whose fresh open throws closes the old stream and reports the failure", () => {
+    const failing = new Set<string>();
+    const { share, streams } = harness(failing);
+    const a = { onStatus: vi.fn(), onError: vi.fn() };
+    share.subscribe("/events", a);
+    failing.add("/events");
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    share.reopen();
+    expect(streams[0]?.close).toHaveBeenCalledTimes(1);
+    expect(a.onError).toHaveBeenCalledTimes(1);
+    streams[0]?.callbacks.onStatus(status("s1"));
+    expect(a.onStatus).not.toHaveBeenCalled();
+  });
+
   it("a failed first open propagates, keeps no entry, and the next subscribe opens", () => {
     const failing = new Set(["/bad"]);
     const { share, streams } = harness(failing);

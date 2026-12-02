@@ -19,8 +19,9 @@ export interface ActivityMonitorApi {
   /** Every stream (re)open; a subscriber attaching after one has happened is
    *  called at once. Optional so an alternative monitor stays valid. */
   onStreamOpen?(cb: () => void): Unsubscribe;
-  /** Every stream error, after which the stream reconnects and fires
-   *  `onStreamOpen` again. Optional so an alternative monitor stays valid. */
+  /** Every stream error. After a transport error the stream reconnects and
+   *  fires `onStreamOpen` again; after an open that threw (a URL the browser
+   *  rejects) it stays closed. Optional so an alternative monitor stays valid. */
   onStreamError?(cb: () => void): Unsubscribe;
 }
 

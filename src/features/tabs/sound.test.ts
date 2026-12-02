@@ -372,8 +372,20 @@ describe("tabs: sounds from the status stream", () => {
     ["the first gesture", false],
     ["the gesture after an audio interruption", true],
   ])(
-    "%s reopens the status stream, so a sound queued before it never plays",
+    "%s reopens the status stream, so a sound queued before it never plays and a notification still posts",
     async (_name, interrupted) => {
+      const posts: string[] = [];
+      vi.stubGlobal(
+        "Notification",
+        class {
+          static permission = "granted";
+          onclick = null;
+          constructor(_title: string, options?: { body?: string }) {
+            posts.push(options?.body ?? "");
+          }
+          close = (): void => undefined;
+        },
+      );
       const monitorFeature = activityMonitor();
       const root = document.createElement("div");
       document.body.appendChild(root);
@@ -390,11 +402,16 @@ describe("tabs: sounds from the status stream", () => {
       const queued = wire.streams.at(-1);
       fake().gesture();
       fake().ctx().setState("running");
-      expect(queued?.closed).toBe(true);
       expect(wire.streams).toHaveLength(opened + 1);
-      queued?.callbacks.onStatus(number(withSound("s2", CHIME, 1)));
+      const fresh = wire.streams.at(-1);
+      queued?.callbacks.onStatus(
+        number({ ...withSound("s2", CHIME, 1), notification: "Task finished", notificationSeq: 1 }),
+      );
       expect(oscillators()).toBe(0);
-      wire.streams.at(-1)?.callbacks.onStatus(number(withSound("s2", CHIME, 2)));
+      expect(posts).toEqual(["Task finished"]);
+      fresh?.callbacks.onOpen?.();
+      expect(queued?.closed).toBe(true);
+      fresh?.callbacks.onStatus(number(withSound("s2", CHIME, 2)));
       expect(oscillators()).toBe(3);
     },
   );
