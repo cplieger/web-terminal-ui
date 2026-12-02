@@ -18,7 +18,7 @@ Every preset adds a scroll-to-bottom button that returns to live output.
 
 On a touchscreen, `presetTouch()` and the tabbed presets add a key bar with Tab, Esc, the arrow keys, Enter and a sticky Ctrl. A sticky Ctrl applies to the next character typed, and any other input releases it. The terminal also handles the iOS soft keyboard, screen rotation and font-load reflows, so the terminal stays sized to the space left above the keyboard.
 
-A clean tap on the terminal focuses the input and raises the soft keyboard. A tap while text is selected clears the selection instead.
+A clean tap on the terminal focuses the input and raises the soft keyboard. A tap while text is selected clears the selection instead. A swipe the terminal sends to an application that tracks the mouse, and a tap that stops its flick, leave the keyboard down.
 
 ## The context menu, copy and paste
 

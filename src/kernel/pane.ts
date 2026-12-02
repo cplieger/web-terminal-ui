@@ -1041,6 +1041,10 @@ function buildPaneInto(
       if (isLinkTarget(win, e.target)) {
         return;
       }
+      // A swipe the engine scrolled, or a tap that stopped its fling, is not a tap.
+      if (engine.mouse.touchClaimed()) {
+        return;
+      }
       const dx = Math.abs(e.clientX - pointerDownX);
       const dy = Math.abs(e.clientY - pointerDownY);
       // A drag or a long-press is not a tap-to-focus.

@@ -381,6 +381,7 @@ export function createEngineFake(fakeOpts: EngineFakeOptions = {}): EngineFake {
     const mouse: Spied<MouseController> = {
       resyncGesture: vi.fn(),
       disarmGesture: vi.fn(),
+      touchClaimed: vi.fn(() => false),
       dispose: vi.fn(),
     };
     let realMouse: MouseController | null = null;

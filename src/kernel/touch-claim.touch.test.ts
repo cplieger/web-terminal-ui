@@ -1,0 +1,202 @@
+// A touch the engine's mouse controller took (a swipe it scrolled, a tap that
+// stopped its fling) must not also be the pane's tap-to-focus, which would raise
+// the soft keyboard over the application being scrolled. The real controller
+// runs here, so the claim, the focus and the reports are all observed together.
+
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import type * as Engine from "@cplieger/web-terminal-engine";
+import { mountTerminal } from "../test-helpers/mount.js";
+
+const fake = await vi.hoisted(async () => {
+  const { createEngineFake } = await import("../test-helpers/fake-engine.js");
+  return createEngineFake({ realMouse: true });
+});
+
+vi.mock("@cplieger/web-terminal-engine", async (importActual) => {
+  const actual = await importActual<typeof Engine>();
+  fake.bindActual(actual);
+  return { ...actual, createTerminalEngine: fake.createTerminalEngine };
+});
+
+const { sendEphemeral } = fake.connection;
+const ESC = "\x1b";
+const X = 100;
+const Y = 200;
+
+interface Mounted {
+  readonly input: HTMLTextAreaElement;
+  /** A row of output text, every gesture's target. */
+  readonly row: HTMLElement;
+}
+
+beforeEach(() => {
+  expect(matchMedia("(pointer: coarse)").matches).toBe(true);
+  fake.reset();
+  document.body.replaceChildren();
+});
+
+// The grid is pinned to 640x408 at the viewport origin so every point here is a
+// cell inside it; an empty output would be zero-height.
+async function mountTracking(): Promise<Mounted> {
+  const root = document.createElement("div");
+  document.body.appendChild(root);
+  await mountTerminal(root, { features: () => [] });
+  const input = root.querySelector<HTMLTextAreaElement>(".term-input");
+  const output = root.querySelector<HTMLElement>(".term-output");
+  if (!input || !output) {
+    throw new Error("no terminal");
+  }
+  Object.assign(output.style, {
+    position: "absolute",
+    left: "0px",
+    top: "0px",
+    width: "640px",
+    height: "408px",
+  });
+  const row = document.createElement("div");
+  row.textContent = "line 1 the quick brown fox";
+  output.appendChild(row);
+  fake.callbacks().onMessage({
+    type: "modes",
+    bracketedPaste: false,
+    applicationCursor: false,
+    applicationKeypad: false,
+    mouseSGR: true,
+    focusReporting: false,
+    reverseVideo: false,
+    mousePixels: false,
+    mouseMode: 1002,
+    keyboardFlags: 0,
+  });
+  input.blur();
+  sendEphemeral.mockClear();
+  return { input, row };
+}
+
+function stamp<E extends Event>(ev: E, t: number): E {
+  Object.defineProperty(ev, "timeStamp", { value: t });
+  return ev;
+}
+
+function pointer(type: string, target: Element, y: number, t: number): void {
+  target.dispatchEvent(
+    stamp(
+      new PointerEvent(type, { bubbles: true, pointerType: "touch", clientX: X, clientY: y }),
+      t,
+    ),
+  );
+}
+
+function touch(type: string, target: Element, y: number, t: number, down: boolean): TouchEvent {
+  const tp = new Touch({ identifier: 1, target, clientX: X, clientY: y });
+  const ev = stamp(
+    new TouchEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      touches: down ? [tp] : [],
+      targetTouches: down ? [tp] : [],
+      changedTouches: [tp],
+    }),
+    t,
+  );
+  target.dispatchEvent(ev);
+  return ev;
+}
+
+// The browser's order for one finger: pointerdown, touchstart, then per move
+// pointermove, touchmove, then pointerup, touchend. The compatibility mousedown,
+// mouseup and click follow only when no touch event of the sequence was cancelled
+// (https://w3c.github.io/touch-events/#mouse-events).
+function gesture(target: Element, ys: readonly number[], times: readonly number[]): void {
+  const y0 = ys[0] ?? Y;
+  const t0 = times[0] ?? 0;
+  pointer("pointerdown", target, y0, t0);
+  let cancelled = touch("touchstart", target, y0, t0, true).defaultPrevented;
+  for (let i = 1; i < ys.length; i++) {
+    const y = ys[i] ?? y0;
+    const t = times[i] ?? t0;
+    pointer("pointermove", target, y, t);
+    cancelled = touch("touchmove", target, y, t, true).defaultPrevented || cancelled;
+  }
+  const yEnd = ys[ys.length - 1] ?? y0;
+  const tEnd = (times[times.length - 1] ?? t0) + 2;
+  pointer("pointerup", target, yEnd, tEnd);
+  cancelled = touch("touchend", target, yEnd, tEnd, false).defaultPrevented || cancelled;
+  if (cancelled) {
+    return;
+  }
+  for (const type of ["mousedown", "mouseup", "click"]) {
+    target.dispatchEvent(
+      stamp(
+        new MouseEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          clientX: X,
+          clientY: yEnd,
+        }),
+        tEnd + 1,
+      ),
+    );
+  }
+}
+
+const reports = (): string[] => sendEphemeral.mock.calls.map(([data]) => data);
+// Left-button presses and releases, the reports a click is made of.
+const clicks = (from = 0): string[] =>
+  reports()
+    .slice(from)
+    .filter((r) => r.startsWith(`${ESC}[<0;`));
+const nextFrame = (): Promise<void> =>
+  new Promise((r) => {
+    requestAnimationFrame(() => {
+      r();
+    });
+  });
+
+function expectNoFocusNoSelection(m: Mounted): void {
+  expect(document.activeElement).not.toBe(m.input);
+  expect(window.getSelection()?.toString() ?? "").toBe("");
+}
+
+describe("a touch the terminal took under mouse tracking", () => {
+  it("a 9 px swipe in 16 ms on blank output does not focus the input or click", async () => {
+    const m = await mountTracking();
+    const now = performance.now();
+    gesture(m.row, [Y, Y - 9], [now, now + 16]);
+    expectNoFocusNoSelection(m);
+    expect(clicks()).toEqual([]);
+  });
+
+  it("a row-length swipe sends its wheel report and does not focus the input", async () => {
+    const m = await mountTracking();
+    const now = performance.now();
+    gesture(m.row, [Y, Y - 10, Y - 20], [now, now + 16, now + 300]);
+    expectNoFocusNoSelection(m);
+    expect(reports().some((r) => r.startsWith(`${ESC}[<65;`))).toBe(true);
+    expect(clicks()).toEqual([]);
+  });
+
+  it("a tap that stops a flick does not focus the input or click", async () => {
+    const m = await mountTracking();
+    const base = performance.now() - 100;
+    gesture(m.row, [Y, Y - 40, Y - 80, Y - 120], [base, base + 16, base + 32, base + 48]);
+    const atLift = reports().length;
+    await nextFrame();
+    await nextFrame();
+    expect(reports().length).toBeGreaterThan(atLift);
+    const atStop = reports().length;
+    const t = performance.now();
+    gesture(m.row, [Y], [t]);
+    expectNoFocusNoSelection(m);
+    expect(clicks(atStop)).toEqual([]);
+  });
+
+  it("a plain tap still focuses the input and reaches the application as a click", async () => {
+    const m = await mountTracking();
+    const t = performance.now();
+    gesture(m.row, [Y], [t]);
+    expect(document.activeElement).toBe(m.input);
+    expect(clicks()).toEqual([`${ESC}[<0;13;12M`, `${ESC}[<0;13;12m`]);
+  });
+});
