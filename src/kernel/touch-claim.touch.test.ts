@@ -6,6 +6,8 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
 import { mountTerminal } from "../test-helpers/mount.js";
+import { contextMenu } from "../features/context-menu.js";
+import type { TerminalFeature } from "./types.js";
 
 const fake = await vi.hoisted(async () => {
   const { createEngineFake } = await import("../test-helpers/fake-engine.js");
@@ -37,10 +39,12 @@ beforeEach(() => {
 
 // The grid is pinned to 640x408 at the viewport origin so every point here is a
 // cell inside it; an empty output would be zero-height.
-async function mountTracking(): Promise<Mounted> {
+async function mountTracking(
+  features: () => TerminalFeature<unknown>[] = () => [],
+): Promise<Mounted> {
   const root = document.createElement("div");
   document.body.appendChild(root);
-  await mountTerminal(root, { features: () => [] });
+  await mountTerminal(root, { features });
   const input = root.querySelector<HTMLTextAreaElement>(".term-input");
   const output = root.querySelector<HTMLElement>(".term-output");
   if (!input || !output) {
@@ -243,5 +247,24 @@ describe("a touch the terminal took under mouse tracking", () => {
     expect(open).not.toHaveBeenCalled();
     expect(clicks(atStop)).toEqual([]);
     expectNoFocusNoSelection(m);
+  });
+
+  it("a finger that stops a flick and rests there past a long press opens no menu", async () => {
+    const m = await mountTracking(() => [contextMenu()]);
+    const base = performance.now() - 100;
+    gesture(m.row, [Y, Y - 40, Y - 80, Y - 120], [base, base + 16, base + 32, base + 48]);
+    await nextFrame();
+    await nextFrame();
+    const t = performance.now();
+    gesture(m.row, [Y, Y + 2, Y + 4, Y + 2], [t, t + 200, t + 400, t + 600]);
+    expect(document.querySelector(".wt-ctx-menu")?.classList.contains("visible")).toBe(false);
+    expectNoFocusNoSelection(m);
+  });
+
+  it("a press held as long with no fling to stop still opens the menu", async () => {
+    const m = await mountTracking(() => [contextMenu()]);
+    const t = performance.now();
+    gesture(m.row, [Y, Y + 2, Y + 4, Y + 2], [t, t + 200, t + 400, t + 600]);
+    expect(document.querySelector(".wt-ctx-menu")?.classList.contains("visible")).toBe(true);
   });
 });
