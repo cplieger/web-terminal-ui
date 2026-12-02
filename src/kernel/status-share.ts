@@ -92,12 +92,7 @@ export function createStatusShare(connect: StatusConnector): StatusShare {
   // would orphan that stream's only handle.
   function openAll(): void {
     for (const [path, shared] of [...streams]) {
-      if (
-        suspended ||
-        streams.get(path) !== shared ||
-        shared.subscribers.size === 0 ||
-        shared.stream
-      ) {
+      if (suspended || streams.get(path) !== shared || shared.stream) {
         continue;
       }
       try {
