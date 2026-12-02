@@ -382,6 +382,7 @@ export function createEngineFake(fakeOpts: EngineFakeOptions = {}): EngineFake {
       resyncGesture: vi.fn(),
       disarmGesture: vi.fn(),
       touchClaimed: vi.fn(() => false),
+      touchOwned: vi.fn(() => false),
       dispose: vi.fn(),
     };
     let realMouse: MouseController | null = null;

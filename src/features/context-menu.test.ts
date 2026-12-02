@@ -933,6 +933,7 @@ async function harnessed(withClipboard = true): Promise<Harness> {
   const clipFeature = fakeClipboard();
   const ctx = {
     surface: () => surface,
+    touchOwned: () => false,
     shell: { root: surface },
     region: () => slot,
     registerKeydown: (fn: (ev: KeyboardEvent) => boolean): Unsubscribe => {

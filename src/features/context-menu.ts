@@ -248,8 +248,13 @@ export function contextMenu(opts: ContextMenuOptions = {}): TerminalFeature {
       // a settled fact, so there is nothing here to race and nothing to retract.
       const onTouchEnd = (e: TouchEvent): void => {
         // A cancelled end is the terminal's touch (it stopped a flick) and
-        // fires no click, so it is no long press either.
-        const live = pressLive && !e.defaultPrevented && lastMove?.defaultPrevented !== true;
+        // fires no click, so it is no long press either. An end the browser
+        // would not let be cancelled can still be the terminal's.
+        const live =
+          pressLive &&
+          !e.defaultPrevented &&
+          lastMove?.defaultPrevented !== true &&
+          !ctx.touchOwned(e);
         pressLive = false;
         lastMove = null;
         if (!live || pressOnLink) {

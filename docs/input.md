@@ -18,13 +18,13 @@ Every preset adds a scroll-to-bottom button that returns to live output.
 
 On a touchscreen, `presetTouch()` and the tabbed presets add a key bar with Tab, Esc, the arrow keys, Enter and a sticky Ctrl. A sticky Ctrl applies to the next character typed, and any other input releases it. The terminal also handles the iOS soft keyboard, screen rotation and font-load reflows, so the terminal stays sized to the space left above the keyboard.
 
-A clean tap on the terminal focuses the input and raises the soft keyboard. A tap while text is selected clears the selection instead. A swipe the terminal scrolls while an application tracks the mouse, one finger or two, and a tap that stops its flick, leave the keyboard down.
+A clean tap on the terminal focuses the input and raises the soft keyboard. A tap while text is selected clears the selection instead. A swipe the terminal scrolls while an application tracks the mouse, one finger or two, a tap that stops its flick, and a touch that was down when the terminal switched session, leave the keyboard down and the selection in place.
 
 ## The context menu, copy and paste
 
 The context menu offers Copy, Select All and Paste. It opens on a right-click and on a touch long-press. Paste is the reason it exists. The keyboard target is a hidden `<textarea>`, so no platform can offer its own paste over the output.
 
-On touch the platform keeps its long-press. Word selection and the system copy menu run untouched, and the terminal's menu appears on release only when the press selected nothing and the terminal did not take it, as a scroll or as the touch that stopped a flick. Paste reads the Clipboard API, which needs a secure context, so touch paste needs HTTPS. The system paste gesture on iOS and Cmd+V from an external keyboard also paste into the focused terminal.
+On touch the platform keeps its long-press. Word selection and the system copy menu run untouched, and the terminal's menu appears on release only when the press selected nothing and the terminal did not take it, as a scroll, as the touch that stopped a flick, or as a touch that was down when the terminal switched session. Paste reads the Clipboard API, which needs a secure context, so touch paste needs HTTPS. The system paste gesture on iOS and Cmd+V from an external keyboard also paste into the focused terminal.
 
 A program can also copy through OSC 52. The `clipboard` feature writes that text to the system clipboard and a toast says "Copied". Some browsers refuse a clipboard write that no click or key caused, and the toast then says "Copy failed". A server built on engine 6.6.0 or later refuses a copy of more than about 768 KiB of text, so the clipboard keeps its old contents and the toast says "Copy too large to send to the browser". A program that retries the copy gets that toast once per session, and again only after 10 seconds without a refusal or after a copy that went through. Each toast is read out by screen readers and leaves focus where it is.
 

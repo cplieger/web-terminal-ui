@@ -203,6 +203,8 @@ export interface PaneServices {
  *  only the shell calls. */
 export interface PaneKernel extends PaneHandle {
   readonly connection: Pick<Connection, "forgetSession">;
+  /** `TerminalContext.touchOwned` for this pane's surface. */
+  touchOwned(e: Event): boolean;
   setupFeature(feature: TerminalFeature<unknown>): Promise<FeatureSetupOutcome>;
   /** `PaneHandle.on` with the feature the handler belongs to, for error attribution. */
   busOn<K extends keyof TerminalEvents>(
@@ -978,6 +980,7 @@ function buildPaneInto(
     }
     focusTerminal();
   }
+  const touchOwned = (e: Event): boolean => engine.mouse.touchOwned?.(e) === true;
   // At the PRESS, not the tap: WebKit decides about 500ms into a long-press
   // whether it may select (focusFromGesture), and the input must be gone by then.
   function releaseFocusOnPress(e: PointerEvent): void {
@@ -1041,8 +1044,9 @@ function buildPaneInto(
       if (isLinkTarget(win, e.target)) {
         return;
       }
-      // A swipe the engine scrolled, or a tap that stopped its fling, is not a tap.
-      if (engine.mouse.touchClaimed?.() === true) {
+      // A swipe the engine scrolled, a tap that stopped its fling, or a touch a
+      // session switch interrupted is not a tap.
+      if (engine.mouse.touchClaimed?.() === true || touchOwned(e)) {
         return;
       }
       const dx = Math.abs(e.clientX - pointerDownX);
@@ -1487,6 +1491,7 @@ function buildPaneInto(
     return {
       region: (name, slot) => regions.region(name, slot),
       surface: () => termWrap,
+      touchOwned,
       send: sendBytes,
       paste,
       registerInputTransform(fn) {
@@ -1595,6 +1600,7 @@ function buildPaneInto(
     },
     fontSettled,
     inputReady: () => !destroyed && engine.connection.inputReady(),
+    touchOwned,
     holdInput() {
       return destroyed ? () => undefined : engine.connection.holdInput();
     },
