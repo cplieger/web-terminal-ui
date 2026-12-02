@@ -261,6 +261,21 @@ describe("a touch the terminal took under mouse tracking", () => {
     expectNoFocusNoSelection(m);
   });
 
+  it("a finger that stops a flick and is held perfectly still past a long press opens no menu", async () => {
+    const m = await mountTracking(() => [contextMenu()]);
+    const base = performance.now() - 100;
+    gesture(m.row, [Y, Y - 40, Y - 80, Y - 120], [base, base + 16, base + 32, base + 48]);
+    await nextFrame();
+    await nextFrame();
+    const t = performance.now();
+    pointer("pointerdown", m.row, Y, t);
+    touch("touchstart", m.row, Y, t, true);
+    pointer("pointerup", m.row, Y, t + 600);
+    expect(touch("touchend", m.row, Y, t + 600, false).defaultPrevented).toBe(true);
+    expect(document.querySelector(".wt-ctx-menu")?.classList.contains("visible")).toBe(false);
+    expectNoFocusNoSelection(m);
+  });
+
   it("a press held as long with no fling to stop still opens the menu", async () => {
     const m = await mountTracking(() => [contextMenu()]);
     const t = performance.now();

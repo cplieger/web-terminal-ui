@@ -247,7 +247,9 @@ export function contextMenu(opts: ContextMenuOptions = {}): TerminalFeature {
       // The whole touch decision, made with the gesture complete: every input is
       // a settled fact, so there is nothing here to race and nothing to retract.
       const onTouchEnd = (e: TouchEvent): void => {
-        const live = pressLive && lastMove?.defaultPrevented !== true;
+        // A cancelled end is the terminal's touch (it stopped a flick) and
+        // fires no click, so it is no long press either.
+        const live = pressLive && !e.defaultPrevented && lastMove?.defaultPrevented !== true;
         pressLive = false;
         lastMove = null;
         if (!live || pressOnLink) {
