@@ -61,7 +61,7 @@ Clicking a notification switches to the session that raised it. Reading that ses
 
 ## Sounds
 
-A program can ask for notes with DEC's Play Sound sequence (DECPS, `CSI volume ; duration ; note … , ~`). The engine carries them on the status stream, and the tabs feature plays them with Web Audio, whichever tab the session is in. A sound is a best-effort live event: a page that is not connected when the server sends it never hears it, and nothing replays it. Sounds need an engine release whose status stream carries the `sound` field; against an older engine nothing plays.
+A program can ask for notes with DEC's Play Sound sequence (DECPS, `CSI volume ; duration ; note … , ~`). The engine carries them on the status stream, and the tabs feature plays them with Web Audio, whichever tab the session is in. A sound is a best-effort live event: a page that is not connected when the server sends it never hears it, and nothing replays it. Sounds need an engine release whose status stream carries the `sound` field and whose status client stamps each event with `receivedAt`; against an older engine nothing plays.
 
 - Sound starts only after a key press other than Esc, a click or a tap on the page, the browser's autoplay rule. After the browser stops the page's audio (an interruption, a frozen page, a return from the back-forward cache), sound resumes on the next key press, click or tap, and what arrived meanwhile is dropped, never played late.
 - One tab's sound plays at a time. A sound from another tab that arrives while one plays is dropped; a second part of the same tab's sound is appended. A tab's sound stops when the tab closes or the server removes it.

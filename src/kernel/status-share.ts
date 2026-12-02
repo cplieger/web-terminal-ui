@@ -2,11 +2,7 @@
 // the server caps its stream subscribers, so two features that both want the
 // live session set must not cost two connections.
 
-import type {
-  SessionStatus,
-  StatusStream,
-  StatusStreamCallbacks,
-} from "@cplieger/web-terminal-engine";
+import type { StatusStream, StatusStreamCallbacks } from "@cplieger/web-terminal-engine";
 import type { Unsubscribe } from "./types.js";
 
 /** Opens the server's status stream at a path; the engine's `connectStatusStream`
@@ -31,14 +27,6 @@ export interface StatusShare {
    *  calls its subscribers' `onError` and opens again on its next `subscribe`;
    *  the other paths open regardless. Does nothing unless suspended. */
   restore(): void;
-  /** Open a fresh stream per path at once, for the same subscribers, whose
-   *  `onOpen` fires when it opens. Until then the replaced stream keeps
-   *  forwarding its events with `sound` and `soundSeq` removed, and its errors
-   *  not at all; the fresh stream's open or first error closes it. A failed
-   *  open closes it at once and is handled as in `restore()`. An event the
-   *  replaced stream has not delivered when the fresh one opens is lost, as
-   *  across any reconnect. Does nothing while suspended. */
-  reopen(): void;
   /** Close every stream. A later unsubscribe releases nothing and throws nothing. */
   dispose(): void;
 }
@@ -48,22 +36,7 @@ export interface StatusShare {
 interface SharedStream {
   readonly subscribers: Set<StatusStreamCallbacks>;
   stream: StatusStream | undefined;
-  /** The stream a `reopen()` replaced, still open until `stream` opens. */
-  draining: StatusStream | undefined;
   opened: boolean;
-}
-
-function withoutSound(status: SessionStatus): SessionStatus {
-  if (status.sound === undefined && status.soundSeq === undefined) {
-    return status;
-  }
-  const { sound: _sound, soundSeq: _soundSeq, ...rest } = status;
-  return rest;
-}
-
-function retire(shared: SharedStream): void {
-  shared.draining?.close();
-  shared.draining = undefined;
 }
 
 function deliver(cb: StatusStreamCallbacks, call: (cb: StatusStreamCallbacks) => void): void {
@@ -87,35 +60,28 @@ export function createStatusShare(connect: StatusConnector): StatusShare {
   const streams = new Map<string, SharedStream>();
   let suspended = false;
 
-  // A stream's callbacks act only while it is its entry's current or draining
-  // stream, checked before any subscriber runs: a callback queued before a
-  // freeze or a close, or on a replaced stream after it retires, must not reach
-  // a subscriber.
+  // A stream's callbacks act only while it is its entry's current stream,
+  // checked before any subscriber runs: a callback queued before a freeze or a
+  // close must not reach a subscriber.
   function open(path: string, shared: SharedStream): void {
     const self: { stream?: StatusStream } = {};
     const current = (): boolean => self.stream !== undefined && shared.stream === self.stream;
-    const draining = (): boolean => self.stream !== undefined && shared.draining === self.stream;
     self.stream = connect(path, {
       onOpen() {
         if (current()) {
-          retire(shared);
           shared.opened = true;
           fanOut(shared.subscribers, (cb) => cb.onOpen?.());
         }
       },
       onStatus(status) {
-        const forwarded = current() ? status : draining() ? withoutSound(status) : undefined;
-        if (forwarded) {
+        if (current()) {
           fanOut(shared.subscribers, (cb) => {
-            cb.onStatus(forwarded);
+            cb.onStatus(status);
           });
         }
       },
       onError() {
         if (current()) {
-          // A refused open (the server's subscriber cap) frees the slot the
-          // draining stream holds, so the retry can take it.
-          retire(shared);
           fanOut(shared.subscribers, (cb) => cb.onError?.());
         }
       },
@@ -128,7 +94,6 @@ export function createStatusShare(connect: StatusConnector): StatusShare {
       try {
         open(path, shared);
       } catch (err) {
-        retire(shared);
         shared.stream = undefined;
         shared.opened = false;
         console.error("web-terminal-ui: status stream failed to open", path, err);
@@ -139,7 +104,6 @@ export function createStatusShare(connect: StatusConnector): StatusShare {
 
   function closeAll(): void {
     for (const shared of streams.values()) {
-      retire(shared);
       shared.stream?.close();
       shared.stream = undefined;
       shared.opened = false;
@@ -149,7 +113,7 @@ export function createStatusShare(connect: StatusConnector): StatusShare {
   function entry(path: string): SharedStream {
     let shared = streams.get(path);
     if (!shared) {
-      shared = { subscribers: new Set(), stream: undefined, draining: undefined, opened: false };
+      shared = { subscribers: new Set(), stream: undefined, opened: false };
       streams.set(path, shared);
     }
     return shared;
@@ -180,7 +144,6 @@ export function createStatusShare(connect: StatusConnector): StatusShare {
         }
         if (streams.get(path) === shared) {
           streams.delete(path);
-          retire(shared);
           shared.stream?.close();
           shared.stream = undefined;
         }
@@ -200,21 +163,9 @@ export function createStatusShare(connect: StatusConnector): StatusShare {
       suspended = false;
       openAll();
     },
-    reopen() {
-      if (suspended) {
-        return;
-      }
-      for (const shared of streams.values()) {
-        retire(shared);
-        shared.draining = shared.stream;
-        shared.stream = undefined;
-      }
-      openAll();
-    },
     dispose() {
       for (const shared of streams.values()) {
         shared.subscribers.clear();
-        retire(shared);
         shared.stream?.close();
         shared.stream = undefined;
       }

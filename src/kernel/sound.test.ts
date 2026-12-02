@@ -18,9 +18,14 @@ interface N {
 const n = (volume: number, duration: number, note: number): N => ({ volume, duration, note });
 const chime = [n(3, 5, 13), n(3, 5, 17), n(3, 13, 20)];
 
+/** Each player's env, so a delivery is stamped on its clock. */
+const envs = new WeakMap<SoundPlayer, FakeSoundEnv>();
+
 function setup(opts: { ctor?: boolean } = {}): { f: FakeSoundEnv; player: SoundPlayer } {
   const f = fakeSoundEnv(opts);
-  return { f, player: createSoundPlayer(f.env) };
+  const player = createSoundPlayer(f.env);
+  envs.set(player, f);
+  return { f, player };
 }
 
 /** A player whose context runs after one qualifying gesture. */
@@ -34,8 +39,10 @@ function unlocked(): { f: FakeSoundEnv; player: SoundPlayer; ctx: FakeAudioConte
 
 const flush = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
+/** Deliver a sound the stream received now, by the player's clock. */
 function play(player: SoundPlayer, id: string, seq: number, sound: unknown): boolean {
-  return player.deliver({ id, sound, soundSeq: seq });
+  const receivedAt = (envs.get(player)?.clock.t ?? 0) * 1000;
+  return player.deliver({ id, sound, soundSeq: seq, receivedAt });
 }
 
 describe("sound: before a gesture", () => {
@@ -359,7 +366,9 @@ describe("sound: dropped sounds", () => {
     const { player } = unlocked();
     expect(
       player.deliver(
-        seq === undefined ? { id: "a", sound: chime } : { id: "a", sound: chime, soundSeq: seq },
+        seq === undefined
+          ? { id: "a", sound: chime, receivedAt: 0 }
+          : { id: "a", sound: chime, soundSeq: seq, receivedAt: 0 },
       ),
     ).toBe(false);
     expect(play(player, "a", 1, chime)).toBe(true);
@@ -545,24 +554,56 @@ describe("sound: look-ahead and budget", () => {
   });
 });
 
-describe("sound: onUnlock", () => {
-  it("fires on the gesture that unlocks, not on a later one, and again after a loss", () => {
-    const f = fakeSoundEnv();
-    const onUnlock = vi.fn();
-    createSoundPlayer(f.env, { onUnlock });
-    f.fire("keydown", { key: "Escape" });
-    expect(onUnlock).not.toHaveBeenCalled();
+describe("sound: a sound received before the unlocking gesture", () => {
+  it("stays silent when its dispatch runs after the gesture, and a later one plays", () => {
+    const { f, player } = setup();
+    f.clock.t = 1;
+    const queued = { id: "a", sound: chime, soundSeq: 1, receivedAt: 1000 };
+    f.clock.t = 2;
     f.gesture();
-    expect(onUnlock).toHaveBeenCalledTimes(1);
-    f.gesture();
-    expect(onUnlock).toHaveBeenCalledTimes(1);
     f.ctx().setState("running");
-    f.ctx().setState("interrupted");
+    expect(player.deliver(queued)).toBe(false);
+    expect(f.ctx().oscillators).toHaveLength(0);
+    expect(play(player, "a", 2, chime)).toBe(true);
+  });
+
+  it("stays silent after a loss when it predates the return gesture, and a later one plays", () => {
+    const { f, player, ctx } = unlocked();
+    f.clock.t = 1;
+    ctx.setState("interrupted");
+    f.clock.t = 2;
+    const queued = { id: "a", sound: chime, soundSeq: 1, receivedAt: 2000 };
+    f.clock.t = 3;
     f.gesture();
-    expect(onUnlock).toHaveBeenCalledTimes(2);
+    ctx.setState("running");
+    expect(player.deliver(queued)).toBe(false);
+    expect(play(player, "a", 2, chime)).toBe(true);
+  });
+
+  it("stays silent after a freeze when it predates the return gesture", () => {
+    const { f, player, ctx } = unlocked();
+    f.clock.t = 1;
+    const queued = { id: "a", sound: chime, soundSeq: 1, receivedAt: 1000 };
     f.fire("freeze");
+    f.clock.t = 2;
     f.gesture();
-    expect(onUnlock).toHaveBeenCalledTimes(3);
+    ctx.setState("running");
+    expect(player.deliver(queued)).toBe(false);
+    expect(play(player, "a", 2, chime)).toBe(true);
+  });
+
+  it("a later gesture that unlocks nothing moves no boundary", () => {
+    const { f, player } = unlocked();
+    f.clock.t = 2;
+    const received = { id: "a", sound: chime, soundSeq: 1, receivedAt: 1000 };
+    f.gesture();
+    expect(player.deliver(received)).toBe(true);
+  });
+
+  it("drops a sound with no receivedAt", () => {
+    const { player, ctx } = unlocked();
+    expect(player.deliver({ id: "a", sound: chime, soundSeq: 1 })).toBe(false);
+    expect(ctx.oscillators).toHaveLength(0);
   });
 });
 

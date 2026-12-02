@@ -474,14 +474,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       const tablist = ctx.tablist();
       const monitor = opts.activityMonitor ? ctx.use(opts.activityMonitor) : undefined;
       // Sounds ride the status stream, so a page without a monitor builds no player.
-      // The unlock reopens it, so a sound sent before the gesture never plays after it.
-      const sounds = monitor
-        ? createSoundPlayer(browserSoundEnv(doc), {
-            onUnlock: () => {
-              ctx.shell.reopenStatus();
-            },
-          })
-        : undefined;
+      const sounds = monitor ? createSoundPlayer(browserSoundEnv(doc)) : undefined;
       if (sounds) {
         ctx.defer(() => {
           sounds.destroy();
