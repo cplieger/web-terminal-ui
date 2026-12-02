@@ -35,8 +35,9 @@ export interface StatusShare {
    *  `onOpen` fires when it opens. Until then the replaced stream keeps
    *  forwarding its events with `sound` and `soundSeq` removed, and its errors
    *  not at all; the fresh stream's open or first error closes it. A failed
-   *  open closes it at once and is handled as in `restore()`. Does nothing while
-   *  suspended. */
+   *  open closes it at once and is handled as in `restore()`. An event the
+   *  replaced stream has not delivered when the fresh one opens is lost, as
+   *  across any reconnect. Does nothing while suspended. */
   reopen(): void;
   /** Close every stream. A later unsubscribe releases nothing and throws nothing. */
   dispose(): void;
@@ -87,8 +88,9 @@ export function createStatusShare(connect: StatusConnector): StatusShare {
   let suspended = false;
 
   // A stream's callbacks act only while it is its entry's current or draining
-  // stream, checked before any subscriber runs: a callback the browser queued
-  // before a freeze, a reopen or a close must not reach a subscriber after it.
+  // stream, checked before any subscriber runs: a callback queued before a
+  // freeze or a close, or on a replaced stream after it retires, must not reach
+  // a subscriber.
   function open(path: string, shared: SharedStream): void {
     const self: { stream?: StatusStream } = {};
     const current = (): boolean => self.stream !== undefined && shared.stream === self.stream;
