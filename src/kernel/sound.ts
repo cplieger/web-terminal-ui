@@ -202,11 +202,7 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
   }
 
   function release(h: Held): void {
-    try {
-      h.voice?.osc.stop();
-    } catch {
-      /* a source the context already ended */
-    }
+    h.voice?.osc.stop();
     disconnect(h);
   }
 
@@ -303,11 +299,7 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
     needsGesture = false;
     // Not awaited: statechange reports the start, and a resume() settling after
     // a loss must not stand in for the gesture the loss requires.
-    try {
-      current.resume().catch(() => undefined);
-    } catch {
-      /* a context that refuses to resume stays suspended; the next gesture retries */
-    }
+    current.resume().catch(() => undefined);
     disarmIfRunning();
   }
 
@@ -468,11 +460,7 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
       const closing = ctx;
       discard();
       if (closing) {
-        try {
-          closing.close().catch(() => undefined);
-        } catch {
-          /* already closed */
-        }
+        closing.close().catch(() => undefined);
       }
     },
   };
