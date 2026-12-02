@@ -1042,7 +1042,7 @@ function buildPaneInto(
         return;
       }
       // A swipe the engine scrolled, or a tap that stopped its fling, is not a tap.
-      if (engine.mouse.touchClaimed()) {
+      if (engine.mouse.touchClaimed?.() === true) {
         return;
       }
       const dx = Math.abs(e.clientX - pointerDownX);

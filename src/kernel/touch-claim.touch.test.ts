@@ -199,4 +199,49 @@ describe("a touch the terminal took under mouse tracking", () => {
     expect(document.activeElement).toBe(m.input);
     expect(clicks()).toEqual([`${ESC}[<0;13;12M`, `${ESC}[<0;13;12m`]);
   });
+
+  it("a tap that stops a flick on a link, held across a session switch, opens nothing and clicks nothing", async () => {
+    const m = await mountTracking();
+    const link = document.createElement("a");
+    link.className = "term-link";
+    link.href = "https://example.test/";
+    link.textContent = "https://example.test/";
+    m.row.replaceChildren(link);
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    const base = performance.now() - 100;
+    gesture(m.row, [Y, Y - 40, Y - 80, Y - 120], [base, base + 16, base + 32, base + 48]);
+    await nextFrame();
+    await nextFrame();
+    const atStop = reports().length;
+    const t = performance.now();
+    pointer("pointerdown", link, Y, t);
+    touch("touchstart", link, Y, t, true);
+    fake.engine().mouse.disarmGesture();
+    pointer("pointerup", link, Y, t + 40);
+    // The browser would not let this end be cancelled, so its mouse events follow.
+    const tp = new Touch({ identifier: 1, target: link, clientX: X, clientY: Y });
+    link.dispatchEvent(
+      stamp(
+        new TouchEvent("touchend", { bubbles: true, cancelable: false, changedTouches: [tp] }),
+        t + 40,
+      ),
+    );
+    for (const type of ["mousedown", "mouseup", "click"]) {
+      link.dispatchEvent(
+        stamp(
+          new MouseEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            clientX: X,
+            clientY: Y,
+          }),
+          t + 41,
+        ),
+      );
+    }
+    expect(open).not.toHaveBeenCalled();
+    expect(clicks(atStop)).toEqual([]);
+    expectNoFocusNoSelection(m);
+  });
 });
