@@ -498,6 +498,26 @@ describe("with a hardware keyboard seen", () => {
         .some((r) => r.startsWith(`${ESC}[<65;`)),
     ).toBe(true);
   });
+
+  it("a flick whose press lets go of focus stops when another control then takes focus", async () => {
+    const m = await mountTracking();
+    m.input.focus();
+    m.input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowLeft", code: "ArrowLeft", bubbles: true }),
+    );
+    const base = performance.now() - 100;
+    gesture(m.row, [y, y - 40, y - 80, y - 120], [base, base + 16, base + 32, base + 48]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(document.activeElement).toBe(document.body);
+    await nextFrame();
+    const other = document.createElement("input");
+    document.body.appendChild(other);
+    other.focus();
+    const atFocus = reports().length;
+    await nextFrame();
+    await nextFrame();
+    expect(reports().length).toBe(atFocus);
+  });
 });
 
 describe("another control taking focus", () => {
@@ -514,5 +534,25 @@ describe("another control taking focus", () => {
     await nextFrame();
     await nextFrame();
     expect(reports().length).toBe(atFocus);
+  });
+
+  it("before the flick leaves the flick scrolling after its lift", async () => {
+    const m = await mountTracking();
+    const other = document.createElement("input");
+    document.body.appendChild(other);
+    other.focus();
+    const base = performance.now() - 100;
+    gesture(m.row, [Y, Y - 40, Y - 80, Y - 120], [base, base + 16, base + 32, base + 48]);
+    // The pane settles its focus report one task after the press ends.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(document.activeElement).toBe(other);
+    const atReport = reports().length;
+    await nextFrame();
+    await nextFrame();
+    expect(
+      reports()
+        .slice(atReport)
+        .some((r) => r.startsWith(`${ESC}[<65;`)),
+    ).toBe(true);
   });
 });
