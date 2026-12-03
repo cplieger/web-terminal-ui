@@ -740,7 +740,15 @@ function buildPaneInto(
   // gesture's REAL end state is reported once it resolves.
   let pressHoldsFocus = false;
   let focusResolve: number | null = null;
+  // Only focus taken by another control ends a touch gesture: the press's own
+  // blur leaves focus on the body, and a fling must outlive it.
+  function interruptIfTakenBy(el: EventTarget | null): void {
+    if (el instanceof win.Element && el !== doc.body && !termWrap.contains(el)) {
+      engine.mouse.interruptGesture?.();
+    }
+  }
   function reportFocusNow(): void {
+    interruptIfTakenBy(doc.activeElement);
     engine.connection.setClientFocus(
       doc.activeElement !== null && termWrap.contains(doc.activeElement),
     );
@@ -785,6 +793,7 @@ function buildPaneInto(
       if (ev.relatedTarget instanceof win.Node && termWrap.contains(ev.relatedTarget)) {
         return;
       }
+      interruptIfTakenBy(ev.relatedTarget);
       if (pressHoldsFocus) {
         return;
       }

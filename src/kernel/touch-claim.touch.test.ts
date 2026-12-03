@@ -477,4 +477,42 @@ describe("with a hardware keyboard seen", () => {
     }
     expect(clicks()).toEqual([`${ESC}[<0;13;18M`, `${ESC}[<0;13;18m`]);
   });
+
+  it("a flick whose press lets go of focus keeps scrolling after the pane reports that focus", async () => {
+    const m = await mountTracking();
+    m.input.focus();
+    m.input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowLeft", code: "ArrowLeft", bubbles: true }),
+    );
+    fake.connection.setClientFocus.mockClear();
+    const base = performance.now() - 100;
+    gesture(m.row, [y, y - 40, y - 80, y - 120], [base, base + 16, base + 32, base + 48]);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fake.connection.setClientFocus.mock.calls).toEqual([[false]]);
+    const atReport = reports().length;
+    await nextFrame();
+    await nextFrame();
+    expect(
+      reports()
+        .slice(atReport)
+        .some((r) => r.startsWith(`${ESC}[<65;`)),
+    ).toBe(true);
+  });
+});
+
+describe("another control taking focus", () => {
+  it("stops a flick the terminal is sending", async () => {
+    const m = await mountTracking();
+    m.input.focus();
+    const base = performance.now() - 100;
+    gesture(m.row, [Y, Y - 40, Y - 80, Y - 120], [base, base + 16, base + 32, base + 48]);
+    await nextFrame();
+    const other = document.createElement("input");
+    document.body.appendChild(other);
+    other.focus();
+    const atFocus = reports().length;
+    await nextFrame();
+    await nextFrame();
+    expect(reports().length).toBe(atFocus);
+  });
 });
