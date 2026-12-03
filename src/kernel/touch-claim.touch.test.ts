@@ -440,3 +440,41 @@ describe("a plain tap with tracking off", () => {
     expect([end.defaultPrevented, document.activeElement]).toEqual([false, m.input]);
   });
 });
+
+describe("with a hardware keyboard seen", () => {
+  // Away from Y, where an earlier test's disposed controller still owns its touch's mouse events.
+  const y = Y + 100;
+
+  it("a tap under tracking whose press lets go of focus reaches the application as a click", async () => {
+    const m = await mountTracking();
+    m.input.focus();
+    m.input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowLeft", code: "ArrowLeft", bubbles: true }),
+    );
+    expect(document.activeElement).toBe(m.input);
+    fake.connection.setClientFocus.mockClear();
+    const t = performance.now();
+    pointer("pointerdown", m.row, y, t);
+    touch("touchstart", m.row, y, t, true);
+    pointer("pointerup", m.row, y, t + 40);
+    touch("touchend", m.row, y, t + 40, false);
+    // The pane reports the focus its press let go of one task after the press ends.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(fake.connection.setClientFocus.mock.calls).toEqual([[false]]);
+    for (const type of ["mousedown", "mouseup", "click"]) {
+      m.row.dispatchEvent(
+        stamp(
+          new MouseEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            button: 0,
+            clientX: X,
+            clientY: y,
+          }),
+          t + 60,
+        ),
+      );
+    }
+    expect(clicks()).toEqual([`${ESC}[<0;13;18M`, `${ESC}[<0;13;18m`]);
+  });
+});

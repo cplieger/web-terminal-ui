@@ -191,6 +191,7 @@ export function createEngineFake(fakeOpts: EngineFakeOptions = {}): EngineFake {
     let socketOpen = false;
     let socketAnnounced = false;
     let inputStarted = false;
+    let clientFocused = false;
     const endSocket = (): void => {
       socketOpen = false;
       inputStarted = false;
@@ -307,7 +308,13 @@ export function createEngineFake(fakeOpts: EngineFakeOptions = {}): EngineFake {
       holdInput: vi.fn(() => () => undefined),
       sendEphemeral: vi.fn(() => true),
       sendEphemeralOnly: vi.fn(() => true),
-      setClientFocus: vi.fn(),
+      // As the real connection: a focus loss interrupts the mouse controller's touch gesture.
+      setClientFocus: vi.fn((focused: boolean) => {
+        if (clientFocused && !focused) {
+          realMouse?.interruptGesture?.();
+        }
+        clientFocused = focused;
+      }),
       sendResize: vi.fn(() => {
         const size = consumer?.computeSize();
         const last = wireSizes.at(-1);
@@ -412,6 +419,7 @@ export function createEngineFake(fakeOpts: EngineFakeOptions = {}): EngineFake {
         wireSizes.length = 0;
         endSocket();
         socketAnnounced = false;
+        clientFocused = false;
         waiting.clear();
         unacked.clear();
       },
