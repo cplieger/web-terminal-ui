@@ -912,7 +912,7 @@ interface Harness {
 /** contextMenu set up against a fake context: a bare surface carrying the two
  *  elements the feature queries (.term-input, .term-output) and a slot element
  *  standing in for the overlay region. */
-async function harnessed(withClipboard = true): Promise<Harness> {
+async function harnessed(withClipboard = true, ownedReader = true): Promise<Harness> {
   const surface = document.createElement("div");
   surface.className = "term";
   const input = document.createElement("textarea");
@@ -933,7 +933,7 @@ async function harnessed(withClipboard = true): Promise<Harness> {
   const clipFeature = fakeClipboard();
   const ctx = {
     surface: () => surface,
-    touchOwned: () => false,
+    ...(ownedReader ? { touchOwned: () => false } : {}),
     shell: { root: surface },
     region: () => slot,
     registerKeydown: (fn: (ev: KeyboardEvent) => boolean): Unsubscribe => {
@@ -976,6 +976,15 @@ async function harnessed(withClipboard = true): Promise<Harness> {
     },
   };
 }
+
+describe("contextMenu — a context written before touchOwned", () => {
+  it("opens on a long press, asking no reader that is not there", async () => {
+    const h = await harnessed(true, false);
+    longPress(h.surface, { x: 30, y: 40 }, 700);
+    expect(h.menu()?.classList.contains("visible")).toBe(true);
+    h.teardown();
+  });
+});
 
 describe("contextMenu — how its gestures are registered", () => {
   it("takes every touch gesture passively, so a hold never blocks the scroll it might become", async () => {

@@ -524,6 +524,7 @@ export function createEngineFake(fakeOpts: EngineFakeOptions = {}): EngineFake {
         cellSize: () => parts.renderer.cellSize(),
         gridSize: () => parts.renderer.gridSize(),
         sendReport: (data) => parts.connection.sendEphemeral(data),
+        sendReportBatch: (data) => parts.connection.sendEphemeral(data),
       });
     }
     parts.adopt(fakeOpts.realMouse ? mouseController : null, modes, consumer);

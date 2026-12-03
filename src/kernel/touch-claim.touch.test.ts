@@ -276,6 +276,24 @@ describe("a touch the terminal took under mouse tracking", () => {
     expectNoFocusNoSelection(m);
   });
 
+  it("a 9 px swipe whose move a child keeps to itself, held past a long press, opens no menu", async () => {
+    const m = await mountTracking(() => [contextMenu()]);
+    const child = document.createElement("span");
+    child.textContent = "x";
+    m.row.append(child);
+    child.addEventListener("touchmove", (e) => {
+      e.stopPropagation();
+    });
+    const t = performance.now();
+    pointer("pointerdown", child, Y, t);
+    touch("touchstart", child, Y, t, true);
+    pointer("pointermove", child, Y - 9, t + 100);
+    expect(touch("touchmove", child, Y - 9, t + 100, true).defaultPrevented).toBe(true);
+    pointer("pointerup", child, Y - 9, t + 600);
+    touch("touchend", child, Y - 9, t + 600, false);
+    expect(document.querySelector(".wt-ctx-menu")?.classList.contains("visible")).toBe(false);
+  });
+
   it("a press held as long with no fling to stop still opens the menu", async () => {
     const m = await mountTracking(() => [contextMenu()]);
     const t = performance.now();
@@ -395,11 +413,11 @@ describe("a touch the session switch interrupted", () => {
     document.addEventListener(
       "touchend",
       (e) => {
-        answers.push(shellCtx.ctx?.touchOwned(e) ?? false);
+        answers.push(shellCtx.ctx?.touchOwned?.(e) ?? false);
         const tp = new Touch({ identifier: 1, target: outside, clientX: X, clientY: Y });
         const elsewhere = new TouchEvent("touchend", { changedTouches: [tp] });
         outside.dispatchEvent(elsewhere);
-        answers.push(shellCtx.ctx?.touchOwned(elsewhere) ?? false);
+        answers.push(shellCtx.ctx?.touchOwned?.(elsewhere) ?? false);
       },
       { once: true },
     );

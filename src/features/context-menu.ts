@@ -254,7 +254,7 @@ export function contextMenu(opts: ContextMenuOptions = {}): TerminalFeature {
           pressLive &&
           !e.defaultPrevented &&
           lastMove?.defaultPrevented !== true &&
-          !ctx.touchOwned(e);
+          ctx.touchOwned?.(e) !== true;
         pressLive = false;
         lastMove = null;
         if (!live || pressOnLink) {
