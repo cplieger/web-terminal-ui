@@ -488,6 +488,12 @@ export interface TerminalContext {
    *  selection to the output. Read-only use; features own only their region
    *  chrome. */
   surface(): HTMLElement;
+  /** Whether the terminal took the touch behind `e` (a touch, pointer or mouse
+   *  event over the surface): it stopped a flick, or the terminal switched
+   *  session or modes while it was down or awaiting its mouse events. A feature acting on a touch release asks first, so it never
+   *  acts on a gesture that belongs to the terminal. Optional, so a context
+   *  written before it still type-checks; a missing reader owns no touch. */
+  touchOwned?(e: Event): boolean;
 
   /** The session-routed input path: input transforms apply, and input waits,
    *  in order, until the session's modes are known. A `KeyEncoder` gives bytes

@@ -1382,6 +1382,11 @@ function createShellInto(
       region: (name, slot) =>
         shellRegions === null ? primaryKernel.region(name, slot) : shellRegions.region(name, slot),
       surface: () => selectedPane().surface(),
+      // Asked of the pane the touch landed on: another pane's engine never saw it.
+      touchOwned: (e) =>
+        builtPanes().some(
+          (p) => e.target instanceof win.Node && p.surface().contains(e.target) && p.touchOwned(e),
+        ),
       send: (bytes) => {
         selectedPane().send(bytes);
       },

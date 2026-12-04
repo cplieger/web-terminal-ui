@@ -306,6 +306,7 @@ export function createEngineFake(fakeOpts: EngineFakeOptions = {}): EngineFake {
       pendingInputBytes: vi.fn(() => 0),
       holdInput: vi.fn(() => () => undefined),
       sendEphemeral: vi.fn(() => true),
+      sendEphemeralOnly: vi.fn(() => true),
       setClientFocus: vi.fn(),
       sendResize: vi.fn(() => {
         const size = consumer?.computeSize();
@@ -381,6 +382,9 @@ export function createEngineFake(fakeOpts: EngineFakeOptions = {}): EngineFake {
     const mouse: Spied<MouseController> = {
       resyncGesture: vi.fn(),
       disarmGesture: vi.fn(),
+      touchClaimed: vi.fn(() => false),
+      touchOwned: vi.fn(() => false),
+      interruptGesture: vi.fn(),
       dispose: vi.fn(),
     };
     let realMouse: MouseController | null = null;
@@ -521,6 +525,7 @@ export function createEngineFake(fakeOpts: EngineFakeOptions = {}): EngineFake {
         cellSize: () => parts.renderer.cellSize(),
         gridSize: () => parts.renderer.gridSize(),
         sendReport: (data) => parts.connection.sendEphemeral(data),
+        sendReportBatch: (data) => parts.connection.sendEphemeral(data),
       });
     }
     parts.adopt(fakeOpts.realMouse ? mouseController : null, modes, consumer);
