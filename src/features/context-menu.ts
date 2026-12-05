@@ -80,7 +80,12 @@ export function contextMenu(opts: ContextMenuOptions = {}): TerminalFeature {
       let pressSelection = "";
       // The press's latest move, read once its dispatch is over: a move a later
       // listener cancelled (the engine taking a scroll) makes the press a drag.
+      // Held only while the press is live, so it never keeps a removed row.
       let lastMove: TouchEvent | null = null;
+      const letGo = (): void => {
+        pressLive = false;
+        lastMove = null;
+      };
 
       const clip = (): ClipboardApi | undefined =>
         opts.clipboard ? ctx.use(opts.clipboard) : undefined;
@@ -218,7 +223,7 @@ export function contextMenu(opts: ContextMenuOptions = {}): TerminalFeature {
       const onTouchStart = (e: TouchEvent): void => {
         const t = e.touches.length === 1 ? e.touches[0] : undefined;
         if (!t) {
-          pressLive = false; // a second finger: pinch/zoom, not a long-press
+          letGo(); // a second finger: pinch/zoom, not a long-press
           return;
         }
         pressLive = true;
@@ -230,19 +235,23 @@ export function contextMenu(opts: ContextMenuOptions = {}): TerminalFeature {
         lastMove = null;
       };
       const onTouchMove = (e: TouchEvent): void => {
-        const t = e.touches.length === 1 ? e.touches[0] : undefined;
-        if (!t || lastMove?.defaultPrevented === true) {
-          pressLive = false;
+        if (!pressLive) {
           return;
         }
-        lastMove = e;
+        const t = e.touches.length === 1 ? e.touches[0] : undefined;
+        if (!t || lastMove?.defaultPrevented === true) {
+          letGo();
+          return;
+        }
         // A drag is a scroll or a selection-extend, both the browser's.
         if (
           Math.abs(t.clientX - pressX) > TAP_MOVEMENT_PX ||
           Math.abs(t.clientY - pressY) > TAP_MOVEMENT_PX
         ) {
-          pressLive = false;
+          letGo();
+          return;
         }
+        lastMove = e;
       };
       // The whole touch decision, made with the gesture complete: every input is
       // a settled fact, so there is nothing here to race and nothing to retract.
@@ -255,8 +264,7 @@ export function contextMenu(opts: ContextMenuOptions = {}): TerminalFeature {
           !e.defaultPrevented &&
           lastMove?.defaultPrevented !== true &&
           ctx.touchOwned?.(e) !== true;
-        pressLive = false;
-        lastMove = null;
+        letGo();
         if (!live || pressOnLink) {
           return;
         }
@@ -272,18 +280,15 @@ export function contextMenu(opts: ContextMenuOptions = {}): TerminalFeature {
         // emits is always inside the window.
         swallow.arm();
       };
-      const onTouchCancel = (): void => {
-        pressLive = false;
-      };
       surface.addEventListener("touchstart", onTouchStart, { passive: true });
       surface.addEventListener("touchmove", onTouchMove, { passive: true });
       surface.addEventListener("touchend", onTouchEnd, { passive: true });
-      surface.addEventListener("touchcancel", onTouchCancel, { passive: true });
+      surface.addEventListener("touchcancel", letGo, { passive: true });
       ctx.defer(() => {
         surface.removeEventListener("touchstart", onTouchStart);
         surface.removeEventListener("touchmove", onTouchMove);
         surface.removeEventListener("touchend", onTouchEnd);
-        surface.removeEventListener("touchcancel", onTouchCancel);
+        surface.removeEventListener("touchcancel", letGo);
       });
 
       return {

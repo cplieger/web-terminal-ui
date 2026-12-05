@@ -20,7 +20,7 @@ vi.mock("@cplieger/web-terminal-engine", async (importActual) => {
   return { ...actual, createTerminalEngine: fake.createTerminalEngine };
 });
 
-const { sendEphemeral } = fake.connection;
+const { sendEphemeral, sendEphemeralOnly } = fake.connection;
 const ESC = "\x1b";
 const X = 100;
 const Y = 200;
@@ -75,6 +75,7 @@ async function mountTracking(
   });
   input.blur();
   sendEphemeral.mockClear();
+  sendEphemeralOnly.mockClear();
   return { input, row };
 }
 
@@ -161,7 +162,16 @@ function gesture(target: Element, ys: readonly number[], times: readonly number[
   compatMouse(target, yEnd, tEnd + 1);
 }
 
-const reports = (): string[] => sendEphemeral.mock.calls.map(([data]) => data);
+// Every report a connection was given, in send order: a button report goes
+// through `sendEphemeral`, a touch scroll's wheel run through `sendEphemeralOnly`.
+function sentOn(connection: typeof fake.connection): string[] {
+  const calls = (spy: typeof sendEphemeral): [number, string][] =>
+    spy.mock.calls.map(([data], i) => [spy.mock.invocationCallOrder[i] ?? 0, data]);
+  return [...calls(connection.sendEphemeral), ...calls(connection.sendEphemeralOnly)]
+    .sort(([a], [b]) => a - b)
+    .map(([, data]) => data);
+}
+const reports = (): string[] => sentOn(fake.connection);
 // Left-button presses and releases, the reports a click is made of.
 const clicks = (from = 0): string[] =>
   reports()
@@ -193,7 +203,9 @@ describe("a touch the terminal took under mouse tracking", () => {
     const now = performance.now();
     gesture(m.row, [Y, Y - 10, Y - 20], [now, now + 16, now + 300]);
     expectNoFocusNoSelection(m);
-    expect(reports().some((r) => r.startsWith(`${ESC}[<65;`))).toBe(true);
+    const wheel = (r: string): boolean => r.startsWith(`${ESC}[<65;`);
+    expect(sendEphemeralOnly.mock.calls.map(([data]) => data).some(wheel)).toBe(true);
+    expect(sendEphemeral.mock.calls.map(([data]) => data).some(wheel)).toBe(false);
     expect(clicks()).toEqual([]);
   });
 
@@ -711,7 +723,7 @@ async function mountSplitTracking(width: number): Promise<Split> {
   }
   (document.activeElement as HTMLElement | null)?.blur();
   const sent = (i: number) => (): string[] =>
-    (records[i]?.connection.sendEphemeral.mock.calls ?? []).map(([data]) => data);
+    records[i] === undefined ? [] : sentOn(records[i].connection);
   return {
     ctx,
     top: pane("left", 0),

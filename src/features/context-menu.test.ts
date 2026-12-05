@@ -7,9 +7,16 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
+import type {} from "@vitest/browser-playwright";
+import { cdp } from "vitest/browser";
 import { contextMenu } from "./context-menu.js";
 import { mountTerminal } from "../test-helpers/mount.js";
 import type {
+  ModeReaders,
+  RenderHandle,
+  ScrollHandle,
+  SessionView,
+  ShellContext,
   TerminalContext,
   TerminalFeature,
   TerminalHandle,
@@ -909,6 +916,30 @@ interface Harness {
   rightClick(x?: number, y?: number): MouseEvent;
 }
 
+/** The context a feature written before touch support was handed: every
+ *  optional member touch added is left out, so a member touch makes required
+ *  fails this file's type check. */
+type ContextBeforeTouch = Omit<TerminalContext, "touchOwned">;
+
+/** A context member contextMenu has no business calling. */
+function unread(name: string): () => never {
+  return () => {
+    throw new Error(`contextMenu called ctx.${name}`);
+  };
+}
+
+/** A context object of which contextMenu reads only `own`. */
+function partial<T extends object>(name: string, own: Partial<T>): T {
+  return new Proxy(own, {
+    get(target, key, receiver) {
+      if (Reflect.has(target, key)) {
+        return Reflect.get(target, key, receiver);
+      }
+      throw new Error(`contextMenu read ctx.${name}.${String(key)}`);
+    },
+  }) as T;
+}
+
 /** contextMenu set up against a fake context: a bare surface carrying the two
  *  elements the feature queries (.term-input, .term-output) and a slot element
  *  standing in for the overlay region. */
@@ -931,10 +962,10 @@ async function harnessed(withClipboard = true, ownedReader = true): Promise<Harn
   const keydowns = new Set<(ev: KeyboardEvent) => boolean>();
   const scope: Unsubscribe[] = [];
   const clipFeature = fakeClipboard();
-  const ctx = {
+  const clipApi: ClipboardApi = { copy: copySpy, paste: pasteSpy };
+  const before: ContextBeforeTouch = {
     surface: () => surface,
-    ...(ownedReader ? { touchOwned: () => false } : {}),
-    shell: { root: surface },
+    shell: partial<ShellContext>("shell", { root: surface }),
     region: () => slot,
     registerKeydown: (fn: (ev: KeyboardEvent) => boolean): Unsubscribe => {
       keydowns.add(fn);
@@ -947,8 +978,28 @@ async function harnessed(withClipboard = true, ownedReader = true): Promise<Harn
     defer: (release: Unsubscribe): void => {
       scope.push(release);
     },
-    use: () => ({ copy: copySpy, paste: pasteSpy }),
-  } as unknown as TerminalContext;
+    use: <A>(feature: TerminalFeature<A>): A | undefined =>
+      feature === clipFeature ? (clipApi as A) : undefined,
+    send: unread("send"),
+    paste: unread("paste"),
+    registerInputTransform: unread("registerInputTransform"),
+    registerInputObserver: unread("registerInputObserver"),
+    render: partial<RenderHandle>("render", {}),
+    scroll: partial<ScrollHandle>("scroll", {}),
+    modes: partial<ModeReaders>("modes", {}),
+    session: partial<SessionView>("session", {}),
+    on: unread("on"),
+    toast: unread("toast"),
+    announce: unread("announce"),
+    loadingReason: unread("loadingReason"),
+    tablist: unread("tablist"),
+    newLineStore: unread("newLineStore"),
+    layout: unread("layout"),
+    notifySwitch: unread("notifySwitch"),
+    dropSession: unread("dropSession"),
+    onError: unread("onError"),
+  };
+  const ctx: TerminalContext = ownedReader ? { ...before, touchOwned: () => false } : before;
 
   const inst = await contextMenu(withClipboard ? { clipboard: clipFeature } : {}).setup(ctx);
   return {
@@ -1018,6 +1069,55 @@ describe("contextMenu — how its gestures are registered", () => {
 
     h.teardown();
   });
+});
+
+describe("contextMenu — a press it has let go of", () => {
+  // The row a press moved over, gone from the page once the press ends as `end`.
+  function pressOnRemovedRow(
+    surface: HTMLElement,
+    end: (row: HTMLElement) => void,
+  ): WeakRef<HTMLElement> {
+    const row = document.createElement("div");
+    row.textContent = "line 1";
+    surface.querySelector(".term-output")?.append(row);
+    row.dispatchEvent(touch("touchstart", { x: 30, y: 40 }, 1000));
+    row.dispatchEvent(touch("touchmove", { x: 30, y: 80 }, 1016));
+    end(row);
+    row.remove();
+    return new WeakRef(row);
+  }
+  async function collected(ref: WeakRef<HTMLElement>): Promise<boolean> {
+    await cdp().send("HeapProfiler.collectGarbage");
+    return ref.deref() === undefined;
+  }
+
+  for (const [how, end] of [
+    ["lifted", (row: HTMLElement) => row.dispatchEvent(touch("touchend", [], 1032))],
+    ["cancelled", (row: HTMLElement) => row.dispatchEvent(touch("touchcancel", [], 1032))],
+    [
+      "joined by a second finger",
+      (row: HTMLElement) => {
+        row.dispatchEvent(
+          touch(
+            "touchstart",
+            [
+              { x: 30, y: 80 },
+              { x: 90, y: 80 },
+            ],
+            1032,
+          ),
+        );
+      },
+    ],
+    ["moved past the tap ceiling", () => undefined],
+  ] as const) {
+    it(`keeps no row of a press ${how}`, async () => {
+      const h = await harnessed();
+      const ref = pressOnRemovedRow(h.surface, end);
+      expect(await collected(ref)).toBe(true);
+      h.teardown();
+    });
+  }
 });
 
 describe("contextMenu — teardown", () => {
