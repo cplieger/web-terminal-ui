@@ -1446,12 +1446,11 @@ function buildPaneInto(
 
   function detachSession(): void {
     // Make input safe before the socket is re-pointed: end any in-flight IME
-    // composition, clear the textarea, forget a held mouse gesture (the incoming
-    // session's application never saw the press), and let every feature disarm
-    // latched input state (mobileToolbar's sticky-Ctrl).
+    // composition, clear the textarea, and let every feature disarm latched input
+    // state (mobileToolbar's sticky-Ctrl). The connection owns a held mouse
+    // gesture: it forgets one only when the session changes.
     composition.cancelComposition();
     resetToPlaceholder(input);
-    engine.mouse.disarmGesture();
     for (const instance of host.instances()) {
       instance.onDetach?.();
     }

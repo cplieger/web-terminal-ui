@@ -121,8 +121,8 @@ interface PartsInternal extends EngineParts {
    *  `dispose` releases, when one was built, `modes` the state its connection
    *  marks unknown, and `consumer` the callbacks a reconnect reports to. */
   adopt(realMouse: MouseController | null, modes: ModeState, consumer: ConnectionCallbacks): void;
-  /** The socket closed (onClose, onWireIncompatible), before its callback
-   *  runs, as the real connection's close handler does. */
+  /** The socket closed (onClose, onWireIncompatible): the modes go unknown
+   *  before its callback runs, as the real connection's close handler does. */
   markClosed(): void;
   /** The session ended (onProcessExit): `reconnectNow` refuses until
    *  `connect`, `setSession` or `forgetSession`, as the real connection does. */
@@ -344,6 +344,9 @@ export function createEngineFake(fakeOpts: EngineFakeOptions = {}): EngineFake {
       }),
       setSession: vi.fn((id: string) => {
         ended = false;
+        if (id !== currentId) {
+          (realMouse ?? mouse).disarmGesture();
+        }
         const switched = id !== currentId || !attached;
         currentId = id;
         if (!switched) {
@@ -359,6 +362,7 @@ export function createEngineFake(fakeOpts: EngineFakeOptions = {}): EngineFake {
       forgetSession: vi.fn((id: string) => {
         ended = false;
         if (id === currentId) {
+          (realMouse ?? mouse).disarmGesture();
           endSocket();
           attached = false;
           currentId = null;
@@ -431,6 +435,7 @@ export function createEngineFake(fakeOpts: EngineFakeOptions = {}): EngineFake {
       markClosed() {
         endSocket();
         attached = false;
+        liveModes?.setKnown(false);
       },
       markEnded() {
         ended = true;
