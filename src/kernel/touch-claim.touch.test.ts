@@ -658,6 +658,8 @@ interface Split {
   readonly bottom: Mounted;
   readonly topSent: () => string[];
   readonly bottomSent: () => string[];
+  /** The top pane's batch sender, which carries its wheel runs. */
+  readonly topBatch: typeof fake.connection.sendEphemeralOnly;
 }
 async function mountSplitTracking(width: number): Promise<Split> {
   let ctxRef: TerminalContext | undefined;
@@ -724,12 +726,17 @@ async function mountSplitTracking(width: number): Promise<Split> {
   (document.activeElement as HTMLElement | null)?.blur();
   const sent = (i: number) => (): string[] =>
     records[i] === undefined ? [] : sentOn(records[i].connection);
+  const topBatch = records[0]?.connection.sendEphemeralOnly;
+  if (topBatch === undefined) {
+    throw new Error("no top engine");
+  }
   return {
     ctx,
     top: pane("left", 0),
     bottom: pane("right", BELOW),
     topSent: sent(0),
     bottomSent: sent(1),
+    topBatch,
   };
 }
 
@@ -770,6 +777,53 @@ describe("a flick in one pane of a split", () => {
     s.ctx.shell.select("right");
     expect(s.top.row.closest(".wt-split-pane")?.hasAttribute("inert")).toBe(true);
     expect(await topWheelsNext(s)).toEqual([]);
+  });
+
+  // A drag whose still lift, long after its last move, adds 20 rows: the lift
+  // sends them in several payloads and ends the gesture. `inside` runs while
+  // the first of them leaves; returns how many payloads the lift sent.
+  function liftInterrupted(s: Split, inside: () => void): number {
+    const base = performance.now() - 300;
+    pointer("pointerdown", s.top.row, Y, base);
+    touch("touchstart", s.top.row, Y, base, true);
+    pointer("pointermove", s.top.row, Y - 40, base + 16);
+    touch("touchmove", s.top.row, Y - 40, base + 16, true);
+    let calls = 0;
+    s.topBatch.mockImplementation(() => {
+      calls++;
+      if (calls === 1) {
+        inside();
+      }
+      return true;
+    });
+    const yEnd = Y - 40 - 20 * 17;
+    pointer("pointerup", s.top.row, yEnd, base + 200);
+    touch("touchend", s.top.row, yEnd, base + 200, false);
+    return calls;
+  }
+
+  it("sends none of its last payloads after the first once the other pane is selected", async () => {
+    const s = await mountSplitTracking(1000);
+    expect(liftInterrupted(s, () => s.ctx.shell.select("right"))).toBe(1);
+    expect(s.ctx.shell.selected()).toBe("right");
+  });
+
+  it("sends none of its last payloads after the first once a collapsed split shows the other pane", async () => {
+    const s = await mountSplitTracking(600);
+    expect(liftInterrupted(s, () => s.ctx.shell.select("right"))).toBe(1);
+    expect(s.top.row.closest(".wt-split-pane")?.hasAttribute("inert")).toBe(true);
+  });
+
+  it("sends none of its last payloads after the first once another control takes focus", async () => {
+    const s = await mountSplitTracking(1000);
+    const other = document.createElement("input");
+    document.body.appendChild(other);
+    expect(
+      liftInterrupted(s, () => {
+        other.focus();
+      }),
+    ).toBe(1);
+    expect(document.activeElement).toBe(other);
   });
 
   it("keeps scrolling while its pane stays selected", async () => {
