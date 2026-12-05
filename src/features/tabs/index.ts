@@ -2962,7 +2962,8 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         }, 0);
       }
       // Only the committed share is the record's; a drag preview and a resize
-      // clamp are not. A change outside a commit is the user's drag.
+      // clamp are not. A change outside a commit is the user's drag, committed
+      // in its own task: a resync a later frame holds would otherwise defer its write.
       let lastRatio = ctx.shell.split.state().committedRatio;
       ctx.defer(
         ctx.shell.split.onChange((st) => {
@@ -2970,8 +2971,11 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             return;
           }
           lastRatio = st.committedRatio;
-          const dragged = applying === null;
-          serverInput((m) => splitRatio(m, st.committedRatio, dragged));
+          if (applying === null) {
+            userInput((m) => splitRatio(m, st.committedRatio, true));
+          } else {
+            update((m) => splitRatio(m, st.committedRatio, false));
+          }
         }),
       );
       // A pane's kernel failing is a fact the fold reads; its teardown is derived.

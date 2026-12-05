@@ -220,6 +220,7 @@ const USER: ReadonlySet<Cmd["k"]> = new Set([
   "hostOpen",
   "snap",
   "paneFail",
+  "divider",
 ]);
 const COMMIT_BEFORE: ReadonlySet<Cmd["k"]> = new Set([
   "split",
@@ -1067,6 +1068,20 @@ describe("placement over generated input orders", () => {
           expect(sparse.seen).toEqual(ref.seen);
           expect(ref.seen[0]).toMatchObject({ panes: { left: "X", right: "Y" } });
         }),
+        {
+          examples: [
+            [
+              [
+                { cmd: { k: "restart", n: 1 }, commit: false },
+                { cmd: { k: "pollReq" }, commit: false },
+                { cmd: { k: "divider", ratio: 0.3 }, commit: false },
+                { cmd: { k: "pollAns" }, commit: false },
+                { cmd: { k: "narrow" }, commit: false },
+                { cmd: { k: "pollReq" }, commit: false },
+              ],
+            ],
+          ],
+        },
       );
     },
   );
