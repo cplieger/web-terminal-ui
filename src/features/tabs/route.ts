@@ -1,7 +1,6 @@
 /** A session alias that has passed `parseTabAlias`: 1 to 64 characters of
  *  `[A-Za-z0-9_-]`, the grammar the engine's `SessionInfo.alias` documents. */
 export type TabAlias = string & {
-  // deadset:ignore DS1003 -- the brand only makes TabAlias nominal; nothing reads it
   readonly __brand: "TabAlias";
 };
 
