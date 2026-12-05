@@ -41,9 +41,10 @@ beforeEach(() => {
 // cell inside it; an empty output would be zero-height.
 async function mountTracking(
   features: () => TerminalFeature<unknown>[] = () => [],
+  parent: ParentNode = document.body,
 ): Promise<Mounted> {
   const root = document.createElement("div");
-  document.body.appendChild(root);
+  parent.appendChild(root);
   await mountTerminal(root, { features });
   const input = root.querySelector<HTMLTextAreaElement>(".term-input");
   const output = root.querySelector<HTMLElement>(".term-output");
@@ -85,7 +86,13 @@ function stamp<E extends Event>(ev: E, t: number): E {
 function pointer(type: string, target: Element, y: number, t: number): void {
   target.dispatchEvent(
     stamp(
-      new PointerEvent(type, { bubbles: true, pointerType: "touch", clientX: X, clientY: y }),
+      new PointerEvent(type, {
+        bubbles: true,
+        composed: true,
+        pointerType: "touch",
+        clientX: X,
+        clientY: y,
+      }),
       t,
     ),
   );
@@ -97,6 +104,7 @@ function touch(type: string, target: Element, y: number, t: number, down: boolea
     new TouchEvent(type, {
       bubbles: true,
       cancelable: true,
+      composed: true,
       touches: down ? [tp] : [],
       targetTouches: down ? [tp] : [],
       changedTouches: [tp],
@@ -105,6 +113,27 @@ function touch(type: string, target: Element, y: number, t: number, down: boolea
   );
   target.dispatchEvent(ev);
   return ev;
+}
+
+// The compatibility mousedown, mouseup and click a browser fires after a tap
+// whose touch events were not cancelled; each carries the tap's click count of 1.
+function compatMouse(target: Element, y: number, t: number): void {
+  for (const type of ["mousedown", "mouseup", "click"]) {
+    target.dispatchEvent(
+      stamp(
+        new MouseEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          detail: 1,
+          button: 0,
+          clientX: X,
+          clientY: y,
+        }),
+        t,
+      ),
+    );
+  }
 }
 
 // The browser's order for one finger: pointerdown, touchstart, then per move
@@ -129,20 +158,7 @@ function gesture(target: Element, ys: readonly number[], times: readonly number[
   if (cancelled) {
     return;
   }
-  for (const type of ["mousedown", "mouseup", "click"]) {
-    target.dispatchEvent(
-      stamp(
-        new MouseEvent(type, {
-          bubbles: true,
-          cancelable: true,
-          button: 0,
-          clientX: X,
-          clientY: yEnd,
-        }),
-        tEnd + 1,
-      ),
-    );
-  }
+  compatMouse(target, yEnd, tEnd + 1);
 }
 
 const reports = (): string[] => sendEphemeral.mock.calls.map(([data]) => data);
@@ -230,20 +246,7 @@ describe("a touch the terminal took under mouse tracking", () => {
         t + 40,
       ),
     );
-    for (const type of ["mousedown", "mouseup", "click"]) {
-      link.dispatchEvent(
-        stamp(
-          new MouseEvent(type, {
-            bubbles: true,
-            cancelable: true,
-            button: 0,
-            clientX: X,
-            clientY: Y,
-          }),
-          t + 41,
-        ),
-      );
-    }
+    compatMouse(link, Y, t + 41);
     expect(open).not.toHaveBeenCalled();
     expect(clicks(atStop)).toEqual([]);
     expectNoFocusNoSelection(m);
@@ -328,20 +331,7 @@ describe("a touch the session switch interrupted", () => {
     if (cancelled) {
       return;
     }
-    for (const type of ["mousedown", "mouseup", "click"]) {
-      target.dispatchEvent(
-        stamp(
-          new MouseEvent(type, {
-            bubbles: true,
-            cancelable: true,
-            button: 0,
-            clientX: X,
-            clientY: Y,
-          }),
-          t + held + 1,
-        ),
-      );
-    }
+    compatMouse(target, Y, t + held + 1);
   }
 
   it("a quick touch on blank output does not focus the incoming session's input", async () => {
@@ -461,20 +451,7 @@ describe("with a hardware keyboard seen", () => {
     // The pane reports the focus its press let go of one task after the press ends.
     await new Promise((r) => setTimeout(r, 0));
     expect(fake.connection.setClientFocus.mock.calls).toEqual([[false]]);
-    for (const type of ["mousedown", "mouseup", "click"]) {
-      m.row.dispatchEvent(
-        stamp(
-          new MouseEvent(type, {
-            bubbles: true,
-            cancelable: true,
-            button: 0,
-            clientX: X,
-            clientY: y,
-          }),
-          t + 60,
-        ),
-      );
-    }
+    compatMouse(m.row, y, t + 60);
     expect(clicks()).toEqual([`${ESC}[<0;13;18M`, `${ESC}[<0;13;18m`]);
   });
 
@@ -554,5 +531,240 @@ describe("another control taking focus", () => {
         .slice(atReport)
         .some((r) => r.startsWith(`${ESC}[<65;`)),
     ).toBe(true);
+  });
+});
+
+// Focus events are composed, so a pane inside a shadow root sees them at the
+// document retargeted to the host, or trimmed there when the root is closed.
+describe("focus moving during a flick", () => {
+  function flick(m: Mounted): void {
+    const base = performance.now() - 100;
+    gesture(m.row, [Y, Y - 40, Y - 80, Y - 120], [base, base + 16, base + 32, base + 48]);
+  }
+  // The wheel reports sent over the next two frames.
+  async function wheelsNext(): Promise<string[]> {
+    const at = reports().length;
+    await nextFrame();
+    await nextFrame();
+    return reports()
+      .slice(at)
+      .filter((r) => r.startsWith(`${ESC}[<65;`));
+  }
+  async function mountInShadow(mode: ShadowRootMode): Promise<Mounted & { other: HTMLElement }> {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const shadow = host.attachShadow({ mode });
+    const m = await mountTracking(() => [], shadow);
+    const other = document.createElement("input");
+    shadow.appendChild(other);
+    return { ...m, other };
+  }
+
+  for (const mode of ["open", "closed"] as const) {
+    it(`to a sibling control in the pane's ${mode} shadow root stops it`, async () => {
+      const m = await mountInShadow(mode);
+      m.input.focus();
+      flick(m);
+      await nextFrame();
+      m.other.focus();
+      expect(await wheelsNext()).toEqual([]);
+    });
+
+    it(`into the terminal input in a ${mode} shadow root leaves it scrolling`, async () => {
+      const m = await mountInShadow(mode);
+      m.other.focus();
+      flick(m);
+      await nextFrame();
+      m.input.focus();
+      expect(await wheelsNext()).not.toEqual([]);
+    });
+  }
+
+  it("from outside to the host of the pane's closed shadow root stops it", async () => {
+    const m = await mountInShadow("closed");
+    const host = document.body.lastElementChild as HTMLElement;
+    host.tabIndex = 0;
+    flick(m);
+    await nextFrame();
+    host.focus();
+    expect(document.activeElement).toBe(host);
+    expect(await wheelsNext()).toEqual([]);
+  });
+
+  it("into the terminal input from outside leaves it scrolling", async () => {
+    const m = await mountTracking();
+    const other = document.createElement("input");
+    document.body.appendChild(other);
+    other.focus();
+    flick(m);
+    await nextFrame();
+    m.input.focus();
+    expect(await wheelsNext()).not.toEqual([]);
+  });
+
+  it("to an autofocus control of a popover inside the terminal stops it", async () => {
+    const m = await mountTracking();
+    m.input.focus();
+    flick(m);
+    await nextFrame();
+    const term = m.input.closest(".term");
+    const popover = document.createElement("div");
+    popover.popover = "manual";
+    const field = document.createElement("input");
+    field.autofocus = true;
+    popover.appendChild(field);
+    term?.appendChild(popover);
+    popover.showPopover();
+    expect(document.activeElement).toBe(field);
+    expect(await wheelsNext()).toEqual([]);
+  });
+
+  it("into an iframe stops it", async () => {
+    const m = await mountTracking();
+    const frame = document.createElement("iframe");
+    const loaded = new Promise((r) => {
+      frame.addEventListener("load", r, { once: true });
+    });
+    frame.srcdoc = "<input>";
+    document.body.appendChild(frame);
+    await loaded;
+    m.input.focus();
+    flick(m);
+    await nextFrame();
+    frame.contentDocument?.querySelector("input")?.focus();
+    expect(document.activeElement).toBe(frame);
+    expect(await wheelsNext()).toEqual([]);
+  });
+});
+
+// Two panes, one over the other, each a 640x400 grid under tracking: a finger
+// at Y lands on the top pane's output, one at Y + BELOW on the bottom pane's.
+const BELOW = 420;
+interface Split {
+  readonly ctx: TerminalContext;
+  readonly top: Mounted;
+  readonly bottom: Mounted;
+  readonly topSent: () => string[];
+  readonly bottomSent: () => string[];
+}
+async function mountSplitTracking(width: number): Promise<Split> {
+  let ctxRef: TerminalContext | undefined;
+  const shellProbe: TerminalFeature<void> = {
+    name: "shell-probe",
+    scope: "shell",
+    paneLayoutOwner: {
+      resolveInitialLayout: () => Promise.resolve(false),
+      shownIn: () => null,
+      showIn: () => false,
+    },
+    setup(ctx) {
+      ctxRef = ctx;
+      return { api: undefined, teardown: () => undefined };
+    },
+  };
+  const root = document.createElement("div");
+  root.style.width = `${String(width)}px`;
+  root.style.height = "600px";
+  document.body.appendChild(root);
+  const term = await mountTerminal(root, { split: true, features: () => [shellProbe] });
+  await new Promise((r) => setTimeout(r, 0));
+  if (!ctxRef) {
+    throw new Error("the probe feature never ran");
+  }
+  const ctx = ctxRef;
+  ctx.notifySwitch({ id: "a" });
+  term.split?.open();
+  ctx.notifySwitch({ id: "b" });
+  const pane = (side: "left" | "right", top: number): Mounted => {
+    const paneRoot = root.querySelector(`:scope > .wt-split-pane.wt-side-${side}`);
+    const input = paneRoot?.querySelector<HTMLTextAreaElement>(".term-input");
+    const output = paneRoot?.querySelector<HTMLElement>(".term-output");
+    if (!input || !output) {
+      throw new Error(`no ${side} terminal`);
+    }
+    Object.assign(output.style, {
+      position: "fixed",
+      left: "0px",
+      top: `${String(top)}px`,
+      width: "640px",
+      height: "400px",
+    });
+    const row = document.createElement("div");
+    row.textContent = `${side} line 1 the quick brown fox`;
+    output.appendChild(row);
+    return { input, row };
+  };
+  const records = fake.engines.slice(-2);
+  for (const rec of records) {
+    rec.callbacks.onMessage({
+      type: "modes",
+      bracketedPaste: false,
+      applicationCursor: false,
+      applicationKeypad: false,
+      mouseSGR: true,
+      focusReporting: false,
+      reverseVideo: false,
+      mousePixels: false,
+      mouseMode: 1002,
+      keyboardFlags: 0,
+    });
+  }
+  (document.activeElement as HTMLElement | null)?.blur();
+  const sent = (i: number) => (): string[] =>
+    (records[i]?.connection.sendEphemeral.mock.calls ?? []).map(([data]) => data);
+  return {
+    ctx,
+    top: pane("left", 0),
+    bottom: pane("right", BELOW),
+    topSent: sent(0),
+    bottomSent: sent(1),
+  };
+}
+
+describe("a flick in one pane of a split", () => {
+  function flickTop(s: Split): void {
+    const base = performance.now() - 100;
+    gesture(s.top.row, [Y, Y - 40, Y - 80, Y - 120], [base, base + 16, base + 32, base + 48]);
+  }
+  async function topWheelsNext(s: Split): Promise<string[]> {
+    const at = s.topSent().length;
+    await nextFrame();
+    await nextFrame();
+    return s.topSent().slice(at);
+  }
+
+  it("stops when a drag starts in the other pane with focus on the body", async () => {
+    const s = await mountSplitTracking(1000);
+    flickTop(s);
+    await nextFrame();
+    expect(s.ctx.shell.selected()).toBe("left");
+    expect(document.activeElement).toBe(document.body);
+    const t = performance.now();
+    const y = Y + BELOW;
+    pointer("pointerdown", s.bottom.row, y, t);
+    touch("touchstart", s.bottom.row, y, t, true);
+    expect(s.ctx.shell.selected()).toBe("right");
+    pointer("pointermove", s.bottom.row, y - 40, t + 16);
+    touch("touchmove", s.bottom.row, y - 40, t + 16, true);
+    expect(await topWheelsNext(s)).toEqual([]);
+    expect(s.bottomSent().some((r) => r.startsWith(`${ESC}[<65;`))).toBe(true);
+  });
+
+  it("stops when a collapsed split shows the other pane", async () => {
+    const s = await mountSplitTracking(600);
+    flickTop(s);
+    await nextFrame();
+    expect(s.ctx.shell.selected()).toBe("left");
+    s.ctx.shell.select("right");
+    expect(s.top.row.closest(".wt-split-pane")?.hasAttribute("inert")).toBe(true);
+    expect(await topWheelsNext(s)).toEqual([]);
+  });
+
+  it("keeps scrolling while its pane stays selected", async () => {
+    const s = await mountSplitTracking(600);
+    flickTop(s);
+    await nextFrame();
+    s.ctx.shell.select("left");
+    expect(await topWheelsNext(s)).not.toEqual([]);
   });
 });

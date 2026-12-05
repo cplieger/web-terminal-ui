@@ -205,6 +205,9 @@ export interface PaneKernel extends PaneHandle {
   readonly connection: Pick<Connection, "forgetSession">;
   /** `TerminalContext.touchOwned` for this pane's surface. */
   touchOwned(e: Event): boolean;
+  /** End this pane's touch gesture: input moved to another pane or this one
+   *  became unreachable. */
+  interruptGesture(): void;
   setupFeature(feature: TerminalFeature<unknown>): Promise<FeatureSetupOutcome>;
   /** `PaneHandle.on` with the feature the handler belongs to, for error attribution. */
   busOn<K extends keyof TerminalEvents>(
@@ -779,18 +782,37 @@ function buildPaneInto(
     },
     { signal },
   );
-  // Only focus moving to another control ends a touch gesture. Where focus rests
-  // says nothing: a swipe moves no focus, and the press's own blur lands on the
-  // body, which raises no focusin; a fling must outlive both.
-  doc.addEventListener(
-    "focusin",
-    (ev) => {
-      if (ev.target instanceof win.Element && !termWrap.contains(ev.target)) {
-        engine.mouse.interruptGesture?.();
-      }
-    },
-    { capture: true, signal },
-  );
+  // Only focus moving to a control other than the terminal input ends a touch
+  // gesture. Where focus rests says nothing: a swipe moves no focus, and the
+  // press's own blur lands on the body, which raises no focusin; a fling must
+  // outlive both. A shadow root retargets a composed event to its host and a
+  // closed one hides the path, so each root the pane sits in at mount listens,
+  // and one that sees only the host of an inner root holding focus leaves the
+  // call to that root.
+  const focusRoots: (Document | ShadowRoot)[] = [doc];
+  const innerRoots = new Map<Element, ShadowRoot>();
+  for (let at = termWrap.getRootNode(); at instanceof win.ShadowRoot; at = at.host.getRootNode()) {
+    focusRoots.push(at);
+    innerRoots.set(at.host, at);
+  }
+  const focusDecided = new WeakSet<Event>();
+  for (const focusRoot of focusRoots) {
+    focusRoot.addEventListener(
+      "focusin",
+      (ev) => {
+        const target = ev.composedPath()[0] ?? ev.target;
+        const inner = target instanceof win.Element ? innerRoots.get(target) : undefined;
+        if (focusDecided.has(ev) || (inner !== undefined && inner.activeElement !== null)) {
+          return;
+        }
+        focusDecided.add(ev);
+        if (target !== input) {
+          engine.mouse.interruptGesture?.();
+        }
+      },
+      { capture: true, signal },
+    );
+  }
   termWrap.addEventListener(
     "focusout",
     (ev) => {
@@ -1613,6 +1635,9 @@ function buildPaneInto(
     fontSettled,
     inputReady: () => !destroyed && engine.connection.inputReady(),
     touchOwned,
+    interruptGesture() {
+      engine.mouse.interruptGesture?.();
+    },
     holdInput() {
       return destroyed ? () => undefined : engine.connection.holdInput();
     },
