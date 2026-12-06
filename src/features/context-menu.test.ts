@@ -1118,6 +1118,41 @@ describe("contextMenu — a press it has let go of", () => {
       h.teardown();
     });
   }
+
+  // A repaint removes the row under a still press; the press's later events
+  // are dispatched at that detached row and never reach the surface.
+  function stillPressOnRow(
+    surface: HTMLElement,
+    end: (row: HTMLElement) => void,
+  ): WeakRef<HTMLElement> {
+    const row = document.createElement("div");
+    row.textContent = "line 1";
+    surface.querySelector(".term-output")?.append(row);
+    row.dispatchEvent(touch("touchstart", { x: 30, y: 40 }, 1000));
+    row.dispatchEvent(touch("touchmove", { x: 30, y: 42 }, 1016));
+    row.remove();
+    end(row);
+    return new WeakRef(row);
+  }
+  for (const [how, type] of [
+    ["cancelled", "touchcancel"],
+    ["lifted", "touchend"],
+  ] as const) {
+    it(`keeps no row of a still press ${how} after a repaint removed it`, async () => {
+      const h = await harnessed();
+      const ref = stillPressOnRow(h.surface, (row) => row.dispatchEvent(touch(type, [], 1700)));
+      expect(await collected(ref)).toBe(true);
+      expect(h.menu()?.classList.contains("visible")).toBe(false);
+      h.teardown();
+    });
+  }
+
+  it("keeps no row of a still press its pane was torn down under", async () => {
+    const h = await harnessed();
+    const ref = stillPressOnRow(h.surface, () => undefined);
+    h.teardown();
+    expect(await collected(ref)).toBe(true);
+  });
 });
 
 describe("contextMenu — teardown", () => {

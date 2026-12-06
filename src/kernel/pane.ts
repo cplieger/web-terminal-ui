@@ -795,6 +795,38 @@ function buildPaneInto(
     focusRoots.push(at);
     innerRoots.set(at.host, at);
   }
+  // Focus moving inside a same-origin frame raises focusin only in that frame's
+  // document, so a touch on the pane listens in each frame focus rests in, and
+  // again after each load since a navigation replaces its document. A
+  // cross-origin frame gives no document and stays unheard.
+  function onFrameFocusIn(): void {
+    engine.mouse.interruptGesture?.();
+  }
+  function onFrameLoad(ev: Event): void {
+    watchFrame(ev.currentTarget);
+  }
+  function watchFrame(target: EventTarget | null): void {
+    const view = (target as { readonly ownerDocument?: Document | null } | null)?.ownerDocument
+      ?.defaultView;
+    if (!view || !(target instanceof view.HTMLIFrameElement)) {
+      return;
+    }
+    target.addEventListener("load", onFrameLoad, { signal });
+    const frameDoc = target.contentDocument;
+    if (frameDoc !== null) {
+      frameDoc.addEventListener("focusin", onFrameFocusIn, { capture: true, signal });
+      watchFrame(frameDoc.activeElement);
+    }
+  }
+  termWrap.addEventListener(
+    "touchstart",
+    () => {
+      for (const focusRoot of focusRoots) {
+        watchFrame(focusRoot.activeElement);
+      }
+    },
+    { capture: true, passive: true, signal },
+  );
   const focusDecided = new WeakSet<Event>();
   for (const focusRoot of focusRoots) {
     focusRoot.addEventListener(

@@ -82,10 +82,22 @@ export function contextMenu(opts: ContextMenuOptions = {}): TerminalFeature {
       // listener cancelled (the engine taking a scroll) makes the press a drag.
       // Held only while the press is live, so it never keeps a removed row.
       let lastMove: TouchEvent | null = null;
-      const letGo = (): void => {
+      // A repaint can remove the row a press started on, and the press's later
+      // events are then dispatched at that detached row only, so the row itself
+      // is listened to for the end that retires the press.
+      let pressRow: EventTarget | null = null;
+      function onRowEnd(): void {
+        if (!(pressRow instanceof win.Node && surface.contains(pressRow))) {
+          letGo();
+        }
+      }
+      function letGo(): void {
         pressLive = false;
         lastMove = null;
-      };
+        pressRow?.removeEventListener("touchend", onRowEnd);
+        pressRow?.removeEventListener("touchcancel", onRowEnd);
+        pressRow = null;
+      }
 
       const clip = (): ClipboardApi | undefined =>
         opts.clipboard ? ctx.use(opts.clipboard) : undefined;
@@ -226,13 +238,16 @@ export function contextMenu(opts: ContextMenuOptions = {}): TerminalFeature {
           letGo(); // a second finger: pinch/zoom, not a long-press
           return;
         }
+        letGo();
+        pressRow = e.target;
+        pressRow?.addEventListener("touchend", onRowEnd, { passive: true });
+        pressRow?.addEventListener("touchcancel", onRowEnd, { passive: true });
         pressLive = true;
         pressStart = e.timeStamp;
         pressX = t.clientX;
         pressY = t.clientY;
         pressOnLink = onLink(e.target);
         pressSelection = selectionTextWithin(surface);
-        lastMove = null;
       };
       const onTouchMove = (e: TouchEvent): void => {
         if (!pressLive) {
@@ -289,6 +304,7 @@ export function contextMenu(opts: ContextMenuOptions = {}): TerminalFeature {
         surface.removeEventListener("touchmove", onTouchMove);
         surface.removeEventListener("touchend", onTouchEnd);
         surface.removeEventListener("touchcancel", letGo);
+        letGo();
       });
 
       return {

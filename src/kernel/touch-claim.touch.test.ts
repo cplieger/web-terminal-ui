@@ -647,6 +647,83 @@ describe("focus moving during a flick", () => {
     expect(document.activeElement).toBe(frame);
     expect(await wheelsNext()).toEqual([]);
   });
+
+  // Focus moving inside a same-origin frame raises focusin only in that frame's
+  // document, so the page around the pane sees nothing move.
+  async function frameWith(html: string, parent: Document = document): Promise<HTMLIFrameElement> {
+    const frame = parent.createElement("iframe");
+    const loaded = new Promise((r) => {
+      frame.addEventListener("load", r, { once: true });
+    });
+    frame.srcdoc = html;
+    parent.body.appendChild(frame);
+    await loaded;
+    return frame;
+  }
+  const inputsOf = (d: Document | null | undefined): HTMLInputElement[] => [
+    ...(d?.querySelectorAll("input") ?? []),
+  ];
+
+  for (const when of ["before", "after"] as const) {
+    it(`from one input to another of an iframe focused ${when} the pane mounts stops it`, async () => {
+      const early = when === "before" ? await frameWith("<input><input>") : null;
+      inputsOf(early?.contentDocument)[0]?.focus();
+      const m = await mountTracking();
+      const frame = early ?? (await frameWith("<input><input>"));
+      const [first, second] = inputsOf(frame.contentDocument);
+      first?.focus();
+      expect(document.activeElement).toBe(frame);
+      flick(m);
+      await nextFrame();
+      second?.focus();
+      expect(frame.contentDocument?.activeElement).toBe(second);
+      expect(await wheelsNext()).toEqual([]);
+    });
+  }
+
+  it("to an input of the next page of an iframe that navigated under a held swipe stops the swipe", async () => {
+    const m = await mountTracking();
+    const frame = await frameWith("<input>");
+    inputsOf(frame.contentDocument)[0]?.focus();
+    const move = async (y: number): Promise<string[]> => {
+      const at = reports().length;
+      const t = performance.now();
+      pointer("pointermove", m.row, y, t);
+      touch("touchmove", m.row, y, t, true);
+      await nextFrame();
+      return reports()
+        .slice(at)
+        .filter((r) => r.startsWith(`${ESC}[<65;`));
+    };
+    const t0 = performance.now();
+    pointer("pointerdown", m.row, Y, t0);
+    touch("touchstart", m.row, Y, t0, true);
+    expect(await move(Y - 60)).not.toEqual([]);
+    const reloaded = new Promise((r) => {
+      frame.addEventListener("load", r, { once: true });
+    });
+    frame.srcdoc = "<input>";
+    await reloaded;
+    inputsOf(frame.contentDocument)[0]?.focus();
+    expect(await move(Y - 120)).toEqual([]);
+  });
+
+  it("from one input to another of an iframe inside an iframe stops it", async () => {
+    const m = await mountTracking();
+    const outer = await frameWith("<p>outer</p>");
+    const outerDoc = outer.contentDocument;
+    if (outerDoc === null) {
+      throw new Error("no outer frame document");
+    }
+    const inner = await frameWith("<input><input>", outerDoc);
+    const [first, second] = inputsOf(inner.contentDocument);
+    first?.focus();
+    expect(outerDoc.activeElement).toBe(inner);
+    flick(m);
+    await nextFrame();
+    second?.focus();
+    expect(await wheelsNext()).toEqual([]);
+  });
 });
 
 // Two panes, one over the other, each a 640x400 grid under tracking: a finger
