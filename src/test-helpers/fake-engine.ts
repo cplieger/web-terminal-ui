@@ -22,11 +22,14 @@ type Spied<T> = {
   [K in keyof T]: T[K] extends (...args: infer A) => infer R ? Mock<(...args: A) => R> : T[K];
 };
 
+/** The engine's connection always has `sendEphemeralOnly`, and so does the fake. */
+type FakeConnection = Spied<Connection & Pick<Required<Connection>, "sendEphemeralOnly">>;
+
 /** The collaborators one engine is built from, each a set of spies. */
 interface EngineParts {
   readonly renderer: Spied<Renderer>;
   readonly scroll: Spied<ScrollController>;
-  readonly connection: Spied<Connection>;
+  readonly connection: FakeConnection;
   readonly mouse: Spied<MouseController>;
   /** The engine's own `dispose`. */
   readonly dispose: Mock<() => void>;
@@ -54,7 +57,8 @@ interface EngineFakeOptions {
    *  a tracking mode, say). */
   modes?: Partial<ModeState>;
   /** Build the REAL mouse controller over the engine's renderer and connection
-   *  spies, so a pointer event puts real SGR bytes on `sendEphemeral`. */
+   *  spies, so a pointer event puts real SGR bytes on `sendEphemeral`, and a
+   *  touch scroll's wheel run on `sendEphemeralOnly`. */
   realMouse?: boolean;
 }
 
@@ -117,8 +121,8 @@ interface PartsInternal extends EngineParts {
    *  `dispose` releases, when one was built, `modes` the state its connection
    *  marks unknown, and `consumer` the callbacks a reconnect reports to. */
   adopt(realMouse: MouseController | null, modes: ModeState, consumer: ConnectionCallbacks): void;
-  /** The socket closed (onClose, onWireIncompatible), before its callback
-   *  runs, as the real connection's close handler does. */
+  /** The socket closed (onClose, onWireIncompatible): the modes go unknown
+   *  before its callback runs, as the real connection's close handler does. */
   markClosed(): void;
   /** The session ended (onProcessExit): `reconnectNow` refuses until
    *  `connect`, `setSession` or `forgetSession`, as the real connection does. */
@@ -284,7 +288,7 @@ export function createEngineFake(fakeOpts: EngineFakeOptions = {}): EngineFake {
       restoreView: vi.fn(),
       dispose: vi.fn(),
     };
-    const connection: Spied<Connection> = {
+    const connection: FakeConnection = {
       sendBinary: vi.fn((input: QueuedInput) => {
         const id = active();
         const queue = waiting.get(id) ?? [];
@@ -340,6 +344,9 @@ export function createEngineFake(fakeOpts: EngineFakeOptions = {}): EngineFake {
       }),
       setSession: vi.fn((id: string) => {
         ended = false;
+        if (id !== currentId) {
+          (realMouse ?? mouse).disarmGesture();
+        }
         const switched = id !== currentId || !attached;
         currentId = id;
         if (!switched) {
@@ -355,6 +362,7 @@ export function createEngineFake(fakeOpts: EngineFakeOptions = {}): EngineFake {
       forgetSession: vi.fn((id: string) => {
         ended = false;
         if (id === currentId) {
+          (realMouse ?? mouse).disarmGesture();
           endSocket();
           attached = false;
           currentId = null;
@@ -427,6 +435,7 @@ export function createEngineFake(fakeOpts: EngineFakeOptions = {}): EngineFake {
       markClosed() {
         endSocket();
         attached = false;
+        liveModes?.setKnown(false);
       },
       markEnded() {
         ended = true;
@@ -525,7 +534,7 @@ export function createEngineFake(fakeOpts: EngineFakeOptions = {}): EngineFake {
         cellSize: () => parts.renderer.cellSize(),
         gridSize: () => parts.renderer.gridSize(),
         sendReport: (data) => parts.connection.sendEphemeral(data),
-        sendReportBatch: (data) => parts.connection.sendEphemeral(data),
+        sendReportBatch: (data) => parts.connection.sendEphemeralOnly(data),
       });
     }
     parts.adopt(fakeOpts.realMouse ? mouseController : null, modes, consumer);

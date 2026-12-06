@@ -620,12 +620,14 @@ function createShellInto(
       return;
     }
     const state = slot.kernel.state();
-    slot.root.toggleAttribute(
-      "inert",
+    const unreachable =
       state === "empty" ||
-        state === "hidden" ||
-        (collapsed && state === "shown" && slot.side !== selectedSide),
-    );
+      state === "hidden" ||
+      (collapsed && state === "shown" && slot.side !== selectedSide);
+    if (unreachable && !slot.root.hasAttribute("inert")) {
+      slot.kernel.interruptGesture();
+    }
+    slot.root.toggleAttribute("inert", unreachable);
     slot.kernel.setTabStop(splitOpen && state === "shown");
   }
   function syncSelection(): void {
@@ -649,6 +651,7 @@ function createShellInto(
     if (side === selectedSide) {
       return;
     }
+    paneAt(selectedSide)?.interruptGesture();
     selectedSide = side;
     paintTitle();
     syncSelection();

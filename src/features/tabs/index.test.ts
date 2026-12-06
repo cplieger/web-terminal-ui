@@ -513,6 +513,24 @@ describe("tabs feature", () => {
     expect(layoutWrites[1]?.open).toBe(true);
   });
 
+  it("commits a released drag in its own task, before a server fact of the next frame can hold its write", async () => {
+    layoutBody = { left: "s1", right: null, handle: 0.5, selected: "left", open: false };
+    const root = document.createElement("div");
+    root.style.width = "1000px";
+    root.style.height = "600px";
+    document.body.appendChild(root);
+    term = await mountTerminal(root, { features: () => [tabs()], split: true });
+    await until(() => root.querySelectorAll(".wt-tab").length === 2);
+    term.split?.open();
+    await until(() => layoutWrites.length > 0);
+    vi.stubGlobal("requestAnimationFrame", (): number => 1);
+    vi.stubGlobal("cancelAnimationFrame", (): void => undefined);
+
+    expect(term.split?.setRatio(0.4, true)).toBe(true);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(layoutWrites.map((w) => w.handle)).toEqual([0.5, 0.4]);
+  });
+
   it("restores the saved active tab when the status snapshot wins the boot race", async () => {
     // The real app always has an activityMonitor, and its snapshot reaches tabs
     // before the bootstrap's GET /api/sessions answers: a page that placed the

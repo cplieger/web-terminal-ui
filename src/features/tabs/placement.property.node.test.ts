@@ -220,6 +220,7 @@ const USER: ReadonlySet<Cmd["k"]> = new Set([
   "hostOpen",
   "snap",
   "paneFail",
+  "divider",
 ]);
 const COMMIT_BEFORE: ReadonlySet<Cmd["k"]> = new Set([
   "split",
@@ -466,12 +467,13 @@ function resyncRun(w: World): void {
   if (ids === undefined) {
     return;
   }
+  // index.ts `runResync` commits the begin before its list is fetched.
+  w.page.apply((m) => resyncBegan(m, ids, false, 0));
   const rows = w.server.list();
   for (const id of [...w.log.known]) {
     forget(w, id);
   }
   learn(w, rows, w.log.epoch);
-  w.page.apply((m) => resyncBegan(m, ids, false, 0));
   w.page.apply((m) =>
     resyncSettled(m, { sessions: rows, record: null, route: null, toastStale: false, now: 0 }),
   );
@@ -1067,6 +1069,29 @@ describe("placement over generated input orders", () => {
           expect(sparse.seen).toEqual(ref.seen);
           expect(ref.seen[0]).toMatchObject({ panes: { left: "X", right: "Y" } });
         }),
+        {
+          examples: [
+            [
+              [
+                { cmd: { k: "restart", n: 1 }, commit: false },
+                { cmd: { k: "pollReq" }, commit: false },
+                { cmd: { k: "divider", ratio: 0.3 }, commit: false },
+                { cmd: { k: "pollAns" }, commit: false },
+                { cmd: { k: "narrow" }, commit: false },
+                { cmd: { k: "pollReq" }, commit: false },
+              ],
+            ],
+            [
+              [
+                { cmd: { k: "restart", n: 1 }, commit: false },
+                { cmd: { k: "reopen", seed: 0, early: 0 }, commit: false },
+                { cmd: { k: "openAns", fail: false }, commit: false },
+                { cmd: { k: "status", who: 0, status: "failed" }, commit: false },
+                { cmd: { k: "resyncRun" }, commit: false },
+              ],
+            ],
+          ],
+        },
       );
     },
   );

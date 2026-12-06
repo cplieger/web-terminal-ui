@@ -466,6 +466,69 @@ describe("mouse reports on the wire", () => {
     expect(sent()).toEqual([]);
   });
 
+  describe("keeps a held press when its own session is attached again", () => {
+    async function heldOnA(): Promise<{ ctx: TerminalContext; outputEl: HTMLElement }> {
+      let ctx: TerminalContext | undefined;
+      const owner: TerminalFeature = {
+        name: "session-owner",
+        sessionOwner: { resolveInitialSession: () => Promise.resolve(null) },
+        setup(c) {
+          ctx = c;
+          return { teardown: () => undefined };
+        },
+      };
+      const { outputEl } = await mountGrid([owner]);
+      if (ctx === undefined) {
+        throw new Error("the owner feature never ran");
+      }
+      ctx.notifySwitch({ id: "a" });
+      deliverModes(modesFrame({ mouseMode: 1002, mouseSGR: true }));
+      pressAt(outputEl, 76, 80);
+      expect(sent()).toEqual(["\x1b[<0;10;5M"]);
+      sendEphemeral.mockClear();
+      return { ctx, outputEl };
+    }
+    function release(el: HTMLElement): void {
+      el.dispatchEvent(
+        new MouseEvent("mouseup", {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          clientX: 76,
+          clientY: 80,
+        }),
+      );
+    }
+
+    it("while connected, so its release still reaches the application", async () => {
+      const { ctx, outputEl } = await heldOnA();
+
+      ctx.notifySwitch({ id: "a" });
+      release(outputEl);
+
+      expect(sent()).toEqual(["\x1b[<0;10;5m"]);
+    });
+
+    it.each(["before", "after"])("after a disconnect, released %s the switch", async (order) => {
+      const { ctx, outputEl } = await heldOnA();
+      fake.holdModes();
+      fake.callbacks().onClose();
+
+      if (order === "before") {
+        release(outputEl);
+      }
+      ctx.notifySwitch({ id: "a" });
+      if (order === "after") {
+        release(outputEl);
+      }
+      expect(sent()).toEqual([]);
+      deliverModes(modesFrame({ mouseMode: 1002, mouseSGR: true }));
+      fake.engine().mouse.resyncGesture();
+
+      expect(sent()).toEqual(["\x1b[<0;10;5m"]);
+    });
+  });
+
   it("keeps the keyboard on the hidden textarea after a reported press", async () => {
     // The engine cancels the mousedown default, which also suppresses the
     // browser's own focus move. The click that follows is what restores it.
