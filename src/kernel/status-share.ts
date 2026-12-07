@@ -152,9 +152,6 @@ export function createStatusShare(connect: StatusConnector): StatusShare {
       };
     },
     suspend() {
-      if (suspended) {
-        return;
-      }
       suspended = true;
       closeAll();
     },

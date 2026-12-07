@@ -98,6 +98,7 @@ const LOOK_AHEAD_S = 8;
 const BUDGET_S = 8;
 const BUDGET_WINDOW_S = 30;
 const TICKS_PER_S = 32;
+/** Under half the shortest note (1/32 s), so a note's two ramps never cross. */
 const RAMP_S = 0.005;
 const PEAK_GAIN = 0.25;
 const MAX_VOLUME = 7;
@@ -202,7 +203,6 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
   // context still resuming after a gesture is not a loss; one seen running and
   // now not is, whichever of deliver and statechange observes it first.
   let reached = false;
-  let destroyed = false;
   let offActivation: Unsubscribe | undefined;
 
   function disconnect(h: Held): void {
@@ -290,7 +290,7 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
       return undefined;
     }
     const onState = (): void => {
-      if (destroyed || made !== ctx) {
+      if (made !== ctx) {
         return;
       }
       if (made.state === "running") {
@@ -308,7 +308,7 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
   }
 
   function onGesture(ev: GestureLike): void {
-    if (destroyed || !isActivation(ev) || env.activationActive() === false) {
+    if (!isActivation(ev) || env.activationActive() === false) {
       return;
     }
     ctx ??= construct();
@@ -322,12 +322,6 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
     // a loss must not stand in for the gesture the loss requires.
     current.resume().catch(() => undefined);
     disarmIfRunning();
-  }
-
-  function onLeave(): void {
-    if (!destroyed) {
-      lose();
-    }
   }
 
   function admit(ev: SoundEvent): Note[] | undefined {
@@ -383,10 +377,9 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
     osc.type = "triangle";
     osc.frequency.setValueAtTime(frequency(n.note), start);
     const peak = (n.volume / MAX_VOLUME) * PEAK_GAIN;
-    const mid = (start + end) / 2;
     gain.gain.setValueAtTime(0, start);
-    gain.gain.linearRampToValueAtTime(peak, Math.min(start + RAMP_S, mid));
-    gain.gain.setValueAtTime(peak, Math.max(end - RAMP_S, mid));
+    gain.gain.linearRampToValueAtTime(peak, start + RAMP_S);
+    gain.gain.setValueAtTime(peak, end - RAMP_S);
     gain.gain.linearRampToValueAtTime(0, end);
     osc.connect(gain);
     gain.connect(c.destination);
@@ -413,7 +406,7 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
     }
     pruneBudget(now);
     const list = budget.get(id) ?? [];
-    let at = playing ? Math.max(t0, playing.end) : t0;
+    let at = playing?.end ?? t0;
     let accepted = 0;
     for (const n of notes) {
       const d = n.duration / TICKS_PER_S;
@@ -439,14 +432,11 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
   }
 
   arm();
-  const offFreeze = env.listen(["freeze"], onLeave);
-  const offPagehide = env.listenWindow(["pagehide"], onLeave);
+  const offFreeze = env.listen(["freeze"], lose);
+  const offPagehide = env.listenWindow(["pagehide"], lose);
 
   return {
     deliver(ev): boolean {
-      if (destroyed) {
-        return false;
-      }
       const notes = admit(ev);
       if (notes === undefined || needsGesture || !ctx) {
         return false;
@@ -465,11 +455,7 @@ export function createSoundPlayer(env: SoundEnv): SoundPlayer {
     },
     stop: cancel,
     destroy(): void {
-      if (destroyed) {
-        return;
-      }
       cancel();
-      destroyed = true;
       offActivation?.();
       offActivation = undefined;
       offFreeze();
