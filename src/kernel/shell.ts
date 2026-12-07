@@ -475,6 +475,19 @@ function createShellInto(
   held.push(() => {
     statusShare.dispose();
   });
+  // `freeze` and `resume` fire at the document, `pagehide` and `pageshow` at the
+  // window, and either pair can fire without the other; the share's suspend and
+  // restore are idempotent, so a doubled or unpaired call opens nothing extra.
+  const suspendStatus = (): void => {
+    statusShare.suspend();
+  };
+  const restoreStatus = (): void => {
+    statusShare.restore();
+  };
+  doc.addEventListener("freeze", suspendStatus, { signal: docListeners.signal });
+  doc.addEventListener("resume", restoreStatus, { signal: docListeners.signal });
+  win.addEventListener("pagehide", suspendStatus, { signal: docListeners.signal });
+  win.addEventListener("pageshow", restoreStatus, { signal: docListeners.signal });
   const notifications = createNotifier(browserNotifierEnv(doc));
 
   let splitOpen = false;

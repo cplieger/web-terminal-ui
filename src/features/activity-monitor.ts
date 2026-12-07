@@ -19,6 +19,10 @@ export interface ActivityMonitorApi {
   /** Every stream (re)open; a subscriber attaching after one has happened is
    *  called at once. Optional so an alternative monitor stays valid. */
   onStreamOpen?(cb: () => void): Unsubscribe;
+  /** Every stream error. After a transport error the stream reconnects and
+   *  fires `onStreamOpen` again; after an open that threw (a URL the browser
+   *  rejects) it stays closed. Optional so an alternative monitor stays valid. */
+  onStreamError?(cb: () => void): Unsubscribe;
 }
 
 /** Build the activityMonitor feature. On a server without the SSE endpoint the
@@ -37,18 +41,25 @@ export function activityMonitor(
       const statuses = new Map<string, SessionStatus>();
       const subs = new Set<(s: SessionStatus) => void>();
       const openSubs = new Set<() => void>();
+      const errorSubs = new Set<() => void>();
       let opens = 0;
+      const signal = (set: Set<() => void>, what: string): void => {
+        for (const cb of [...set]) {
+          try {
+            cb();
+          } catch (err) {
+            console.error(`web-terminal-ui: activityMonitor ${what} subscriber threw`, err);
+          }
+        }
+      };
 
       const offStream = ctx.shell.subscribeStatus(path, {
         onOpen() {
           opens++;
-          for (const cb of [...openSubs]) {
-            try {
-              cb();
-            } catch (err) {
-              console.error("web-terminal-ui: activityMonitor open subscriber threw", err);
-            }
-          }
+          signal(openSubs, "open");
+        },
+        onError() {
+          signal(errorSubs, "error");
         },
         onStatus(s) {
           if (s.removed) {
@@ -83,10 +94,15 @@ export function activityMonitor(
             }
             return () => openSubs.delete(cb);
           },
+          onStreamError(cb) {
+            errorSubs.add(cb);
+            return () => errorSubs.delete(cb);
+          },
         },
         teardown() {
           subs.clear();
           openSubs.clear();
+          errorSubs.clear();
           statuses.clear();
         },
       };

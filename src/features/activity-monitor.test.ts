@@ -16,6 +16,7 @@ const subscribeStatus = vi.fn((_path: string, cb: StatusStreamCallbacks) => {
 });
 const captured = (s: SessionStatus): void => stream.callbacks?.onStatus(s);
 const capturedOpen = (): void => stream.callbacks?.onOpen?.();
+const capturedError = (): void => stream.callbacks?.onError?.();
 
 let deferred: (() => void)[] = [];
 const ctx = {
@@ -174,6 +175,43 @@ describe("activityMonitor: stream-open fan-out (restart reconcile hook)", () => 
     expect(peerRan).toBe(true);
     expect(errSpy).toHaveBeenCalledTimes(1);
     errSpy.mockRestore();
+  });
+});
+
+describe("activityMonitor: stream-error fan-out", () => {
+  it("notifies error subscribers on every stream error, and stops after unsubscribe", async () => {
+    const inst = await activityMonitor().setup(ctx);
+    const errors = vi.fn();
+    const off = inst.api?.onStreamError?.(errors);
+    capturedError();
+    capturedError();
+    expect(errors).toHaveBeenCalledTimes(2);
+    off?.();
+    capturedError();
+    expect(errors).toHaveBeenCalledTimes(2);
+  });
+
+  it("isolates a throwing error subscriber from its peers", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const inst = await activityMonitor().setup(ctx);
+    const peer = vi.fn();
+    inst.api?.onStreamError?.(() => {
+      throw new Error("boom");
+    });
+    inst.api?.onStreamError?.(peer);
+    capturedError();
+    expect(peer).toHaveBeenCalledTimes(1);
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    errSpy.mockRestore();
+  });
+
+  it("delivers no stream error to a subscriber registered before teardown", async () => {
+    const inst = await activityMonitor().setup(ctx);
+    const errors = vi.fn();
+    inst.api?.onStreamError?.(errors);
+    inst.teardown();
+    capturedError();
+    expect(errors).not.toHaveBeenCalled();
   });
 });
 

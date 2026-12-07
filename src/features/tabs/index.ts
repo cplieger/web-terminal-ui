@@ -12,6 +12,7 @@ import type {
 } from "../../kernel/types.js";
 import { isPaneSide, MIN_SPLIT_AREA_PX, SPLIT_GUTTER_PX } from "../../kernel/layout-policy.js";
 import { windowOf } from "../../kernel/realm.js";
+import { browserSoundEnv, createSoundPlayer } from "../../kernel/sound.js";
 import type { ActivityMonitorApi } from "../activity-monitor.js";
 import type { MobileToolbarApi } from "../mobile-toolbar.js";
 import { fromHTML, holdFocusOnPress } from "../dom.js";
@@ -472,6 +473,13 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       const tornDown = (): boolean => lifetime.signal.aborted;
       const tablist = ctx.tablist();
       const monitor = opts.activityMonitor ? ctx.use(opts.activityMonitor) : undefined;
+      // Sounds ride the status stream, so a page without a monitor builds no player.
+      const sounds = monitor ? createSoundPlayer(browserSoundEnv(doc)) : undefined;
+      if (sounds) {
+        ctx.defer(() => {
+          sounds.destroy();
+        });
+      }
 
       // Every keyboard button (the switcher's and the strip's) reflects the grid's
       // open state and the sticky-Ctrl armed state.
@@ -673,6 +681,19 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // after it: the commit decided those changes, so they are not inputs.
       const raisedInCommit: ((m: TabsModel) => TabsModel)[] = [];
 
+      // A session's sound stops the moment the model lets it go, whichever input
+      // removed it and whether or not a commit ever built its chip.
+      function setModel(next: TabsModel): void {
+        const prev = model;
+        model = next;
+        if (sounds) {
+          for (const id of prev.sessions.keys()) {
+            if (!next.sessions.has(id)) {
+              sounds.silence(id);
+            }
+          }
+        }
+      }
       function update(f: (m: TabsModel) => TabsModel): void {
         if (tornDown()) {
           return;
@@ -681,7 +702,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           raisedInCommit.push(f);
           return;
         }
-        model = f(model);
+        setModel(f(model));
       }
       /** A server or page fact: committed in the next frame with whatever else lands in it. */
       function serverInput(f: (m: TabsModel) => TabsModel): void {
@@ -3095,8 +3116,20 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             // The event's own number: a skipped tuple leaves the session's newer.
             bannerSeq.set(s.id, normalizeSeq(s.statusSeq) ?? factOf(s.id)?.statusSeq ?? 0);
           }
+          // The model, which serverInput has already updated, decides: a removed
+          // or tombstoned id is not held, so its late sound never plays, and an
+          // event that re-admits a session plays before the commit builds its chip.
+          if (model.sessions.has(s.id)) {
+            sounds?.deliver(s);
+          }
         });
         ctx.defer(offStatus);
+        const offStreamError = monitor.onStreamError?.(() => {
+          sounds?.stop();
+        });
+        if (offStreamError) {
+          ctx.defer(offStreamError);
+        }
         // Every open holds placement until its own list answers or fails, so a
         // snapshot burst is placed as one run and a restarted server's sessions by
         // its resync.
@@ -4155,10 +4188,10 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           applying = null;
         }
         committed = next;
-        model = step.model;
+        setModel(step.model);
         switchHint = null;
         for (const f of raisedInCommit.splice(0)) {
-          model = f(model);
+          setModel(f(model));
           scheduleCommit();
         }
         for (const reel of reels) {
