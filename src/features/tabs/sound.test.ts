@@ -467,6 +467,22 @@ describe("tabs: sounds from the status stream", () => {
     expect(oscillators()).toBe(6);
   });
 
+  it("stops its sounds, drops its listeners and closes its context when the terminal is destroyed", async () => {
+    const monitor = fakeMonitor();
+    await mount(monitor);
+    unlock();
+    monitor.emit(withSound("s2", LONG, 1));
+    const ctx = fake().ctx();
+    const playing = ctx.oscillators[0];
+    expect(playing?.cancelled).toBe(false);
+
+    term?.destroy();
+    term = undefined;
+    expect(playing?.cancelled).toBe(true);
+    expect(ctx.closes).toBe(1);
+    expect(fake().registered).toHaveLength(0);
+  });
+
   it("builds no player when tabs has no status monitor", async () => {
     const root = document.createElement("div");
     document.body.appendChild(root);

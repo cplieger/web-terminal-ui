@@ -78,9 +78,10 @@ export class FakeAudioContext {
   private readonly listeners = new Set<() => void>();
   private audioAt = 0;
   private runningSince = 0;
+  private stalled = false;
   constructor(private readonly clock: Clock) {}
   get currentTime(): number {
-    return this.state === "running"
+    return this.state === "running" && !this.stalled
       ? this.audioAt + this.clock.t - this.runningSince
       : this.audioAt;
   }
@@ -128,6 +129,12 @@ export class FakeAudioContext {
       this.runningSince = this.clock.t;
     }
     this.state = state;
+  }
+  /** Hold the audio clock while the state stays running, as a stalled output
+   *  device does, so the test clock alone moves on. */
+  stall(): void {
+    this.audioAt = this.currentTime;
+    this.stalled = true;
   }
   /** Oscillators not cancelled, in creation order. */
   live(): FakeOscillator[] {

@@ -392,6 +392,18 @@ describe("sound: dropped sounds", () => {
     expect(play(player, "a", 1, chime)).toBe(true);
   });
 
+  it("tracks the sequences of at most 200 sessions, forgetting the oldest first", () => {
+    const { f, player } = unlocked();
+    for (let i = 0; i <= 200; i++) {
+      play(player, `s${String(i)}`, 1, chime);
+    }
+    f.clock.t = 30;
+    expect(play(player, "s0", 1, chime)).toBe(true);
+    f.clock.t = 31;
+    expect(play(player, "s2", 1, chime)).toBe(false);
+    expect(play(player, "s2", 2, chime)).toBe(true);
+  });
+
   it("rejects an event with no session id", () => {
     const { player, ctx } = unlocked();
     expect(play(player, "", 1, chime)).toBe(false);
@@ -469,6 +481,16 @@ describe("sound: look-ahead and budget", () => {
     }
     expect(ctx.oscillators).toHaveLength(1);
     expect(ctx.oscillators[0]?.stopAt).toBe(255 / 32);
+  });
+
+  it("bounds the look-ahead by the audio clock when it stalls and the budget's window has moved on", () => {
+    const { f, player, ctx } = unlocked();
+    expect(play(player, "a", 1, [n(7, 255, 25)])).toBe(true);
+    ctx.stall();
+    f.clock.t = 31;
+    expect(play(player, "a", 2, [n(7, 2, 25)])).toBe(false);
+    expect(play(player, "a", 3, [n(7, 1, 25)])).toBe(true);
+    expect(ctx.oscillators[1]?.stopAt).toBe(8);
   });
 
   it.each([
@@ -638,14 +660,19 @@ describe("sound: failure paths", () => {
     expect(f.contexts).toHaveLength(1);
   });
 
-  it("a rejected resume(): nothing throws and nothing plays", async () => {
+  it("a rejected resume(): nothing throws, nothing plays and no rejection goes unhandled", async () => {
     const { f, player } = setup();
+    const unhandled = vi.fn();
+    window.addEventListener("unhandledrejection", unhandled);
     f.gesture();
     f.ctx().rejectResume = true;
     expect(() => {
       f.gesture();
     }).not.toThrow();
     await flush();
+    await flush();
+    window.removeEventListener("unhandledrejection", unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
     expect(play(player, "a", 1, chime)).toBe(false);
     expect(f.armed("keydown")).toBe(true);
   });
@@ -693,8 +720,10 @@ describe("browserSoundEnv", () => {
     const offDoc = env.listen(["wt-sound-probe"], (ev: GestureLike) => atDoc.push(ev.type));
     const offWin = env.listenWindow(["wt-sound-probe"], (ev: GestureLike) => atWin.push(ev.type));
     document.dispatchEvent(new Event("wt-sound-probe"));
-    window.dispatchEvent(new Event("wt-sound-probe"));
     expect(atDoc).toEqual(["wt-sound-probe"]);
+    expect(atWin).toEqual([]);
+    window.dispatchEvent(new Event("wt-sound-probe"));
+    expect(atDoc).toHaveLength(1);
     expect(atWin).toEqual(["wt-sound-probe"]);
     offDoc();
     offWin();

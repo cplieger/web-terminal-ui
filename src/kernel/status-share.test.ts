@@ -370,6 +370,8 @@ describe("status share: a stream that fails to open", () => {
     expect(good.onStatus).toHaveBeenCalledTimes(1);
 
     failing.clear();
+    share.restore();
+    expect(streams.map((s) => s.path)).toEqual(["/good"]);
     share.subscribe("/bad", { onStatus: vi.fn() });
     expect(streams.map((s) => s.path)).toEqual(["/good", "/bad"]);
     streams[1]?.callbacks.onStatus(status("s2"));
@@ -400,6 +402,23 @@ describe("status share: a stream that fails to open", () => {
     unsubscribeGood();
     late?.();
     expect(good.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("a restore failure whose onError drops a later path's last subscriber opens no stream for it", () => {
+    const failing = new Set(["/bad"]);
+    const { share, streams } = harness(failing);
+    share.suspend();
+    share.subscribe("/bad", {
+      onStatus: vi.fn(),
+      onError: () => {
+        dropGood();
+      },
+    });
+    const dropGood = share.subscribe("/good", { onStatus: vi.fn() });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    share.restore();
+    logged.mockRestore();
+    expect(streams).toHaveLength(0);
   });
 
   it("a restore failure whose onError suspends the share opens no later path", () => {
