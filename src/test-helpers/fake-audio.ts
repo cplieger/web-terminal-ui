@@ -3,7 +3,7 @@
 
 import type { GestureLike, SoundEnv } from "../kernel/sound.js";
 
-export interface Clock {
+interface Clock {
   t: number;
 }
 
@@ -25,7 +25,7 @@ class FakeParam {
   }
 }
 
-export class FakeGain {
+class FakeGain {
   readonly gain = new FakeParam();
   disconnected = false;
   connect(): void {
@@ -36,7 +36,7 @@ export class FakeGain {
   }
 }
 
-export class FakeOscillator {
+class FakeOscillator {
   type = "sine";
   readonly frequency = new FakeParam();
   startAt: number | undefined;
