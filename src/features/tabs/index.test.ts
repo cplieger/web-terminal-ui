@@ -3326,30 +3326,26 @@ describe("tabs OSC 9 notifications", () => {
     root
       .querySelector(".wt-switcher")
       ?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
-    expect(gesture).toHaveBeenCalledTimes(1);
-    root
-      .querySelector(".wt-switcher")
-      ?.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType: "touch" }));
     expect(gesture).toHaveBeenCalledTimes(2);
   });
 
-  it("reports a touch or pen on the bar as the gesture on release, never on the press", async () => {
-    // HTML's activation-triggering input events: pointerup for a non-mouse
-    // pointer, so a prompt raised on its pointerdown has no user activation.
+  it("reports the press and the release of the bar and the switcher, for every pointer", async () => {
+    // A touch or pen carries activation only on its release, so the release must
+    // reach the notifier too; it decides which call may prompt (notify.test.ts).
     stubNotification("default");
     const { root, shell } = await boot();
     const gesture = vi.spyOn(shell().notifications, "gesture");
-    const bar = root.querySelector(".wt-tab-bar");
-    for (const pointerType of ["touch", "pen"]) {
-      gesture.mockClear();
-      bar?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType }));
-      expect(gesture).not.toHaveBeenCalled();
-      bar?.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType }));
-      expect(gesture).toHaveBeenCalledTimes(1);
+    for (const target of [".wt-tab-bar", ".wt-switcher"]) {
+      for (const pointerType of ["mouse", "touch", "pen"]) {
+        for (const type of ["pointerdown", "pointerup"]) {
+          gesture.mockClear();
+          root
+            .querySelector(target)
+            ?.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType }));
+          expect(gesture, `${target} ${pointerType} ${type}`).toHaveBeenCalledTimes(1);
+        }
+      }
     }
-    gesture.mockClear();
-    bar?.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerType: "mouse" }));
-    expect(gesture).not.toHaveBeenCalled();
   });
 
   it("degrades to tab-only when permission is denied, without throwing", async () => {

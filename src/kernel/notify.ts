@@ -28,6 +28,8 @@ export interface NotifierEnv {
   request: () => void;
   /** Is the page currently visible to the user? */
   pageVisible: () => boolean;
+  /** `navigator.userActivation.isActive`, or undefined where it is absent. */
+  activationActive: () => boolean | undefined;
 }
 
 /** The suppression rule: skip ONLY when the user is already looking at the
@@ -138,7 +140,16 @@ export function createNotifier(env: NotifierEnv): Notifier {
       if (!Ctor || env.permission() !== "default") {
         return;
       }
+      // A prompt outside user activation is refused, and latching on it would
+      // stop the next real gesture asking: a touch press is not activation, its
+      // release is (HTML, activation-triggering input events).
+      if (env.activationActive() === false) {
+        return;
+      }
       requested = true;
+      if (!pageNotifiable(Ctor)) {
+        return;
+      }
       try {
         env.request();
       } catch {
@@ -151,6 +162,20 @@ export function createNotifier(env: NotifierEnv): Notifier {
       retract(id);
     },
   };
+}
+
+/** Whether the page itself can show a notification. Browsers that notify only
+ *  from a service worker (Chrome and Samsung Internet on Android, an iOS Home
+ *  Screen web app) throw on the constructor, so a grant there is unusable. With
+ *  permission still "default" a constructed notification is never shown
+ *  (Notifications API, the Notification constructor's steps). */
+function pageNotifiable(Ctor: NotificationCtorLike): boolean {
+  try {
+    new Ctor("", { tag: "wt-notify-probe" }).close();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Bind a notifier to `doc`'s browser realm. `Notification` is read through
@@ -184,5 +209,11 @@ export function browserNotifierEnv(doc: Document): NotifierEnv {
     // Not document.hasFocus(): that is false for a visible-but-unfocused window,
     // where the terminal IS on screen.
     pageVisible: (): boolean => doc.visibilityState !== "hidden",
+    activationActive: (): boolean | undefined => {
+      const activation = (
+        doc.defaultView?.navigator as { userActivation?: { isActive?: unknown } } | undefined
+      )?.userActivation;
+      return typeof activation?.isActive === "boolean" ? activation.isActive : undefined;
+    },
   };
 }

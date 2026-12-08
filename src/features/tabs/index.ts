@@ -216,11 +216,6 @@ const CATCHUP_SETTLE_MS = 250;
  *  multiple frames; ordinary streaming must never arm the cue. */
 const CATCHUP_MIN_BACKLOG = 400;
 
-// HTML's activation-triggering input events: a mouse activates on pointerdown,
-// every other pointer type only on pointerup, so a permission prompt raised on a
-// touch press runs with no user activation and the browser refuses it.
-const activatesOnPress = (e: PointerEvent): boolean => e.pointerType === "mouse";
-
 /** A wait the feature's teardown ends early: the timer goes with the feature. */
 function retryWait(win: Window, ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -2729,9 +2724,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           menuTouch = e.pointerType === "touch";
           menuOpenedInPress = false;
           noteChromePress();
-          if (activatesOnPress(e)) {
-            ctx.shell.notifications.gesture();
-          }
+          ctx.shell.notifications.gesture();
         },
         { passive: true },
       );
@@ -2745,27 +2738,25 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         }
       };
       bar.addEventListener("pointerup", onBarPointerRelease, { passive: true });
-      const reportReleaseGesture = (e: PointerEvent): void => {
-        if (!activatesOnPress(e)) {
-          ctx.shell.notifications.gesture();
-        }
+      // A touch or pen carries user activation on its release, a mouse on its
+      // press, so both report and the notifier asks only while activation holds.
+      const reportGesture = (): void => {
+        ctx.shell.notifications.gesture();
       };
-      bar.addEventListener("pointerup", reportReleaseGesture, { passive: true });
+      bar.addEventListener("pointerup", reportGesture, { passive: true });
       bar.addEventListener("pointercancel", onBarPointerRelease, { passive: true });
       // The switcher's half of that snapshot (its rows and the x are buttons, so
       // pressing one focuses it and blurs the terminal exactly as a chip does).
       // It is also the mobile half of the notification-permission gesture.
       switcher.addEventListener(
         "pointerdown",
-        (e) => {
+        () => {
           noteChromePress();
-          if (activatesOnPress(e)) {
-            ctx.shell.notifications.gesture();
-          }
+          ctx.shell.notifications.gesture();
         },
         { passive: true },
       );
-      switcher.addEventListener("pointerup", reportReleaseGesture, { passive: true });
+      switcher.addEventListener("pointerup", reportGesture, { passive: true });
       function hideTabMenu(): void {
         tabMenu.classList.remove("visible");
         tabMenu.replaceChildren();
