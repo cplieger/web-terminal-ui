@@ -363,7 +363,10 @@ describe("what a restart's settle places", () => {
     await settleFrames();
     const puts = () =>
       server.log.filter((r) => r.method === "PUT" && r.path === "/api/sessions/layout");
-    server.putLayout = [{ status: 409, body: { error: "stale" } }, { status: 204 }];
+    server.putLayout = [
+      { status: 409, body: { code: "session_layout_stale", message: "stale" } },
+      { status: 204 },
+    ];
     server.layout = [ok(splitRecord("X2", "Y2"))];
     server.list = [ok([X2, Y2])];
     const before = puts().length;
@@ -382,12 +385,37 @@ describe("what a restart's settle places", () => {
   });
 });
 
+describe("a refused layout write without the stale code", () => {
+  it("is a plain write failure: no re-list and no rewrite", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const m = await splitPage();
+    await settleFrames();
+    const puts = () =>
+      server.log.filter((r) => r.method === "PUT" && r.path === "/api/sessions/layout");
+    // A proxy's 409 says nothing about this client's session set.
+    server.putLayout = [{ status: 409, body: { message: "stale" } }, { status: 204 }];
+    server.layout = [ok(splitRecord("X2", "Y2"))];
+    server.list = [ok([X2, Y2])];
+    const before = puts().length;
+    const lists = server.count("GET", "/api/sessions");
+
+    m.ctx().shell.select("right");
+    await until(() => puts().length >= before + 1, 200);
+    await settleFrames();
+
+    expect(puts()).toHaveLength(before + 1);
+    expect(server.count("GET", "/api/sessions")).toBe(lists);
+    expect(panes(m)).toEqual(["X", "Y"]);
+    expect(String(warn.mock.calls.at(-1)?.[0])).toContain("could not write the pane layout");
+  });
+});
+
 describe("explicit requests during a wait", () => {
   it("still creates the tab the user asked for with + once the server stops refusing", async () => {
     server.layout = [ok(closed("X"))];
     server.list = [ok([X])];
     const m = await page("#a");
-    server.post = [refuse("service starting"), created(row("N", "n", "9"))];
+    server.post = [refuse(), created(row("N", "n", "9"))];
 
     await m.api.create();
 

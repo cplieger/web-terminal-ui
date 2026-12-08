@@ -79,14 +79,21 @@ function respond(a: Answer): Response {
 
 export const ok = (body: unknown): Answer => ({ status: 200, body });
 export const created = (body: unknown): Answer => ({ status: 201, body });
-/** A temporary refusal, as a restoring host answers. Retry-After 0 keeps the
+/** A temporary refusal, as a restoring engine answers. Retry-After 0 keeps the
  *  wait to one task, so no test sleeps. */
-export const refuse = (message = "restoring tabs"): Answer => ({
+export const refuse = (): Answer => ({
   status: 503,
-  body: { error: message },
+  body: { code: "session_restoring", message: "restoring sessions" },
   retryAfter: "0",
 });
-export const notFound: Answer = { status: 404, body: { error: "not found" } };
+/** The engine refusing because it is going away; its Retry-After is ignored. */
+export const shuttingDown: Answer = {
+  status: 503,
+  body: { code: "session_shutting_down", message: "shutting down" },
+  retryAfter: "0",
+};
+/** The router's answer for a route this server does not have. */
+export const notFound: Answer = { status: 404, body: { code: "not_found", message: "not found" } };
 
 /** A held answer: `answer` goes out once `release` is called. */
 interface Held {

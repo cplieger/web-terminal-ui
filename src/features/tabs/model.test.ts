@@ -53,7 +53,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("SessionAPIError carries what the server said", () => {
+describe("SessionAPIError carries the facts of a refusal", () => {
   // Every case below asserts through `await expect(p).rejects`, never `.catch(cb)`:
   // a callback says nothing when the promise resolves, so with the `!r.ok` guard
   // gone the `it` would pass having asserted nothing.
@@ -96,43 +96,68 @@ describe("SessionAPIError carries what the server said", () => {
     }
   });
 
-  it("surfaces the envelope's message so the host's own words reach the user", async () => {
-    // The first-party Go envelope (webhttp ErrorResponse) writes `error`; this is
-    // the field every server in this family actually returns.
-    stubFetch(response(503, { error: "service starting", code: "", request_id: "abc" }));
+  // Every code the engine documents for a session-API refusal, plus the router's
+  // and the HTTP server's (web-terminal-engine docs/sessions.md).
+  const ENGINE_CODES = [
+    "session_unknown",
+    "session_body_invalid",
+    "session_title_empty",
+    "session_order_stale",
+    "session_layout_stale",
+    "session_layout_invalid",
+    "session_restoring",
+    "session_shutting_down",
+    "session_close_unsaved",
+    "session_events_full",
+    "session_events_unsupported",
+    "not_found",
+    "method_not_allowed",
+    "cross_origin_refused",
+  ];
+
+  it("keeps each documented engine code, so a caller can branch on it", async () => {
+    for (const code of ENGINE_CODES) {
+      stubFetch(response(503, { code, message: "m", remediation: "r", request_id: "abc" }));
+      await expect(createSessionAPI("/api/sessions", window).create()).rejects.toMatchObject({
+        status: 503,
+        code,
+      });
+    }
+  });
+
+  it("drops a code the engine does not document, such as a host's own", async () => {
+    // A generic UI cannot know what a host's code means, so it must not act on it.
+    stubFetch(response(503, { code: "not_ready", message: "container starting" }));
     await expect(createSessionAPI("/api/sessions", window).create()).rejects.toMatchObject({
-      serverMessage: "service starting",
+      status: 503,
+      code: undefined,
     });
   });
 
-  it("also accepts a `message` field", async () => {
-    stubFetch(response(503, { message: "installing" }));
-    await expect(createSessionAPI("/api/sessions", window).create()).rejects.toMatchObject({
-      serverMessage: "installing",
-    });
+  it("drops a code that names an inherited property rather than a table entry", async () => {
+    for (const code of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+      stubFetch(response(503, { code }));
+      await expect(createSessionAPI("/api/sessions", window).create()).rejects.toMatchObject({
+        status: 503,
+        code: undefined,
+      });
+    }
   });
 
-  it("prefers `error` over `message` when both are present", async () => {
-    stubFetch(response(503, { error: "from error", message: "from message" }));
-    await expect(createSessionAPI("/api/sessions", window).create()).rejects.toMatchObject({
-      serverMessage: "from error",
-    });
-  });
-
-  it("caps a server message destined for UI chrome", async () => {
-    stubFetch(response(503, { message: "x".repeat(400) }));
-    await expect(createSessionAPI("/api/sessions", window).create()).rejects.toMatchObject({
-      serverMessage: "x".repeat(120),
-    });
-  });
-
-  it("tolerates a non-JSON, empty, or hostile body without losing the status", async () => {
-    const bodies: unknown[] = [null, "a string", { error: 42 }, { error: "   " }, []];
+  it("tolerates a body with no envelope without losing the status", async () => {
+    const bodies: unknown[] = [
+      null,
+      "session_restoring",
+      { code: 42 },
+      { code: " session_restoring " },
+      { error: "session_restoring" },
+      ["session_restoring"],
+    ];
     for (const body of bodies) {
       stubFetch(response(503, body));
       await expect(createSessionAPI("/api/sessions", window).create()).rejects.toMatchObject({
         status: 503,
-        serverMessage: undefined,
+        code: undefined,
       });
     }
   });
@@ -151,8 +176,32 @@ describe("SessionAPIError carries what the server said", () => {
     );
     await expect(createSessionAPI("/api/sessions", window).create()).rejects.toMatchObject({
       status: 503,
-      serverMessage: undefined,
+      code: undefined,
     });
+  });
+
+  it("carries none of the envelope's prose, in a field or in its message", async () => {
+    // The prose is chosen by the server or whatever proxy answered, and an
+    // error's message reaches logs and consoles.
+    const secret = "token=ghp_0123456789abcdefghijklmnopqrstuvwxyz";
+    stubFetch(
+      response(503, {
+        code: "session_restoring",
+        message: secret,
+        error: secret,
+        remediation: secret,
+        request_id: secret,
+      }),
+    );
+    const err: unknown = await createSessionAPI("/api/sessions", window)
+      .create()
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SessionAPIError);
+    expect(Object.keys(err as object)).not.toContain("serverMessage");
+    expect((err as Error).message).toBe(
+      "web-terminal-ui: session create failed (503 session_restoring)",
+    );
+    expect(JSON.stringify(err, Object.getOwnPropertyNames(err))).not.toContain("ghp_");
   });
 
   it("treats a Retry-After that is not purely digits as a date, not a count", async () => {
@@ -705,15 +754,6 @@ describe("the session API's requests", () => {
     await expect(
       createSessionAPI("/api/sessions", window).clearPinnedTitle("s1"),
     ).resolves.toBeUndefined();
-  });
-
-  it("trims the server's own padding out of the message it hands to the UI", async () => {
-    // The string goes straight into chrome, and a host that pads its JSON field
-    // would otherwise push the visible text off its own baseline.
-    stubFetch(response(503, { error: "  service starting\n" }));
-    await expect(createSessionAPI("/api/sessions", window).create()).rejects.toMatchObject({
-      serverMessage: "service starting",
-    });
   });
 });
 

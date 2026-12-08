@@ -16,6 +16,7 @@ import {
   ok,
   refuse,
   row,
+  shuttingDown,
   scriptedServer,
   splitRecord,
   type ScriptedMount,
@@ -136,7 +137,7 @@ describe("boot settles before it reads the address", () => {
     server.post = [
       // The restored session reaches the stream once the refused create is answered.
       {
-        ...refuse("restoring tabs"),
+        ...refuse(),
         then: () => {
           monitor.emit({ ...A } as never);
         },
@@ -155,7 +156,7 @@ describe("boot settles before it reads the address", () => {
     expect(server.count("POST", "/api/sessions")).toBe(1);
     expect(shown(m.ctx(), "left")).toBe("A");
     expect(m.api.list().map((t) => t.id)).toEqual(["A"]);
-    expect(overlaySaid).toContain("restoring tabs");
+    expect(overlaySaid).toContain("Restoring sessions, waiting…");
   });
 
   it("falls back to the record's tab for an address no restored tab holds, telling a deep link", async () => {
@@ -192,7 +193,7 @@ describe("boot settles before it reads the address", () => {
     let overlaySaid = "";
     const record = ok({ left: "A", right: null, selected: "left", handle: 0.5, open: false });
     server.layout = [record];
-    server.list = [refuse("service starting"), ok([A])];
+    server.list = [refuse(), ok([A])];
     server.onRequest = (method, path) => {
       if (method === "GET" && path === "/api/sessions/layout" && server.count(method, path) === 2) {
         overlaySaid = loading.textContent ?? "";
@@ -212,7 +213,21 @@ describe("boot settles before it reads the address", () => {
       "GET /api/sessions",
     ]);
     expect(shown(m.ctx(), "left")).toBe("A");
-    expect(overlaySaid).toContain("service starting");
+    expect(overlaySaid).toContain("Restoring sessions, waiting…");
+  });
+
+  it("does not wait out a list refused by a server that is shutting down", async () => {
+    server.layout = [notFound];
+    server.list = [shuttingDown, ok([A])];
+    server.post = [shuttingDown];
+    const m = await boot();
+
+    await until(() => toastText(m.root) !== "", 120);
+    await tick();
+    expect(server.count("GET", "/api/sessions/layout")).toBe(1);
+    expect(server.count("GET", "/api/sessions")).toBe(1);
+    expect(server.count("POST", "/api/sessions")).toBe(1);
+    expect(toastText(m.root)).toBe("Could not open a terminal. Server is shutting down");
   });
 
   it("issues no list until a layout read has answered, and exactly one after it", async () => {

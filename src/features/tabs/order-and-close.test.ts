@@ -81,12 +81,13 @@ function jsonResponse(body: unknown, status: number): Response {
 // diverge on a single route failing.
 interface ServerBehaviour {
   list: unknown[];
-  /** Status for PUT /api/sessions/order. 409 means "your session set is stale". */
+  /** Status for PUT /api/sessions/order. */
   orderStatus: number;
+  /** Body for a FAILED order write; the engine's stale answer by default. */
+  orderErrorBody: unknown;
   /** Status for POST /api/sessions (create). */
   createStatus: number;
-  /** Body for a FAILED create, so a test can choose whether the server explained
-   *  itself: the toast quotes the server's own words when it gave any. */
+  /** Body for a FAILED create, so a test can choose the envelope's code. */
   createErrorBody: unknown;
   /** Status for DELETE /api/sessions/<id>. */
   deleteStatus: number;
@@ -130,7 +131,7 @@ const fetchMock = vi.fn((url: string | URL, init?: RequestInit) => {
   }
   if (path.endsWith("/order")) {
     return Promise.resolve(
-      jsonResponse(server.orderStatus === 204 ? null : { error: "stale" }, server.orderStatus),
+      jsonResponse(server.orderStatus === 204 ? null : server.orderErrorBody, server.orderStatus),
     );
   }
   if (method === "POST") {
@@ -171,8 +172,9 @@ beforeEach(async () => {
       { id: "s2", title: "two", createdAt: "2", status: "idle" },
     ],
     orderStatus: 204,
+    orderErrorBody: { code: "session_order_stale", message: "stale" },
     createStatus: 201,
-    createErrorBody: { error: "no capacity" },
+    createErrorBody: { code: "session_shutting_down", message: "no capacity" },
     deleteStatus: 204,
     pinnedStatus: 204,
     pinnedDelayMs: 0,
@@ -286,7 +288,7 @@ describe("tabs: the shared tab order", () => {
     expect(String(puts[0]?.[1]?.body)).toBe(JSON.stringify({ order: ["s2", "s1"] }));
   });
 
-  it("takes the server's word when the order write is refused as stale (409)", async () => {
+  it("takes the server's word when the order write is refused as stale", async () => {
     // A 409 says the server's session set is not the one just sent: this client has
     // not seen a session created or closed elsewhere. Re-sending would be a fight it
     // cannot win, so it re-lists instead and adopts what it missed.
@@ -306,10 +308,16 @@ describe("tabs: the shared tab order", () => {
     expect(labels(root)).toContain("three");
   });
 
-  it("leaves the strip as arranged when the order write fails for any other reason", async () => {
-    // Any failure other than 409 is a cosmetic write the next reorder can repeat:
-    // no re-list, no toast, and the arrangement the user made stands for this page.
-    server.orderStatus = 500;
+  it.each([
+    [500, { message: "boom" }],
+    // A 409 without the engine's code is a proxy's or another server's, not a
+    // statement about this client's session set.
+    [409, { message: "stale" }],
+  ])("leaves the strip as arranged when the order write fails with %i %j", async (status, body) => {
+    // Any failure but the stale code is a cosmetic write the next reorder can
+    // repeat: no re-list, no toast, and the arrangement stands for this page.
+    server.orderStatus = status;
+    server.orderErrorBody = body;
     const monitor = fakeMonitor();
     const root = document.createElement("div");
     await mount(root, monitor.feature);
@@ -603,7 +611,7 @@ describe("tabs: closing one tab", () => {
     // create() adds nothing and toasts on failure, so dropping the old tab anyway
     // would strand the user on an empty strip with no way back.
     server.list = [{ id: "s1", title: "one", createdAt: "1", status: "idle" }];
-    server.createStatus = 500;
+    server.createStatus = 503;
     const monitor = fakeMonitor();
     const root = document.createElement("div");
     await mount(root, monitor.feature);
@@ -613,17 +621,16 @@ describe("tabs: closing one tab", () => {
 
     expect(labels(root)).toEqual(["one"]);
     expect(calls("DELETE", "/s1")).toHaveLength(0);
-    // A 503 has already been retried on the server's own schedule by this point, so
-    // reaching here means it never became ready: say so in the server's own words.
-    expect(toastText(root)).toBe("Could not open a terminal. no capacity");
+    // A shutting-down server is not waited out, and the toast words its code.
+    expect(toastText(root)).toBe("Could not open a terminal. Server is shutting down");
   });
 
-  it("falls back to the generic wording when the server explained nothing", async () => {
-    // The specific wording is not a template with a hole in it: a failure that
-    // carried no message must not read "Couldn't open a terminal: undefined".
+  it("falls back to the generic wording for a code the UI does not word", async () => {
+    // The wording is not a template with a hole in it, and the server's own
+    // message is never the filler.
     server.list = [{ id: "s1", title: "one", createdAt: "1", status: "idle" }];
-    server.createStatus = 500;
-    server.createErrorBody = {};
+    server.createStatus = 400;
+    server.createErrorBody = { code: "session_body_invalid", message: "no capacity" };
     const monitor = fakeMonitor();
     const root = document.createElement("div");
     await mount(root, monitor.feature);

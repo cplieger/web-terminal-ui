@@ -2061,7 +2061,9 @@ describe("tabs feature: a host that temporarily refuses session creation (503)",
         // covered in model.test.ts), then succeed.
         if (posts <= 2) {
           return Promise.resolve(
-            jsonResponse({ error: "service starting" }, 503, { "Retry-After": "0" }),
+            jsonResponse({ code: "session_restoring", message: "service starting" }, 503, {
+              "Retry-After": "0",
+            }),
           );
         }
         return Promise.resolve(
@@ -2080,12 +2082,14 @@ describe("tabs feature: a host that temporarily refuses session creation (503)",
     expect(setSession).toHaveBeenCalledWith("s-new");
   });
 
-  it("repeats the server's explanation rather than inventing library wording", async () => {
+  it("words the wait from the engine's code, never from the server's text", async () => {
     listBody = [];
     fetchMock.mockImplementation((_url: string | URL, init?: RequestInit) => {
       if ((init?.method ?? "GET") === "POST") {
         return Promise.resolve(
-          jsonResponse({ error: "service starting" }, 503, { "Retry-After": "0" }),
+          jsonResponse({ code: "session_restoring", message: "service starting" }, 503, {
+            "Retry-After": "0",
+          }),
         );
       }
       return Promise.resolve(jsonResponse(listBody, 200));
@@ -2095,9 +2099,9 @@ describe("tabs feature: a host that temporarily refuses session creation (503)",
     document.body.appendChild(root);
     term = await mountTerminal(root, { features: () => [tabs()] });
 
-    // The host's own words reach the page; the library hardcodes no reason.
-    await until(() => root.textContent?.includes("service starting") === true, 200);
-    expect(root.textContent).toContain("service starting");
+    await until(() => root.textContent?.includes("Restoring sessions") === true, 200);
+    expect(root.textContent).toContain("Restoring sessions, waiting…");
+    expect(root.textContent).not.toContain("service starting");
   });
 
   it("does NOT retry a 500: that is not 'come back shortly'", async () => {
