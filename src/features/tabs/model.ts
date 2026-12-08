@@ -41,9 +41,9 @@ const STATUS_ENDED = "ended";
  *  another, or the process dies. */
 const STATUS_FAILED = "failed";
 
-/** OSC 9;4 progress state 4, the warning state (iTerm2 semantics). OSC 9;4
- *  cannot set it once the session has sent an OSC 7501 report, until a
- *  terminal reset (RIS): OSC 7501 outranks OSC 9;4 until a RIS forgets it. */
+/** OSC 9;4 progress state 4, paused (ConEmu, iTerm2), reported as warning.
+ *  OSC 9;4 cannot set it once the session has sent an OSC 7501 report, until
+ *  a terminal reset (RIS): OSC 7501 outranks OSC 9;4 until a RIS forgets it. */
 const STATUS_WARNING = "warning";
 
 /** Whether the session's process is GONE, or never came: reloading onto a
