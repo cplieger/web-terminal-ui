@@ -22,9 +22,10 @@ interface ServerSession {
 }
 
 /** How the server answers one seen PUT: a status it applies first when 204,
- *  `apply-then-500`, where the ack lands and its response is lost, or
- *  `no-route`, the router's 404 from a server without the seen route. */
-type PutAnswer = 204 | 404 | 500 | "apply-then-500" | "no-route";
+ *  `apply-then-500`, where the ack lands and its response is lost, `bare-404`,
+ *  a 404 with no engine code, or `no-route`, the router's 404 from a server
+ *  without the seen route. */
+type PutAnswer = 204 | 404 | 500 | "apply-then-500" | "bare-404" | "no-route";
 
 interface Banner {
   readonly tag: string | undefined;
@@ -221,6 +222,9 @@ export function createSessionsServer(): SessionsServer {
     const heldPuts: { id: string; seq: number; resolve: (r: Response) => void }[] = [];
     const puts: { id: string; seq: number }[] = [];
     const answer = (id: string, seq: number, a: PutAnswer): Response => {
+      if (a === "bare-404") {
+        return jsonResponse({}, 404);
+      }
       if (a === "no-route") {
         return jsonResponse({ code: "not_found", message: "not found" }, 404);
       }

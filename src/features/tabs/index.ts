@@ -239,14 +239,21 @@ interface RefusalWait {
   lastAnnouncedAt: number | null;
 }
 
-/** A temporary refusal: the engine restoring its sessions, or a 503 with no
- *  engine code (a host starting up, or a proxy). Any other engine code at 503,
- *  `session_shutting_down` among them, will not clear by waiting. */
-function isRefusal(err: unknown): err is SessionAPIError {
+/** True for the engine's `code`, or for `status` with no engine code (a host's
+ *  own refusal, a server before the codes, a proxy). Any other engine code
+ *  decides by itself. */
+function refusedWith(err: unknown, code: SessionErrorCode, status: number): err is SessionAPIError {
   return (
     err instanceof SessionAPIError &&
-    (err.code === "session_restoring" || (err.status === 503 && err.code === undefined))
+    (err.code === code || (err.status === status && err.code === undefined))
   );
+}
+
+/** A temporary refusal: the engine restoring its sessions, or a 503 with no
+ *  engine code (a host starting up). Any other engine code at 503,
+ *  `session_shutting_down` among them, will not clear by waiting. */
+function isRefusal(err: unknown): err is SessionAPIError {
+  return refusedWith(err, "session_restoring", 503);
 }
 
 /** This UI's wording for the codes it names to the user; any other code gets the
@@ -369,12 +376,11 @@ class SettleCreateFailed extends Error {
 /** Read the layout, then list, then (when nothing live is listed) create one
  *  session, starting the turn again after any refusal (`isRefusal`), so a create
  *  refused mid-restore never adds a tab beside the restored ones. A layout read
- *  that is not refused proves the host was not restoring when it was served, so
- *  a list issued after it sees the whole restored set. Past
- *  `CREATE_RETRY_MAX_TOTAL_MS` a refused layout read or list returns the last
- *  good list, or rethrows the refusal; a create that fails for good, a spent
- *  refusal included, throws `SettleCreateFailed` carrying the list, an abort
- *  its reason. */
+ *  that is not refused proves the host was not restoring, so a list issued after
+ *  it sees the whole restored set. Past `CREATE_RETRY_MAX_TOTAL_MS` a refused
+ *  layout read or list returns the last good list, or rethrows the refusal; a
+ *  create that fails for good, a spent refusal included, throws
+ *  `SettleCreateFailed` carrying the list, an abort its reason. */
 async function settleSessionSet(
   api: SessionAPIClient,
   ctx: TerminalContext,
@@ -796,7 +802,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             serverInput((m) => ackSettled(m, id, seq));
           },
           (err: unknown) => {
-            const notFound = err instanceof SessionAPIError && err.code === "session_unknown";
+            const notFound = refusedWith(err, "session_unknown", 404);
             if (!notFound && !warnedSeen && !tornDown()) {
               warnedSeen = true;
               console.warn("web-terminal-ui: marking a session read failed", err);
@@ -2310,16 +2316,17 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
 
       // The write half of tab-order sync, called only from the paths that COMMIT
       // a reorder. It renumbers BEFORE sending: every session still carries the
-      // server's old position, and the strip would sort straight back. A 409 means
-      // this client's list is stale, so the server's word is taken; any other
-      // failure leaves the arrangement local.
+      // server's old position, and the strip would sort straight back.
+      // `session_order_stale`, or a 409 without an engine code, means this
+      // client's list is stale, so the server's word is taken; any other failure
+      // leaves the arrangement local.
       function publishOrder(ids: readonly string[]): void {
         userInput((m) => reorder(m, ids));
         if (!started) {
           return;
         }
         void api.setOrder([...ids]).catch((err: unknown) => {
-          if (err instanceof SessionAPIError && err.code === "session_order_stale") {
+          if (refusedWith(err, "session_order_stale", 409)) {
             void reconcileOnce();
           }
         });
@@ -2971,11 +2978,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           if (tornDown()) {
             return;
           }
-          if (
-            err instanceof SessionAPIError &&
-            err.code === "session_layout_stale" &&
-            retryOnStale
-          ) {
+          if (retryOnStale && refusedWith(err, "session_layout_stale", 409)) {
             // A side names a session the server no longer has: this client's view
             // is behind. The rewrite is owed only once the re-list is merged, so no
             // commit sends the row the server just refused.

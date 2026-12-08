@@ -152,6 +152,8 @@ describe("SessionAPIError carries the facts of a refusal", () => {
       { code: " session_restoring " },
       { error: "session_restoring" },
       ["session_restoring"],
+      // Object.hasOwn would coerce this key to "session_restoring".
+      { code: ["session_restoring"] },
     ];
     for (const body of bodies) {
       stubFetch(response(503, body));

@@ -71,10 +71,10 @@ export interface SessionFact {
    *  record, never a retraction. */
   readonly seenSeq: number;
   /** This page's optimistic read floor, 0 when none; the page reads
-   *  max(seenSeq, ackSeq). A non-404 failure clears it only while it holds the
-   *  failed number, and a 404 keeps it until the session is removed. */
+   *  max(seenSeq, ackSeq). A failure clears it only while it holds the failed
+   *  number; a gone session (`ackFailed`'s notFound) keeps it until removed. */
   readonly ackSeq: number;
-  /** The occurrence whose ack last failed with a non-404, 0 when none; the
+  /** The occurrence whose ack last failed on a live session, 0 when none; the
    *  automatic ack skips it, so a failing server sees one PUT per occurrence. */
   readonly failedSeq: number;
   readonly origin: Origin;
@@ -994,8 +994,9 @@ export function ackSettled(m: TabsModel, id: string, seq: number): TabsModel {
   return withFact(m, id, (f) => (seq > f.seenSeq ? { seenSeq: seq } : null));
 }
 
-/** A failed ack. A 404 changes nothing: the session's removal follows. A later
- *  ack owns ackSeq, and seenSeq is never written here. */
+/** A failed ack. On a gone session (`notFound`: `session_unknown`, or a 404
+ *  without an engine code) it changes nothing, since the session's removal
+ *  follows. A later ack owns ackSeq, and seenSeq is never written here. */
 export function ackFailed(m: TabsModel, id: string, seq: number, notFound: boolean): TabsModel {
   if (notFound) {
     return m;
@@ -1044,7 +1045,8 @@ export function splitRatio(m: TabsModel, ratio: number, dragged: boolean): TabsM
   return finish(d);
 }
 
-/** The layout PUT answered 409 and its re-list is merged: one rewrite is owed. */
+/** The layout PUT answered `session_layout_stale`, or a 409 without an engine
+ *  code, and its re-list is merged: one rewrite is owed. */
 export function layoutStale(m: TabsModel): TabsModel {
   const d = draft(m);
   d.writeOwed = "rewrite";
@@ -1125,7 +1127,8 @@ interface CommitStep {
   readonly resync: readonly string[] | null;
   /** The record to write now, or null. */
   readonly write: PaneLayout | null;
-  /** The write discharges a 409's owed rewrite, sent without a further retry. */
+  /** The write discharges a stale refusal's owed rewrite, sent without a
+   *  further retry. */
   readonly rewrite: boolean;
 }
 

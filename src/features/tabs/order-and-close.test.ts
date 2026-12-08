@@ -288,11 +288,16 @@ describe("tabs: the shared tab order", () => {
     expect(String(puts[0]?.[1]?.body)).toBe(JSON.stringify({ order: ["s2", "s1"] }));
   });
 
-  it("takes the server's word when the order write is refused as stale", async () => {
-    // A 409 says the server's session set is not the one just sent: this client has
-    // not seen a session created or closed elsewhere. Re-sending would be a fight it
-    // cannot win, so it re-lists instead and adopts what it missed.
+  it.each([
+    { code: "session_order_stale", message: "stale" },
+    // A server before the error codes says the same with a bare 409.
+    { message: "stale" },
+  ])("takes the server's word when the order write is refused as stale: %j", async (body) => {
+    // A stale refusal says the server's session set is not the one just sent: this
+    // client has not seen a session created or closed elsewhere. Re-sending would be
+    // a fight it cannot win, so it re-lists instead and adopts what it missed.
     server.orderStatus = 409;
+    server.orderErrorBody = body;
     const monitor = fakeMonitor();
     const root = document.createElement("div");
     await mount(root, monitor.feature);
@@ -310,9 +315,8 @@ describe("tabs: the shared tab order", () => {
 
   it.each([
     [500, { message: "boom" }],
-    // A 409 without the engine's code is a proxy's or another server's, not a
-    // statement about this client's session set.
-    [409, { message: "stale" }],
+    // Another engine code decides by itself, whatever the status.
+    [409, { code: "session_body_invalid", message: "stale" }],
   ])("leaves the strip as arranged when the order write fails with %i %j", async (status, body) => {
     // Any failure but the stale code is a cosmetic write the next reorder can
     // repeat: no re-list, no toast, and the arrangement stands for this page.
