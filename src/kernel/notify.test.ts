@@ -216,7 +216,7 @@ describe("createNotifier delivery", () => {
     ).toBe(false);
   });
 
-  it("degrades to tab-only when the constructor throws (Safari outside a PWA)", () => {
+  it("degrades to tab-only when the constructor throws (a service-worker-only browser)", () => {
     const throwing = class {
       constructor() {
         throw new TypeError("Illegal constructor");

@@ -20,7 +20,7 @@ export type NotificationCtorLike = new (
  *  unknown value must degrade rather than be asserted. */
 export interface NotifierEnv {
   /** The Notification constructor, or undefined where the API does not exist
-   *  (iOS Safari outside an installed PWA, a non-secure context). */
+   *  (an iOS Safari tab, a non-secure context). */
   ctor: NotificationCtorLike | undefined;
   /** Current permission: "default" | "granted" | "denied" (or anything else). */
   permission: () => string;
@@ -119,7 +119,9 @@ export function createNotifier(env: NotifierEnv): Notifier {
         evict(shown, retract);
         return true;
       } catch {
-        // Safari throws on `new Notification` outside an installed PWA.
+        // Browsers that show notifications only from a service worker throw on
+        // `new Notification`: Chrome and Samsung Internet on Android, and an iOS
+        // Home Screen web app (MDN browser-compat-data, api.Notification).
         return false;
       }
     },
