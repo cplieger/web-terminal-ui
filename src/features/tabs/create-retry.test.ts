@@ -42,6 +42,8 @@ let setClock: (t: number) => void = (t) => {
 // the attempts outrun the script.
 interface Refusal {
   status: number;
+  /** The envelope's `code`: an engine's, a host's own, or absent. */
+  code?: string;
   message?: string;
   retryAfter?: string;
   /** Advance the fake clock to this instant before answering. */
@@ -111,7 +113,7 @@ const fetchMock = vi.fn((url: string | URL, init?: RequestInit) => {
   }
   return Promise.resolve(
     jsonResponse(
-      { error: step.message ?? "not ready" },
+      { code: step.code, message: step.message ?? "not ready", remediation: "try again later" },
       step.status,
       step.retryAfter === undefined ? undefined : { "Retry-After": step.retryAfter },
     ),
@@ -173,21 +175,25 @@ function toastText(root: HTMLElement): string {
 }
 
 describe("session-create retry: the elapsed-time bound", () => {
-  it("gives up once the wait has spent its whole budget, carrying the server's reason", async () => {
+  it("gives up once the wait has spent its whole budget, naming the code's reason", async () => {
     // Two refusals: the first well inside the budget, the second landing exactly
     // ON the ceiling. The bound is inclusive, so the second is the last one.
     script = [
-      { status: 503, message: "service starting", retryAfter: "0", at: 10 },
-      { status: 503, message: "service starting", retryAfter: "0", at: MAX_TOTAL_MS },
+      { status: 503, code: "session_restoring", message: "host text", retryAfter: "0", at: 10 },
+      {
+        status: 503,
+        code: "session_restoring",
+        message: "host text",
+        retryAfter: "0",
+        at: MAX_TOTAL_MS,
+      },
     ];
     const root = await mount();
 
     await until(() => toastText(root).startsWith("Could not open a terminal"), 120);
     await settle();
     expect(posts).toBe(2);
-    // The give-up message repeats the host's own explanation rather than the
-    // generic wording, which is the only thing a user can act on.
-    expect(toastText(root)).toBe("Could not open a terminal. service starting");
+    expect(toastText(root)).toBe("Could not open a terminal. Restoring sessions");
   });
 
   it("keeps waiting while the budget still has a millisecond left", async () => {
@@ -204,7 +210,7 @@ describe("session-create retry: the elapsed-time bound", () => {
     expect(root.querySelectorAll(".wt-tab").length).toBe(1);
     expect(posts).toBe(2);
     // Still the waiting line, never the give-up line: the budget was not spent.
-    expect(toastText(root)).toBe("not ready, waiting…");
+    expect(toastText(root)).toBe("Server is not ready yet, waiting…");
   });
 
   it("does not retry a refusal the server never called temporary", async () => {
@@ -216,7 +222,19 @@ describe("session-create retry: the elapsed-time bound", () => {
     await until(() => toastText(root).startsWith("Could not open a terminal"), 120);
     await settle();
     expect(posts).toBe(1);
-    expect(toastText(root)).toBe("Could not open a terminal. slow down");
+    expect(toastText(root)).toBe("Could not open a terminal");
+  });
+
+  it("does not wait out a server that is shutting down", async () => {
+    // Another 503, but the engine's code says the server is going away: waiting
+    // on Retry-After would only spend the budget against a process that is ending.
+    script = [{ status: 503, code: "session_shutting_down", retryAfter: "0", at: 10 }];
+    const root = await mount();
+
+    await until(() => toastText(root).startsWith("Could not open a terminal"), 120);
+    await settle();
+    expect(posts).toBe(1);
+    expect(toastText(root)).toBe("Could not open a terminal. Server is shutting down");
   });
 });
 
@@ -238,8 +256,8 @@ describe("session-create retry: the wait runs on the frame's clock", () => {
       frameNow = t;
     };
     script = [
-      { status: 503, message: "service starting", retryAfter: "0", at: 10 },
-      { status: 503, message: "service starting", retryAfter: "0", at: MAX_TOTAL_MS },
+      { status: 503, code: "session_restoring", retryAfter: "0", at: 10 },
+      { status: 503, code: "session_restoring", retryAfter: "0", at: MAX_TOTAL_MS },
     ];
     const root = inner.createElement("div");
     inner.body.appendChild(root);
@@ -248,7 +266,7 @@ describe("session-create retry: the wait runs on the frame's clock", () => {
       await until(() => toastText(root).startsWith("Could not open a terminal"), 120);
       await settle();
       expect(posts).toBe(2);
-      expect(toastText(root)).toBe("Could not open a terminal. service starting");
+      expect(toastText(root)).toBe("Could not open a terminal. Restoring sessions");
       expect(now).toBe(0);
     } finally {
       term?.destroy();
@@ -260,23 +278,23 @@ describe("session-create retry: the wait runs on the frame's clock", () => {
 
 describe("session-create retry: what the user is told", () => {
   it("says the wait once, not once per attempt", async () => {
-    // The refusals carry DIFFERENT explanations, so the toast reveals which
-    // attempt last spoke. Inside one re-announce window only the first may:
+    // The refusals carry DIFFERENT codes, so the toast reveals which attempt last
+    // spoke. Inside one re-announce window only the first may:
     // a page that retries for twenty minutes must be neither silent nor a storm.
     //
     // The two instants are deep into the wait and 10s apart, so what separates
     // them is the GAP and not their size: a rule that added the two readings
     // instead of subtracting them would clear the window here and speak twice.
     script = [
-      { status: 503, message: "first reason", retryAfter: "0", at: 30000 },
-      { status: 503, message: "second reason", retryAfter: "0", at: 40000 },
+      { status: 503, code: "session_restoring", retryAfter: "0", at: 30000 },
+      { status: 503, retryAfter: "0", at: 40000 },
       { status: 201, at: 40010 },
     ];
     const root = await mount();
 
     await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
     expect(posts).toBe(3);
-    expect(toastText(root)).toBe("first reason, waiting…");
+    expect(toastText(root)).toBe("Restoring sessions, waiting…");
   });
 
   it("announces the wait to a screen reader as well as to the toast layer", async () => {
@@ -284,7 +302,7 @@ describe("session-create retry: what the user is told", () => {
     // The toast is decoration to a screen-reader user; the live region is the
     // channel that reaches them, and it carries the same sentence.
     script = [
-      { status: 503, message: "service starting", retryAfter: "0", at: 10 },
+      { status: 503, code: "session_restoring", retryAfter: "0", at: 10 },
       { status: 201, at: 20 },
     ];
     const root = await mount();
@@ -294,7 +312,7 @@ describe("session-create retry: what the user is told", () => {
     // sentence lands a beat after the call.
     await shortAnnounced();
     expect(root.querySelector("[aria-live=polite]")?.textContent).toContain(
-      "service starting, waiting…",
+      "Restoring sessions, waiting…",
     );
   });
 
@@ -302,15 +320,15 @@ describe("session-create retry: what the user is told", () => {
     // A wait long enough to outlast the window earns a fresh line: the second
     // reason is what the user is now waiting on.
     script = [
-      { status: 503, message: "first reason", retryAfter: "0", at: 10 },
-      { status: 503, message: "second reason", retryAfter: "0", at: 10 + REANNOUNCE_MS },
+      { status: 503, code: "session_restoring", retryAfter: "0", at: 10 },
+      { status: 503, code: "not_ready", retryAfter: "0", at: 10 + REANNOUNCE_MS },
       { status: 201, at: 20 + REANNOUNCE_MS },
     ];
     const root = await mount();
 
     await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
     expect(posts).toBe(3);
-    expect(toastText(root)).toBe("second reason, waiting…");
+    expect(toastText(root)).toBe("Server is not ready yet, waiting…");
   });
 
   it("throttles from the FIRST refusal even when it arrives on the same millisecond", async () => {
@@ -319,31 +337,31 @@ describe("session-create retry: what the user is told", () => {
     // still count as "already spoken": 0 is a legitimate elapsed value, not the
     // absence of an announcement.
     script = [
-      { status: 503, message: "first reason", retryAfter: "0", at: 0 },
-      { status: 503, message: "second reason", retryAfter: "0", at: 0 },
+      { status: 503, code: "session_restoring", retryAfter: "0", at: 0 },
+      { status: 503, retryAfter: "0", at: 0 },
       { status: 201, at: 0 },
     ];
     const root = await mount();
 
     await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
     expect(posts).toBe(3);
-    expect(toastText(root)).toBe("first reason, waiting…");
+    expect(toastText(root)).toBe("Restoring sessions, waiting…");
   });
 
   it("writes the reason onto the loading overlay, which is the only surface up yet", async () => {
     // The toast and the banner both paint UNDER the consumer's loading overlay,
     // so before the first frame this is the one channel a user can actually read.
     script = [
-      { status: 503, message: "service starting", retryAfter: "0", at: 10 },
+      { status: 503, code: "session_restoring", retryAfter: "0", at: 10 },
       { status: 201, at: 20 },
     ];
     const loading = document.createElement("div");
     document.body.appendChild(loading);
     const root = await mount(loading);
 
-    await until(() => (loading.textContent ?? "").includes("service starting"), 120);
+    await until(() => (loading.textContent ?? "").includes("Restoring sessions"), 120);
     expect(loading.querySelector(".wt-loading-text")?.textContent).toBe(
-      "service starting, waiting…",
+      "Restoring sessions, waiting…",
     );
     await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
     expect(root.querySelectorAll(".wt-tab").length).toBe(1);
@@ -376,6 +394,95 @@ describe("session-create retry: what the user is told", () => {
     expect(loading.querySelector(".wt-loading-text")?.textContent).toBe(
       "Server is not ready yet, waiting…",
     );
+  });
+});
+
+describe("session-create retry: text the server chose", () => {
+  // Secret-looking, so a leak into the page or a console line is unmistakable.
+  const SECRET = "token=ghp_0123456789abcdefghijklmnopqrstuvwxyz";
+
+  /** Every string a user or a log could read: the page, the overlay, the live
+   *  region, and each console.warn and console.error argument. */
+  function everythingShown(
+    warn: ReturnType<typeof vi.spyOn>,
+    error: ReturnType<typeof vi.spyOn>,
+  ): string {
+    const logged = [...warn.mock.calls, ...error.mock.calls]
+      .flat()
+      .map((a) => (a instanceof Error ? `${a.message} ${a.stack ?? ""}` : String(a)));
+    return [document.body.textContent ?? "", ...logged].join("\n");
+  }
+
+  it("waits out a host's own 503 code in the UI's wording, never the host's", async () => {
+    // A code the engine does not document is no engine code at all, so the 503
+    // alone decides: a host starting up is waited out like any temporary refusal.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    script = [
+      { status: 503, code: "not_ready", message: SECRET, retryAfter: "0", at: 10 },
+      { status: 201, at: 20 },
+    ];
+    const loading = document.createElement("div");
+    document.body.appendChild(loading);
+    const root = await mount(loading);
+
+    await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
+    expect(posts).toBe(2);
+    expect(toastText(root)).toBe("Server is not ready yet, waiting…");
+    expect(loading.querySelector(".wt-loading-text")?.textContent).toBe(
+      "Server is not ready yet, waiting…",
+    );
+    expect(everythingShown(warn, error)).not.toContain("ghp_");
+  });
+
+  it("reads a code named `constructor` as no engine code", async () => {
+    script = [
+      { status: 503, code: "constructor", message: SECRET, retryAfter: "0", at: 10 },
+      { status: 201, at: 20 },
+    ];
+    const root = await mount();
+
+    await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
+    expect(posts).toBe(2);
+    expect(toastText(root)).toBe("Server is not ready yet, waiting…");
+  });
+
+  it("gives up on a refusal without showing or logging its message", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    script = [{ status: 500, code: "session_events_unsupported", message: SECRET }];
+    const root = await mount();
+
+    await until(() => toastText(root).startsWith("Could not open a terminal"), 120);
+    await settle();
+    expect(toastText(root)).toBe("Could not open a terminal");
+    expect(everythingShown(warn, error)).not.toContain("ghp_");
+  });
+
+  it("waits out a 503 with no envelope at all, a proxy's answer", async () => {
+    fetchMock.mockImplementation((_url: string | URL, init?: RequestInit) => {
+      if ((init?.method ?? "GET") !== "POST") {
+        return Promise.resolve(jsonResponse([], 200));
+      }
+      posts++;
+      now = posts * 10;
+      if (posts === 1) {
+        return Promise.resolve(
+          new Response(`<html>${SECRET}</html>`, {
+            status: 503,
+            headers: { "Content-Type": "text/html", "Retry-After": "0" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        jsonResponse({ id: "s-new", title: "", createdAt: "1", status: "idle" }, 201),
+      );
+    });
+    const root = await mount();
+
+    await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
+    expect(posts).toBe(2);
+    expect(toastText(root)).toBe("Server is not ready yet, waiting…");
   });
 });
 

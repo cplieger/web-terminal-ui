@@ -85,6 +85,13 @@ export interface FakeSessionServer {
   layoutReads(): number;
 }
 
+/** The engine's envelope for a refusal: its 409 carries the route's `stale`
+ *  code, its 404 the router's `not_found`. */
+function refusal(status: number, stale: string): Response {
+  const code = status === 409 ? stale : status === 404 ? "not_found" : undefined;
+  return jsonResponse({ code, message: "no" }, status);
+}
+
 export function fakeServer(): FakeSessionServer {
   const server: FakeSessionServer = {
     list: [
@@ -112,22 +119,19 @@ export function fakeServer(): FakeSessionServer {
           const status = server.putOnce ?? server.putStatus;
           server.putOnce = null;
           await server.putGate?.promise;
-          return jsonResponse(status === 204 ? null : { error: "no" }, status);
+          return status === 204 ? jsonResponse(null, 204) : refusal(status, "session_layout_stale");
         }
         if (server.layoutReadStatus !== 200) {
-          return jsonResponse({ error: "no" }, server.layoutReadStatus);
+          return refusal(server.layoutReadStatus, "");
         }
-        return server.layout === null
-          ? jsonResponse({ error: "not found" }, 404)
-          : jsonResponse(server.layout, 200);
+        return server.layout === null ? refusal(404, "") : jsonResponse(server.layout, 200);
       }
       if (String(url).endsWith("/order")) {
         const gate = server.orderGate;
         await gate?.promise;
-        return jsonResponse(
-          server.orderStatus === 204 ? null : { error: "no" },
-          server.orderStatus,
-        );
+        return server.orderStatus === 204
+          ? jsonResponse(null, 204)
+          : refusal(server.orderStatus, "session_order_stale");
       }
       if (method === "POST") {
         await server.postGate?.promise;
@@ -140,7 +144,7 @@ export function fakeServer(): FakeSessionServer {
                 status: "idle",
                 ...(server.newAlias === undefined ? {} : { alias: server.newAlias }),
               }
-            : { error: "no" },
+            : { message: "no" },
           server.postStatus,
         );
       }

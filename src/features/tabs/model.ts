@@ -427,22 +427,25 @@ interface SessionAPI {
   /** Remove a session's pinned name. Throws on failure, as setPinnedTitle does. */
   clearPinnedTitle(id: string): Promise<void>;
   /** Replace the display order every viewer of this server shares. THROWS on
-   *  failure, and the status is the point: a 409 means the caller's session set
-   *  is stale, answered by re-listing and sending again, not by telling the user.
-   *  A server before the route answers 404. */
+   *  failure, and the code is the point: `session_order_stale`, or a 409 without
+   *  an engine code, means the caller's session set is stale, answered by
+   *  re-listing and sending again, not by telling the user. A server before the
+   *  route answers 404. */
   setOrder(ids: readonly string[]): Promise<void>;
   /** The pane layout every viewer of this server shares. Null on 404, a server
    *  before the route, against which the layout runs unpersisted; a throw on any
    *  other non-2xx. */
   getLayout(): Promise<PaneLayout | null>;
-  /** Replace the shared pane layout. Throws on non-2xx as `setOrder` does: a 409
-   *  means a side names a session that is not live. */
+  /** Replace the shared pane layout. Throws on non-2xx as `setOrder` does:
+   *  `session_layout_stale`, or a 409 without an engine code, means a side names
+   *  a session that is not live. */
   setLayout(layout: PaneLayout): Promise<void>;
   /** Acknowledge `seq` for every reader. The server keeps the higher floor and
    *  caps it at its own statusSeq, so a resolve confirms the floor reached `seq`
-   *  only for a `seq` this page received. Throws a SessionAPIError on non-2xx; a
-   *  404 means the session is gone. Sent with `keepalive`, so a read just before
-   *  the page goes away still lands. */
+   *  only for a `seq` this page received. Throws a SessionAPIError on non-2xx;
+   *  `session_unknown`, or a 404 without an engine code, means the session is
+   *  gone. Sent with `keepalive`, so a read just before the page goes away still
+   *  lands. */
   markSeen(id: string, seq: number): Promise<void>;
 }
 
@@ -509,30 +512,49 @@ function isConsistentLayout(l: PaneLayout): boolean {
 
 const SESSION_API_TIMEOUT_MS = 15000;
 
-/** A non-2xx response from the session API, carrying what the server said. A
- *  host may TEMPORARILY refuse session creation (a 503 with `Retry-After` and a
- *  body message while it starts up), and a caller that only saw an `Error`
- *  read that as a broken page. */
+/** Every code the engine documents for a session-API refusal, the router's and
+ *  the HTTP server's included (web-terminal-engine docs/sessions.md). A host's
+ *  own code is not here: a generic UI cannot know what it means. */
+const SESSION_ERROR_CODES = {
+  session_unknown: true,
+  session_body_invalid: true,
+  session_title_empty: true,
+  session_order_stale: true,
+  session_layout_stale: true,
+  session_layout_invalid: true,
+  session_restoring: true,
+  session_shutting_down: true,
+  session_close_unsaved: true,
+  session_events_full: true,
+  session_events_unsupported: true,
+  not_found: true,
+  method_not_allowed: true,
+  cross_origin_refused: true,
+} as const;
+
+export type SessionErrorCode = keyof typeof SESSION_ERROR_CODES;
+
+/** A non-2xx response from the session API: its status, retry hint and engine
+ *  code. It carries none of the body's prose, which the server or an
+ *  intermediary chose and which would reach UI chrome and logs. */
 export class SessionAPIError extends Error {
-  /** HTTP status, so a caller can branch on 503 (retry) vs 429 vs 5xx. */
   readonly status: number;
   /** Retry-After in milliseconds, or undefined without a usable hint. */
   readonly retryAfterMs: number | undefined;
-  /** The error envelope's human-readable message, length-capped because it is
-   *  server-controlled text destined for UI chrome. */
-  readonly serverMessage: string | undefined;
+  /** The envelope's code when the engine documents it, else undefined. */
+  readonly code: SessionErrorCode | undefined;
 
-  constructor(operation: string, status: number, retryAfterMs?: number, serverMessage?: string) {
-    super(`web-terminal-ui: session ${operation} failed (${String(status)})`);
+  constructor(operation: string, status: number, retryAfterMs?: number, code?: SessionErrorCode) {
+    const what = code === undefined ? String(status) : `${String(status)} ${code}`;
+    super(`web-terminal-ui: session ${operation} failed (${what})`);
     this.name = "SessionAPIError";
     this.status = status;
     this.retryAfterMs = retryAfterMs;
-    this.serverMessage = serverMessage;
+    this.code = code;
   }
 }
 
 const RETRY_AFTER_MAX_MS = 60000;
-const SERVER_MESSAGE_MAX_CHARS = 120;
 
 /** Parse Retry-After (RFC 9110): delta-seconds, or an HTTP-date. Undefined for a
  *  missing or unparseable value. Clamped so a buggy or hostile header cannot
@@ -553,22 +575,22 @@ function parseRetryAfter(header: string | null, now: number): number | undefined
   return Math.min(Math.max(when - now, 0), RETRY_AFTER_MAX_MS);
 }
 
-/** The error envelope's human-readable message, or undefined on any failure: the
- *  status and retry hint matter more than the prose. `error` is the first-party
- *  envelope's field and is preferred; `message` is the common alternative. */
-async function readServerMessage(r: Response): Promise<string | undefined> {
+/** The envelope's documented code, or undefined for any other body. `hasOwn`,
+ *  not `in`: `constructor` and the other inherited names are not codes. */
+async function readErrorCode(r: Response): Promise<SessionErrorCode | undefined> {
+  let body: unknown;
   try {
-    const body: unknown = await r.json();
-    const fields = body as { error?: unknown; message?: unknown };
-    for (const candidate of [fields.error, fields.message]) {
-      if (typeof candidate === "string" && candidate.trim() !== "") {
-        return candidate.trim().slice(0, SERVER_MESSAGE_MAX_CHARS);
-      }
-    }
-    return undefined;
+    body = await r.json();
   } catch {
     return undefined;
   }
+  if (typeof body !== "object" || body === null || !("code" in body)) {
+    return undefined;
+  }
+  const { code } = body;
+  return typeof code === "string" && Object.hasOwn(SESSION_ERROR_CODES, code)
+    ? (code as SessionErrorCode)
+    : undefined;
 }
 
 /** Build the error for a failed session-API response. */
@@ -581,7 +603,7 @@ async function failedResponse(
     operation,
     r.status,
     parseRetryAfter(r.headers.get("Retry-After"), now),
-    await readServerMessage(r),
+    await readErrorCode(r),
   );
 }
 

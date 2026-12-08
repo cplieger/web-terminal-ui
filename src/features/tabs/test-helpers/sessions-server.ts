@@ -21,9 +21,11 @@ interface ServerSession {
   notificationSeq: number;
 }
 
-/** How the server answers one seen PUT: a status it applies first when 204, or
- *  `apply-then-500`, where the ack lands and its response is lost. */
-type PutAnswer = 204 | 404 | 500 | "apply-then-500";
+/** How the server answers one seen PUT: a status it applies first when 204,
+ *  `apply-then-500`, where the ack lands and its response is lost, `bare-404`,
+ *  a 404 with no engine code, or `no-route`, the router's 404 from a server
+ *  without the seen route. */
+type PutAnswer = 204 | 404 | 500 | "apply-then-500" | "bare-404" | "no-route";
 
 interface Banner {
   readonly tag: string | undefined;
@@ -220,16 +222,24 @@ export function createSessionsServer(): SessionsServer {
     const heldPuts: { id: string; seq: number; resolve: (r: Response) => void }[] = [];
     const puts: { id: string; seq: number }[] = [];
     const answer = (id: string, seq: number, a: PutAnswer): Response => {
+      if (a === "bare-404") {
+        return jsonResponse({}, 404);
+      }
+      if (a === "no-route") {
+        return jsonResponse({ code: "not_found", message: "not found" }, 404);
+      }
+      const unknown = (): Response =>
+        jsonResponse({ code: "session_unknown", message: "unknown session" }, 404);
       if (a === 404) {
-        return jsonResponse({ error: "unknown session" }, 404);
+        return unknown();
       }
       if (a === 500) {
-        return jsonResponse({ error: "boom" }, 500);
+        return jsonResponse({ message: "boom" }, 500);
       }
       if (!applyAck(id, seq)) {
-        return jsonResponse({ error: "unknown session" }, 404);
+        return unknown();
       }
-      return a === 204 ? jsonResponse(null, 204) : jsonResponse({ error: "lost" }, 500);
+      return a === 204 ? jsonResponse(null, 204) : jsonResponse({ message: "lost" }, 500);
     };
     const page: Page = {
       win,

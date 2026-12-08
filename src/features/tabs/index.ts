@@ -21,7 +21,14 @@ import { centreChipLabels } from "./ink-centre.js";
 import { SWITCH_ANIMATIONS, SWITCH_CLASSES } from "./switch-anim.js";
 import { createAddressBar, type AddressBar, type RouteOrigin } from "./address-bar.js";
 import { formatTabRoute, parseTabRoute, type TabAlias } from "./route.js";
-import type { CueStatus, Labelled, PaneLayout, SessionInfo, Tab } from "./model.js";
+import type {
+  CueStatus,
+  Labelled,
+  PaneLayout,
+  SessionErrorCode,
+  SessionInfo,
+  Tab,
+} from "./model.js";
 import {
   MAX_PINNED_NAME,
   PROGRESS_ABSENT,
@@ -189,12 +196,12 @@ export interface TabsOptions {
 }
 
 /** The layout read, the session list and session creation can be TEMPORARILY
- *  refused: a host answers 503 with `Retry-After` and a body message while it
- *  starts up or restores its sessions, a window that can run twenty minutes.
- *  Only 503 retries, on the server's own schedule and repeating its own
- *  explanation. The bound is ELAPSED TIME, not an attempt count, which at
- *  `Retry-After: 5` would give up in a minute; every iteration sleeps at least
- *  the hint, so this is never a hot loop, and the user is re-told periodically. */
+ *  refused: a host answers 503 with `Retry-After` while it starts up or restores
+ *  its sessions, a window that can run twenty minutes. Only `isRefusal` retries,
+ *  on the server's own schedule and in this UI's own words. The bound is ELAPSED
+ *  TIME, not an attempt count, which at `Retry-After: 5` would give up in a
+ *  minute; every iteration sleeps at least the hint, so this is never a hot
+ *  loop, and the user is re-told periodically. */
 const CREATE_RETRY_MAX_TOTAL_MS = 1200000;
 const CREATE_RETRY_FALLBACK_MS = 5000;
 const CREATE_RETRY_REANNOUNCE_MS = 60000;
@@ -232,10 +239,40 @@ interface RefusalWait {
   lastAnnouncedAt: number | null;
 }
 
-/** Wait out one temporary refusal: a 503, on the server's own `Retry-After`,
- *  repeating its own explanation. False means give up: `err` is not a 503, or
- *  the run of refusals has spent `CREATE_RETRY_MAX_TOTAL_MS`. An abort ends the
- *  wait early; the caller checks its signal next. */
+/** True for the engine's `code`, or for `status` with no engine code (a host's
+ *  own refusal, a server before the codes, a proxy). Any other engine code
+ *  decides by itself. */
+function refusedWith(err: unknown, code: SessionErrorCode, status: number): err is SessionAPIError {
+  return (
+    err instanceof SessionAPIError &&
+    (err.code === code || (err.status === status && err.code === undefined))
+  );
+}
+
+/** A temporary refusal: the engine restoring its sessions, or a 503 with no
+ *  engine code (a host starting up). Any other engine code at 503,
+ *  `session_shutting_down` among them, will not clear by waiting. */
+function isRefusal(err: unknown): err is SessionAPIError {
+  return refusedWith(err, "session_restoring", 503);
+}
+
+/** This UI's wording for the codes it names to the user; any other code gets the
+ *  caller's generic text. Never the server's own prose. */
+const ERROR_WORDING: Partial<Record<SessionErrorCode, string>> = {
+  session_restoring: "Restoring sessions",
+  session_shutting_down: "Server is shutting down",
+};
+
+function errorWording(err: unknown): string | undefined {
+  return err instanceof SessionAPIError && err.code !== undefined
+    ? ERROR_WORDING[err.code]
+    : undefined;
+}
+
+/** Wait out one temporary refusal (`isRefusal`) on the server's own
+ *  `Retry-After`. False means give up: `err` is not a refusal, or the run of
+ *  refusals has spent `CREATE_RETRY_MAX_TOTAL_MS`. An abort ends the wait early;
+ *  the caller checks its signal next. */
 async function waitOutRefusal(
   err: unknown,
   wait: RefusalWait,
@@ -244,13 +281,10 @@ async function waitOutRefusal(
 ): Promise<boolean> {
   const win = windowOf(ctx.shell.root.ownerDocument);
   const elapsed = win.Date.now() - wait.startedAt;
-  if (
-    !(err instanceof SessionAPIError) ||
-    err.status !== 503 ||
-    elapsed >= CREATE_RETRY_MAX_TOTAL_MS
-  ) {
+  if (!isRefusal(err) || elapsed >= CREATE_RETRY_MAX_TOTAL_MS) {
     return false;
   }
+  const reason = `${errorWording(err) ?? "Server is not ready yet"}, waiting…`;
   // "waiting", not "retrying": the server only said "not yet", and the first
   // announcement fires before any retry has happened.
   if (
@@ -258,18 +292,15 @@ async function waitOutRefusal(
     elapsed - wait.lastAnnouncedAt >= CREATE_RETRY_REANNOUNCE_MS
   ) {
     wait.lastAnnouncedAt = elapsed;
-    const reason = err.serverMessage ?? "Server is not ready yet";
-    ctx.toast(`${reason}, waiting…`, 8000);
-    ctx.announce(`${reason}, waiting…`);
+    ctx.toast(reason, 8000);
+    ctx.announce(reason);
   }
   // Unthrottled: the overlay is the only surface visible before the first
   // frame, and it replaces text in place.
-  ctx.loadingReason(`${err.serverMessage ?? "Server is not ready yet"}, waiting…`);
+  ctx.loadingReason(reason);
   await retryWait(win, err.retryAfterMs ?? CREATE_RETRY_FALLBACK_MS, signal);
   return true;
 }
-
-const isRefusal = (err: unknown): boolean => err instanceof SessionAPIError && err.status === 503;
 
 interface SessionAPIClient {
   list(): Promise<SessionInfo[]>;
@@ -343,13 +374,13 @@ class SettleCreateFailed extends Error {
 }
 
 /** Read the layout, then list, then (when nothing live is listed) create one
- *  session, starting the turn again after any 503, so a create refused
- *  mid-restore never adds a tab beside the restored ones. A non-503 layout read
- *  proves the host was not restoring when it was served, so a list issued after
+ *  session, starting the turn again after any refusal (`isRefusal`), so a create
+ *  refused mid-restore never adds a tab beside the restored ones. A layout read
+ *  that is not refused proves the host was not restoring, so a list issued after
  *  it sees the whole restored set. Past `CREATE_RETRY_MAX_TOTAL_MS` a refused
- *  layout read or list returns the last good list, or rethrows the 503; a create
- *  that fails for good, a spent 503 included, throws `SettleCreateFailed`
- *  carrying the list, an abort its reason. */
+ *  layout read or list returns the last good list, or rethrows the refusal; a
+ *  create that fails for good, a spent refusal included, throws
+ *  `SettleCreateFailed` carrying the list, an abort its reason. */
 async function settleSessionSet(
   api: SessionAPIClient,
   ctx: TerminalContext,
@@ -771,7 +802,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             serverInput((m) => ackSettled(m, id, seq));
           },
           (err: unknown) => {
-            const notFound = err instanceof SessionAPIError && err.status === 404;
+            const notFound = refusedWith(err, "session_unknown", 404);
             if (!notFound && !warnedSeen && !tornDown()) {
               warnedSeen = true;
               console.warn("web-terminal-ui: marking a session read failed", err);
@@ -2285,16 +2316,17 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
 
       // The write half of tab-order sync, called only from the paths that COMMIT
       // a reorder. It renumbers BEFORE sending: every session still carries the
-      // server's old position, and the strip would sort straight back. A 409 means
-      // this client's list is stale, so the server's word is taken; any other
-      // failure leaves the arrangement local.
+      // server's old position, and the strip would sort straight back.
+      // `session_order_stale`, or a 409 without an engine code, means this
+      // client's list is stale, so the server's word is taken; any other failure
+      // leaves the arrangement local.
       function publishOrder(ids: readonly string[]): void {
         userInput((m) => reorder(m, ids));
         if (!started) {
           return;
         }
         void api.setOrder([...ids]).catch((err: unknown) => {
-          if (err instanceof SessionAPIError && err.status === 409) {
+          if (refusedWith(err, "session_order_stale", 409)) {
             void reconcileOnce();
           }
         });
@@ -2393,8 +2425,8 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             return;
           }
           serverInput(createFailed);
-          // A 503 has already been retried on the server's own schedule by this
-          // point, so reaching here means it never became ready.
+          // A temporary refusal has already been retried on the server's own
+          // schedule by this point, so reaching here means it never became ready.
           toastCreateFailure(err);
           return;
         }
@@ -2946,7 +2978,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           if (tornDown()) {
             return;
           }
-          if (err instanceof SessionAPIError && err.status === 409 && retryOnStale) {
+          if (retryOnStale && refusedWith(err, "session_layout_stale", 409)) {
             // A side names a session the server no longer has: this client's view
             // is behind. The rewrite is owed only once the re-list is merged, so no
             // commit sends the row the server just refused.
@@ -4009,14 +4041,14 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         }
       }
 
-      // The give-up path (a 503 was already retried on the server's schedule):
-      // toast with the server's explanation and leave the chrome up so "+" can
-      // retry.
+      // The give-up path (a refusal was already retried on the server's
+      // schedule): toast and leave the chrome up so "+" can retry.
       function toastCreateFailure(err: unknown): void {
+        const wording = errorWording(err);
         ctx.toast(
-          err instanceof SessionAPIError && err.serverMessage !== undefined
-            ? `Could not open a terminal. ${err.serverMessage}`
-            : "Could not open a terminal",
+          wording === undefined
+            ? "Could not open a terminal"
+            : `Could not open a terminal. ${wording}`,
         );
       }
 

@@ -358,27 +358,62 @@ describe("what a restart's settle places", () => {
     expect(server.count("POST", "/api/sessions")).toBe(0);
   });
 
-  it("writes the settled set once after a 409 whose re-list shows a restart", async () => {
+  it.each([
+    { code: "session_layout_stale", message: "stale" },
+    // A server before the error codes says the same with a bare 409.
+    { message: "stale" },
+  ])(
+    "writes the settled set once after a stale 409 whose re-list shows a restart: %j",
+    async (body) => {
+      const m = await splitPage();
+      await settleFrames();
+      const puts = () =>
+        server.log.filter((r) => r.method === "PUT" && r.path === "/api/sessions/layout");
+      server.putLayout = [{ status: 409, body }, { status: 204 }];
+      server.layout = [ok(splitRecord("X2", "Y2"))];
+      server.list = [ok([X2, Y2])];
+      const before = puts().length;
+
+      m.ctx().shell.select("right");
+      await until(() => panes(m).join() === "X2,Y2", 200);
+      await until(() => puts().length >= before + 2, 200);
+      await settleFrames();
+
+      expect(panes(m)).toEqual(["X2", "Y2"]);
+      expect(
+        puts()
+          .slice(before + 1)
+          .map((r) => r.body),
+      ).toEqual([expect.objectContaining({ left: "X2", right: "Y2", handle: 0.5, open: true })]);
+    },
+  );
+});
+
+describe("a 409 layout write refused with another engine code", () => {
+  it("is a plain write failure: no re-list and no rewrite", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     const m = await splitPage();
     await settleFrames();
     const puts = () =>
       server.log.filter((r) => r.method === "PUT" && r.path === "/api/sessions/layout");
-    server.putLayout = [{ status: 409, body: { error: "stale" } }, { status: 204 }];
+    // An engine code decides by itself, whatever the status.
+    server.putLayout = [
+      { status: 409, body: { code: "session_layout_invalid", message: "stale" } },
+      { status: 204 },
+    ];
     server.layout = [ok(splitRecord("X2", "Y2"))];
     server.list = [ok([X2, Y2])];
     const before = puts().length;
+    const lists = server.count("GET", "/api/sessions");
 
     m.ctx().shell.select("right");
-    await until(() => panes(m).join() === "X2,Y2", 200);
-    await until(() => puts().length >= before + 2, 200);
+    await until(() => puts().length >= before + 1, 200);
     await settleFrames();
 
-    expect(panes(m)).toEqual(["X2", "Y2"]);
-    expect(
-      puts()
-        .slice(before + 1)
-        .map((r) => r.body),
-    ).toEqual([expect.objectContaining({ left: "X2", right: "Y2", handle: 0.5, open: true })]);
+    expect(puts()).toHaveLength(before + 1);
+    expect(server.count("GET", "/api/sessions")).toBe(lists);
+    expect(panes(m)).toEqual(["X", "Y"]);
+    expect(String(warn.mock.calls.at(-1)?.[0])).toContain("could not write the pane layout");
   });
 });
 
@@ -387,7 +422,7 @@ describe("explicit requests during a wait", () => {
     server.layout = [ok(closed("X"))];
     server.list = [ok([X])];
     const m = await page("#a");
-    server.post = [refuse("service starting"), created(row("N", "n", "9"))];
+    server.post = [refuse(), created(row("N", "n", "9"))];
 
     await m.api.create();
 

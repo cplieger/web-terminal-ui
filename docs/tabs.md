@@ -24,7 +24,7 @@ Switching tabs adds a history entry, so the browser's back and forward buttons m
 
 An address naming a tab that is no longer open keeps what is shown and rewrites the address to match. A fresh load or a hand-edited address also shows "That tab is no longer open". A reload and the back and forward buttons correct the address without a message. While a live tab is open, a fresh load naming a tab whose program has ended opens on a live tab instead, also without a message. An embedded terminal (`layout: "container"`) leaves the page address to its host. [Split view](split-view.md#the-splits-address) describes the address of two panes.
 
-A server that restores its tabs after a restart keeps their aliases, so an address saved before the restart opens the same tab. A page that loads while the server is not ready waits, shows the server's message, and reads its address only once the tabs are back.
+A server that restores its tabs after a restart keeps their aliases, so an address saved before the restart opens the same tab. A page that loads while the server is not ready waits, says so on the loading overlay, and reads its address only once the tabs are back.
 
 When the server restarts under an open page, the page drops the tabs it had and waits for the restored ones. It then shows the tabs the address names, else the saved layout, as a fresh load does. It creates no tab while it waits, and it shows no "no longer open" message, because the address was not opened just now.
 

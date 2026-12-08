@@ -235,7 +235,7 @@ describe("the seen floor only rises", () => {
 
 describe("this page's own ack", () => {
   /** One page, visible, showing x, with the server failing its acks. */
-  async function failing(answer: 500 | 404): Promise<Page> {
+  async function failing(answer: 500 | 404 | "bare-404" | "no-route"): Promise<Page> {
     const a = await server.open();
     a.putAnswer = answer;
     return a;
@@ -348,16 +348,33 @@ describe("this page's own ack", () => {
     ).toHaveLength(1);
   });
 
-  it("leaves the dot clear after a 404 and sends nothing more", async () => {
-    const a = await failing(404);
+  // "bare-404" is a server before the error codes: a 404 with no engine code.
+  it.each([404, "bare-404"] as const)(
+    "leaves the dot clear after a %s and sends nothing more",
+    async (answer) => {
+      const a = await failing(answer);
+      server.setStatus("x", "done");
+      await settle(a);
+      expect(a.badge()).toBe(0);
+      a.setVisible(true);
+      a.win.dispatchEvent(new a.win.Event("focus"));
+      await settle(a);
+      expect(a.puts).toHaveLength(1);
+      expect(a.badge()).toBe(0);
+    },
+  );
+
+  it("brings the dot back after a 404 that is not the engine's unknown session", async () => {
+    // A server without the seen route answers the router's not_found: the
+    // session is not gone, the mark just did not land.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const a = await failing("no-route");
     server.setStatus("x", "done");
-    await settle(a);
-    expect(a.badge()).toBe(0);
-    a.setVisible(true);
-    a.win.dispatchEvent(new a.win.Event("focus"));
-    await settle(a);
-    expect(a.puts).toHaveLength(1);
-    expect(a.badge()).toBe(0);
+    await settle(a, () => a.badge() === 1);
+    expect(a.badge()).toBe(1);
+    expect(
+      warn.mock.calls.filter((c) => String(c[0]).includes("marking a session read")),
+    ).toHaveLength(1);
   });
 
   it("never counts a cue landing on the watched tab, even before the server answers", async () => {
