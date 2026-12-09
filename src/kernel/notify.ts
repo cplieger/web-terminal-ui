@@ -121,9 +121,9 @@ export function createNotifier(env: NotifierEnv): Notifier {
         evict(shown, retract);
         return true;
       } catch {
-        // Browsers that show notifications only from a service worker throw on
-        // `new Notification`: Chrome and Samsung Internet on Android, and an iOS
-        // Home Screen web app (MDN browser-compat-data, api.Notification).
+        // Chrome and Samsung Internet on Android show notifications only from a
+        // service worker and throw on `new Notification` (MDN browser-compat-data,
+        // api.Notification).
         return false;
       }
     },
@@ -140,9 +140,9 @@ export function createNotifier(env: NotifierEnv): Notifier {
       if (!Ctor || env.permission() !== "default") {
         return;
       }
-      // A prompt outside user activation is refused, and latching on it would
-      // stop the next real gesture asking: a touch press is not activation, its
-      // release is (HTML, activation-triggering input events).
+      // Firefox and Safari refuse a prompt outside user activation, and latching
+      // on it would stop the next real gesture asking: a touch press is not
+      // activation, its release is (HTML, activation-triggering input events).
       if (env.activationActive() === false) {
         return;
       }
@@ -164,11 +164,10 @@ export function createNotifier(env: NotifierEnv): Notifier {
   };
 }
 
-/** Whether the page itself can show a notification. Browsers that notify only
- *  from a service worker (Chrome and Samsung Internet on Android, an iOS Home
- *  Screen web app) throw on the constructor, so a grant there is unusable. With
- *  permission still "default" a constructed notification is never shown
- *  (Notifications API, the Notification constructor's steps). */
+/** Whether the page itself can show a notification. Chrome and Samsung Internet
+ *  on Android notify only from a service worker and throw on the constructor, so
+ *  a grant there is unusable. With permission still "default" a constructed
+ *  notification is never shown (Notifications API, the constructor's steps). */
 function pageNotifiable(Ctor: NotificationCtorLike): boolean {
   try {
     new Ctor("", { tag: "wt-notify-probe" }).close();
@@ -191,10 +190,17 @@ export function browserNotifierEnv(doc: Document): NotifierEnv {
       ? (value as unknown as { permission?: unknown; requestPermission?: unknown })
       : undefined;
   };
+  // An iOS Home Screen web app has the constructor but shows a notification
+  // only from a service worker, and its constructor does not throw (WebKit
+  // Notification::show fires `error`), so the probe cannot tell; read it as absent.
+  const homeScreenIOS = (): boolean =>
+    (doc.defaultView?.navigator as { standalone?: unknown } | undefined)?.standalone === true;
   return {
     get ctor(): NotificationCtorLike | undefined {
       const value = ctor();
-      return typeof value === "function" ? (value as NotificationCtorLike) : undefined;
+      return typeof value === "function" && !homeScreenIOS()
+        ? (value as NotificationCtorLike)
+        : undefined;
     },
     permission: (): string => {
       const value = api()?.permission;

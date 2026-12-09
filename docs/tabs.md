@@ -55,9 +55,9 @@ The state and the count are announced in the tab's accessible name and repeated 
 
 ## Browser notifications
 
-When a program raises an OSC 9 notification and the user is not looking at that terminal, the tabs feature posts a browser notification. Permission is requested on a press or tap of the tab bar or the tab list, once per page, and only while the browser counts it as a user gesture (a touch counts when the finger lifts). A denied permission leaves the tab dots as the only signal.
+When a program raises an OSC 9 notification and the user is not looking at that terminal, the tabs feature posts a browser notification. Permission is requested on a press or tap of the tab bar or the tab list, once per page. It is asked only while the browser counts the press as a user gesture, which for a touch is when the finger lifts. A denied permission leaves the tab dots as the only signal.
 
-Clicking a notification switches to the session that raised it. Reading that session closes its notification: opening its tab, opening the tab list or having it open when the cue arrives, returning to the page while the tab is on screen, or reading it on any device or window showing this server. These are non-persistent notifications. A browser that does not offer the Notification constructor, or refuses it, leaves the tab dots as the signal. iOS Safari is one, installed to the Home Screen or not, and so are Chrome and Samsung Internet on Android, which show notifications only from a service worker; those browsers are never asked for the permission.
+Clicking a notification switches to the session that raised it. Reading that session closes its notification: opening its tab, opening the tab list or having it open when the cue arrives, returning to the page while the tab is on screen, or reading it on any device or window showing this server. These are non-persistent notifications. A browser that does not offer the Notification constructor, or refuses it, leaves the tab dots as the signal. iOS Safari is one, installed to the Home Screen or not, and so are Chrome and Samsung Internet on Android, which show notifications only from a service worker. Those browsers are never asked for the permission.
 
 ## Sounds
 

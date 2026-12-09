@@ -511,6 +511,28 @@ describe("browserNotifierEnv (the real-globals adapter)", () => {
     }).not.toThrow();
   });
 
+  it("reads an iOS Home Screen web app as having no page constructor, so it is never asked", () => {
+    const request = vi.fn();
+    const Fake = Object.assign(
+      function Fake(): void {
+        /* WebKit's constructor returns, then fires error */
+      },
+      { permission: "default", requestPermission: request },
+    );
+    const page = (standalone: boolean): Document =>
+      ({
+        defaultView: { Notification: Fake, navigator: { standalone } },
+        visibilityState: "visible",
+      }) as unknown as Document;
+    expect(browserNotifierEnv(page(false)).ctor).toBe(Fake);
+    const env = browserNotifierEnv(page(true));
+    expect(env.ctor).toBeUndefined();
+    const n = createNotifier({ ...env, activationActive: () => true });
+    n.arm();
+    n.gesture();
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("reads the permission and the constructor off a callable Notification", () => {
     const ctor = function Fake(): void {
       /* a browser's Notification is a constructor */
