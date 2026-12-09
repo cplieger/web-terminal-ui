@@ -293,9 +293,10 @@ describe("process exit (the engine's definitive 4001 close)", () => {
     ["start_failed", "Could not start the terminal"],
     [
       "input_overflow",
-      "Could not start the terminal: too much was typed or pasted before it was ready",
+      "Could not start the terminal. Too much was typed or pasted before it was ready",
     ],
     ["a_newer_servers_code", "Could not start the terminal"],
+    ["constructor", "Could not start the terminal"],
   ])(
     "words a start failure ending %s in its own text beside the ended state",
     async (reason, words) => {

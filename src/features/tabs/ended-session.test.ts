@@ -1,7 +1,8 @@
 // A session that ended before its process started stays in the server's list
 // as `ended`, with its reason, until a client closes it. The page keeps its tab
-// like any other, the pane shows the ended screen and the reason the socket's
-// 4001 close carries, and nothing it does creates a session in its place.
+// like any other, the pane shows the ended screen and toasts the UI's wording
+// for the code the socket's 4001 close carries, and nothing it does creates a
+// session in its place.
 // Driven through the real feature and kernel with a fake status stream; fetch
 // answers with real Responses.
 

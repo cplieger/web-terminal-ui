@@ -65,7 +65,7 @@ const TOAST_MS = 3000;
  *  `START_FAILED_GENERIC`. Never the server's own text. */
 export const END_REASON_WORDING: Record<KnownEndReason, string> = {
   start_failed: "Could not start the terminal",
-  input_overflow: "Could not start the terminal: too much was typed or pasted before it was ready",
+  input_overflow: "Could not start the terminal. Too much was typed or pasted before it was ready",
 };
 const START_FAILED_GENERIC = "Could not start the terminal";
 
