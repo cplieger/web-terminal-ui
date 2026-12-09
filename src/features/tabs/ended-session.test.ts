@@ -48,7 +48,7 @@ vi.mock("@cplieger/web-terminal-engine", async (importActual) => {
 });
 
 const basePath = location.pathname + location.search;
-const startReason = "the process failed to start";
+const startReason = "start_failed";
 const X = row("X", "a", "1");
 const Y = row("Y", "b", "2");
 const X2 = row("X2", "a", "11");
@@ -94,7 +94,7 @@ const bannerOn = (m: Page, side: PaneSide): string =>
   m.ctx().shell.pane(side)?.root.querySelector(".wt-conn-banner")?.textContent ?? "";
 const toastOn = (m: Page, side: PaneSide): string =>
   m.ctx().shell.pane(side)?.root.querySelector(".wt-toast")?.textContent ?? "";
-const startToast = `Could not start the terminal: ${startReason}`;
+const startToast = "Could not start the terminal";
 
 async function ticks(n: number): Promise<void> {
   for (let i = 0; i < n; i++) {

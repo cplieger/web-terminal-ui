@@ -5,6 +5,7 @@ import {
   PROCESS_EXITED_CLOSE_CODE,
   type Connection,
   type DeferredInput,
+  type KnownEndReason,
   type TerminalEngine,
 } from "@cplieger/web-terminal-engine";
 import { createComposition } from "../composition.js";
@@ -58,6 +59,22 @@ const DEFAULT_FONT_READY = '14px "Monaspace Neon NF"';
 // the fallback cell.
 const FONT_READY_TIMEOUT_MS = 3000;
 const TOAST_MS = 3000;
+
+/** This UI's words for each end reason the engine documents (its
+ *  error-codes.json); any other reason, a newer server's, gets
+ *  `START_FAILED_GENERIC`. Never the server's own text. */
+export const END_REASON_WORDING: Record<KnownEndReason, string> = {
+  start_failed: "Could not start the terminal",
+  input_overflow: "Could not start the terminal: too much was typed or pasted before it was ready",
+};
+const START_FAILED_GENERIC = "Could not start the terminal";
+
+function startFailedWording(reason: string): string {
+  return Object.hasOwn(END_REASON_WORDING, reason)
+    ? END_REASON_WORDING[reason as KnownEndReason]
+    : START_FAILED_GENERIC;
+}
+
 // Paged-in history is disposable by construction (recovery is one fetch), so it
 // is evicted by INACTIVITY, never eagerly, to keep rapid scrolling instant.
 const BROWSE_CACHE_TTL_MS = 5 * 60_000;
@@ -677,10 +694,7 @@ function buildPaneInto(
         } else if (msg.type === "clipboard") {
           bus.emit("wire:clipboard", msg.text);
         } else if (msg.type === "clipboardRefused") {
-          bus.emit("wire:clipboardRefused", {
-            session: activeSession?.id ?? "",
-            message: msg.message,
-          });
+          bus.emit("wire:clipboardRefused", { session: activeSession?.id ?? "" });
         }
       },
       onOpen() {
@@ -705,14 +719,14 @@ function buildPaneInto(
         // know. markReady() first, so an exit that lands before any screen frame
         // still lowers the overlay; then the end state (no reconnect is coming);
         // the host's turn LAST, so a throwing handler cannot leave the page
-        // without its banner. A 4001 reason is the server's why a session never
-        // started (the engine's docs/sessions.md); a process that ran sends none.
+        // without its banner. A 4001 reason is the engine's end-reason code for a
+        // session that never started; a process that ran sends none.
         const session = engine.connection.currentSessionId();
         services.stores.discardUnverified({ session });
         markReady();
         connState.ended();
         if (code === PROCESS_EXITED_CLOSE_CODE && reason !== "") {
-          toast(`Could not start the terminal: ${reason}`);
+          toast(startFailedWording(reason));
           bus.emit("session:startFailed", { session, reason });
         }
         services.onSessionEnded();

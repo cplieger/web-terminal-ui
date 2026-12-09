@@ -63,7 +63,7 @@ export function rec(id: string, over: Partial<StatusRecord> = {}): StatusRecord 
 
 /** A start failure as the server lists and streams it. */
 export function endedRec(id: string, seq = 1): StatusRecord {
-  return rec(id, { status: "ended", endReason: "spawn failed", statusSeq: seq });
+  return rec(id, { status: "ended", endReason: "start_failed", statusSeq: seq });
 }
 
 export function splitRecord(

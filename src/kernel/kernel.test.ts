@@ -289,28 +289,36 @@ describe("process exit (the engine's definitive 4001 close)", () => {
     expect(seen).toContain("ended");
   });
 
-  it("shows a session's start failure with its reason beside the ended state", async () => {
-    const root = rootIn();
-    const seen: string[] = [];
-    const watcher: TerminalFeature = {
-      name: "start-failure-watcher",
-      setup(ctx) {
-        ctx.on("connection:state", (s) => {
-          seen.push(s);
-        });
-        return { teardown: () => undefined };
-      },
-    };
-    await mountTerminal(root, { features: () => [watcher] });
-    await tick();
+  it.each([
+    ["start_failed", "Could not start the terminal"],
+    [
+      "input_overflow",
+      "Could not start the terminal: too much was typed or pasted before it was ready",
+    ],
+    ["a_newer_servers_code", "Could not start the terminal"],
+  ])(
+    "words a start failure ending %s in its own text beside the ended state",
+    async (reason, words) => {
+      const root = rootIn();
+      const seen: string[] = [];
+      const watcher: TerminalFeature = {
+        name: "start-failure-watcher",
+        setup(ctx) {
+          ctx.on("connection:state", (s) => {
+            seen.push(s);
+          });
+          return { teardown: () => undefined };
+        },
+      };
+      await mountTerminal(root, { features: () => [watcher] });
+      await tick();
 
-    fake.callbacks().onProcessExit?.({ code: 4001, reason: "the process failed to start" });
+      fake.callbacks().onProcessExit?.({ code: 4001, reason });
 
-    expect(seen).toContain("ended");
-    expect(root.querySelector(".wt-toast")?.textContent).toBe(
-      "Could not start the terminal: the process failed to start",
-    );
-  });
+      expect(seen).toContain("ended");
+      expect(root.querySelector(".wt-toast")?.textContent).toBe(words);
+    },
+  );
 
   it.each([
     ["a process that ran", { code: 4001, reason: "" }],

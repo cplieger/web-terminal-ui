@@ -68,7 +68,7 @@ vi.mock("@cplieger/web-terminal-engine", async (importActual) => {
 
 const RUNS = { numRuns: 60 } as const;
 const SLOW = { timeout: 120_000 } as const;
-const REASON = "the process failed to start";
+const REASON = "start_failed";
 const basePath = location.pathname + location.search;
 const SIDES = ["left", "right"] as const;
 

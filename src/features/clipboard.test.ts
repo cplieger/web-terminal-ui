@@ -354,11 +354,8 @@ describe("clipboard: inbound OSC 52 mirrors to the system clipboard", () => {
 });
 
 describe("clipboard: an OSC 52 copy the server refused", () => {
-  const REFUSED = "Copy too large to send to the browser";
-  const refusal = (session = "s1"): { session: string; message: string } => ({
-    session,
-    message: REFUSED,
-  });
+  const REFUSED = "Copy too large, clipboard unchanged";
+  const refusal = (session = "s1"): { session: string } => ({ session });
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -390,7 +387,7 @@ describe("clipboard: an OSC 52 copy the server refused", () => {
     };
   }
 
-  it("toasts the server's reason once", () => {
+  it("toasts that the clipboard is unchanged, once", () => {
     const { emit, toast } = setup();
     emit("wire:clipboardRefused", refusal());
     expect(toast).toHaveBeenCalledTimes(1);

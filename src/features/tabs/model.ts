@@ -512,10 +512,10 @@ function isConsistentLayout(l: PaneLayout): boolean {
 
 const SESSION_API_TIMEOUT_MS = 15000;
 
-/** Every code the engine documents for a session-API refusal, the router's and
- *  the HTTP server's included (web-terminal-engine docs/sessions.md). A host's
- *  own code is not here: a generic UI cannot know what it means. */
-const SESSION_ERROR_CODES = {
+/** Every code the engine documents for a session-API refusal: its
+ *  error-codes.json `refusals`, which a test holds this to. A host's own code is
+ *  not here: a generic UI cannot know what it means. */
+export const SESSION_ERROR_CODES = {
   session_unknown: true,
   session_body_invalid: true,
   session_title_empty: true,

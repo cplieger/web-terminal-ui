@@ -22,7 +22,7 @@ export interface ClipboardApi {
  *  Ctrl+Shift+V pastes, a plain Ctrl+V is consumed WITHOUT preventDefault so the
  *  browser's own paste event reaches the hidden textarea, an application's OSC 52
  *  copy is mirrored to the system clipboard, one the server refused as too large
- *  toasts the server's reason, and a native copy of a selection inside the
+ *  toasts that the clipboard is unchanged, and a native copy of a selection inside the
  *  terminal toasts "Copied". Absent, inbound OSC 52 is a no-op. */
 export function clipboard(): TerminalFeature<ClipboardApi> {
   return {
@@ -110,13 +110,13 @@ export function clipboard(): TerminalFeature<ClipboardApi> {
         const generation = ++wireGeneration;
         write(text, () => generation === wireGeneration);
       });
-      ctx.on("wire:clipboardRefused", ({ session, message }) => {
+      ctx.on("wire:clipboardRefused", ({ session }) => {
         wireGeneration++;
         const now = Date.now();
         const quiet = now < (refusalQuietUntil.get(session) ?? 0);
         refusalQuietUntil.set(session, now + REFUSAL_QUIET_MS);
         if (!quiet) {
-          ctx.toast(message);
+          ctx.toast("Copy too large, clipboard unchanged");
         }
       });
 
