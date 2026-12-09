@@ -3295,7 +3295,7 @@ describe("tabs OSC 9 notifications", () => {
   it("arms the page's notifier for a reporting session and reports a bar press as the gesture", async () => {
     // The permission prompt itself is the shell's (kernel/notify.test.ts pins its
     // once-per-page, armed-and-undecided rule); what the feature owes it is the
-    // two signals, and the bar press is the gesture whatever the pointer type.
+    // two signals, on the event that carries user activation for the pointer type.
     stubNotification("default");
     const { root, monitor, shell } = await boot();
     const arm = vi.spyOn(shell().notifications, "arm");
@@ -3303,7 +3303,7 @@ describe("tabs OSC 9 notifications", () => {
 
     root
       .querySelector(".wt-tab-bar")
-      ?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+      ?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }));
     expect(gesture).toHaveBeenCalledTimes(1);
     expect(arm).not.toHaveBeenCalled();
 
@@ -3327,6 +3327,25 @@ describe("tabs OSC 9 notifications", () => {
       .querySelector(".wt-switcher")
       ?.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
     expect(gesture).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports the press and the release of the bar and the switcher, for every pointer", async () => {
+    // A touch or pen carries activation only on its release, so the release must
+    // reach the notifier too; it decides which call may prompt (notify.test.ts).
+    stubNotification("default");
+    const { root, shell } = await boot();
+    const gesture = vi.spyOn(shell().notifications, "gesture");
+    for (const target of [".wt-tab-bar", ".wt-switcher"]) {
+      for (const pointerType of ["mouse", "touch", "pen"]) {
+        for (const type of ["pointerdown", "pointerup"]) {
+          gesture.mockClear();
+          root
+            .querySelector(target)
+            ?.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType }));
+          expect(gesture, `${target} ${pointerType} ${type}`).toHaveBeenCalledTimes(1);
+        }
+      }
+    }
   });
 
   it("degrades to tab-only when permission is denied, without throwing", async () => {

@@ -20,7 +20,7 @@ export type NotificationCtorLike = new (
  *  unknown value must degrade rather than be asserted. */
 export interface NotifierEnv {
   /** The Notification constructor, or undefined where the API does not exist
-   *  (iOS Safari outside an installed PWA, a non-secure context). */
+   *  (an iOS Safari tab, a non-secure context). */
   ctor: NotificationCtorLike | undefined;
   /** Current permission: "default" | "granted" | "denied" (or anything else). */
   permission: () => string;
@@ -28,6 +28,8 @@ export interface NotifierEnv {
   request: () => void;
   /** Is the page currently visible to the user? */
   pageVisible: () => boolean;
+  /** `navigator.userActivation.isActive`, or undefined where it is absent. */
+  activationActive: () => boolean | undefined;
 }
 
 /** The suppression rule: skip ONLY when the user is already looking at the
@@ -119,7 +121,9 @@ export function createNotifier(env: NotifierEnv): Notifier {
         evict(shown, retract);
         return true;
       } catch {
-        // Safari throws on `new Notification` outside an installed PWA.
+        // Chrome and Samsung Internet on Android show notifications only from a
+        // service worker and throw on `new Notification` (MDN browser-compat-data,
+        // api.Notification).
         return false;
       }
     },
@@ -136,7 +140,16 @@ export function createNotifier(env: NotifierEnv): Notifier {
       if (!Ctor || env.permission() !== "default") {
         return;
       }
+      // Firefox and Safari refuse a prompt outside user activation, and latching
+      // on it would stop the next real gesture asking: a touch press is not
+      // activation, its release is (HTML, activation-triggering input events).
+      if (env.activationActive() === false) {
+        return;
+      }
       requested = true;
+      if (!pageNotifiable(Ctor)) {
+        return;
+      }
       try {
         env.request();
       } catch {
@@ -149,6 +162,19 @@ export function createNotifier(env: NotifierEnv): Notifier {
       retract(id);
     },
   };
+}
+
+/** Whether the page itself can show a notification. Chrome and Samsung Internet
+ *  on Android notify only from a service worker and throw on the constructor, so
+ *  a grant there is unusable. With permission still "default" a constructed
+ *  notification is never shown (Notifications API, the constructor's steps). */
+function pageNotifiable(Ctor: NotificationCtorLike): boolean {
+  try {
+    new Ctor("", { tag: "wt-notify-probe" }).close();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Bind a notifier to `doc`'s browser realm. `Notification` is read through
@@ -164,10 +190,17 @@ export function browserNotifierEnv(doc: Document): NotifierEnv {
       ? (value as unknown as { permission?: unknown; requestPermission?: unknown })
       : undefined;
   };
+  // An iOS Home Screen web app has the constructor but shows a notification
+  // only from a service worker, and its constructor does not throw (WebKit
+  // Notification::show fires `error`), so the probe cannot tell; read it as absent.
+  const homeScreenIOS = (): boolean =>
+    (doc.defaultView?.navigator as { standalone?: unknown } | undefined)?.standalone === true;
   return {
     get ctor(): NotificationCtorLike | undefined {
       const value = ctor();
-      return typeof value === "function" ? (value as NotificationCtorLike) : undefined;
+      return typeof value === "function" && !homeScreenIOS()
+        ? (value as NotificationCtorLike)
+        : undefined;
     },
     permission: (): string => {
       const value = api()?.permission;
@@ -182,5 +215,11 @@ export function browserNotifierEnv(doc: Document): NotifierEnv {
     // Not document.hasFocus(): that is false for a visible-but-unfocused window,
     // where the terminal IS on screen.
     pageVisible: (): boolean => doc.visibilityState !== "hidden",
+    activationActive: (): boolean | undefined => {
+      const activation = (
+        doc.defaultView?.navigator as { userActivation?: { isActive?: unknown } } | undefined
+      )?.userActivation;
+      return typeof activation?.isActive === "boolean" ? activation.isActive : undefined;
+    },
   };
 }

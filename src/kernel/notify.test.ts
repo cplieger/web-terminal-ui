@@ -39,6 +39,7 @@ function env(over: Partial<NotifierEnv> = {}): NotifierEnv {
     permission: () => "granted",
     request: () => undefined,
     pageVisible: () => true,
+    activationActive: () => true,
     ...over,
   };
 }
@@ -216,7 +217,7 @@ describe("createNotifier delivery", () => {
     ).toBe(false);
   });
 
-  it("degrades to tab-only when the constructor throws (Safari outside a PWA)", () => {
+  it("degrades to tab-only when the constructor throws (a service-worker-only browser)", () => {
     const throwing = class {
       constructor() {
         throw new TypeError("Illegal constructor");
@@ -409,6 +410,46 @@ describe("createNotifier permission request", () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
+  it("asks only while the page has user activation, and keeps the ask for the next gesture", () => {
+    const request = vi.fn();
+    let active = false;
+    const { ctor } = fakeCtor();
+    const n = createNotifier(
+      env({ ctor, permission: () => "default", request, activationActive: () => active }),
+    );
+    n.arm();
+    // A touch press: not activation, so no prompt and no latch.
+    n.gesture();
+    expect(request).not.toHaveBeenCalled();
+    // Its release is activation.
+    active = true;
+    n.gesture();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks where the activation state is unknown", () => {
+    const request = vi.fn();
+    const { ctor } = fakeCtor();
+    const n = createNotifier(
+      env({ ctor, permission: () => "default", request, activationActive: () => undefined }),
+    );
+    n.arm();
+    n.gesture();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("never asks where the page cannot show a notification (a service-worker-only browser)", () => {
+    const request = vi.fn();
+    const throwing = function Throwing(): never {
+      throw new TypeError("Illegal constructor");
+    } as unknown as NotificationCtorLike;
+    const n = createNotifier(env({ ctor: throwing, permission: () => "default", request }));
+    n.arm();
+    n.gesture();
+    n.gesture();
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it("does not ask when permission is already decided, or the API is absent", () => {
     const granted = vi.fn();
     const { ctor } = fakeCtor();
@@ -468,6 +509,28 @@ describe("browserNotifierEnv (the real-globals adapter)", () => {
     expect(() => {
       env.request();
     }).not.toThrow();
+  });
+
+  it("reads an iOS Home Screen web app as having no page constructor, so it is never asked", () => {
+    const request = vi.fn();
+    const Fake = Object.assign(
+      function Fake(): void {
+        /* WebKit's constructor returns, then fires error */
+      },
+      { permission: "default", requestPermission: request },
+    );
+    const page = (standalone: boolean): Document =>
+      ({
+        defaultView: { Notification: Fake, navigator: { standalone } },
+        visibilityState: "visible",
+      }) as unknown as Document;
+    expect(browserNotifierEnv(page(false)).ctor).toBe(Fake);
+    const env = browserNotifierEnv(page(true));
+    expect(env.ctor).toBeUndefined();
+    const n = createNotifier({ ...env, activationActive: () => true });
+    n.arm();
+    n.gesture();
+    expect(request).not.toHaveBeenCalled();
   });
 
   it("reads the permission and the constructor off a callable Notification", () => {

@@ -2738,6 +2738,12 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         }
       };
       bar.addEventListener("pointerup", onBarPointerRelease, { passive: true });
+      // A touch or pen carries user activation on its release, a mouse on its
+      // press, so both report and the notifier asks only while activation holds.
+      const reportGesture = (): void => {
+        ctx.shell.notifications.gesture();
+      };
+      bar.addEventListener("pointerup", reportGesture, { passive: true });
       bar.addEventListener("pointercancel", onBarPointerRelease, { passive: true });
       // The switcher's half of that snapshot (its rows and the x are buttons, so
       // pressing one focuses it and blurs the terminal exactly as a chip does).
@@ -2750,6 +2756,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         },
         { passive: true },
       );
+      switcher.addEventListener("pointerup", reportGesture, { passive: true });
       function hideTabMenu(): void {
         tabMenu.classList.remove("visible");
         tabMenu.replaceChildren();

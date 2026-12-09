@@ -2,6 +2,7 @@
 // Exercised through throwaway features that capture their context, so this pins
 // the SHELL's contract and not any built-in feature's use of it.
 
+import { userEvent } from "vitest/browser";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
 import type { StatusStreamCallbacks } from "@cplieger/web-terminal-engine";
@@ -178,6 +179,9 @@ describe("ctx.shell.notifications: one notifier per page", () => {
     class FakeNotification {
       static permission = "default";
       static requestPermission = requestPermission;
+      close(): void {
+        /* a probe built while permission is undecided shows nothing */
+      }
     }
     vi.stubGlobal("Notification", FakeNotification);
     const [a, b] = await mountWithTwoProbes();
@@ -186,6 +190,8 @@ describe("ctx.shell.notifications: one notifier per page", () => {
     expect(requestPermission).not.toHaveBeenCalled();
 
     a.shell.notifications.arm();
+    // A trusted click gives the page user activation, which the prompt needs.
+    await userEvent.click(document.body);
     b.shell.notifications.gesture();
     expect(requestPermission).toHaveBeenCalledTimes(1);
 
