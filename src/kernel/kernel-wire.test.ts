@@ -386,17 +386,12 @@ describe("the wire fan-out: a server frame reaches the renderer AND the bus", ()
     expect(seen).toEqual([{ event: "wire:clipboard", payload: "copied from the pty" }]);
   });
 
-  it("republishes a refused OSC 52 copy as the engine's words for the reader", async () => {
+  it("republishes a refused OSC 52 copy against the ACTIVE session", async () => {
     const { seen } = await withBusProbe();
 
     wire().onMessage(decoded(wireFrame(MSG_CLIPBOARD_REFUSED)));
 
-    expect(seen).toEqual([
-      {
-        event: "wire:clipboardRefused",
-        payload: { session: "", message: "Copy too large to send to the browser" },
-      },
-    ]);
+    expect(seen).toEqual([{ event: "wire:clipboardRefused", payload: { session: "" } }]);
   });
 
   it("publishes a title frame against the ACTIVE session, so a tab knows whose title it is", async () => {
@@ -459,7 +454,7 @@ describe("an OSC 52 copy the server refused reaches the reader as a toast", () =
 
     wire().onMessage(decoded(wireFrame(MSG_CLIPBOARD_REFUSED)));
 
-    expect(toast.textContent).toBe("Copy too large to send to the browser");
+    expect(toast.textContent).toBe("Copy too large, clipboard unchanged");
     expect(toast.classList.contains("visible")).toBe(true);
     expect(toast.getAttribute("role")).toBe("status");
     expect(toast.hasAttribute("aria-live")).toBe(false);

@@ -1,7 +1,8 @@
 // A session that ended before its process started stays in the server's list
 // as `ended`, with its reason, until a client closes it. The page keeps its tab
-// like any other, the pane shows the ended screen and the reason the socket's
-// 4001 close carries, and nothing it does creates a session in its place.
+// like any other, the pane shows the ended screen and toasts the UI's wording
+// for the code the socket's 4001 close carries, and nothing it does creates a
+// session in its place.
 // Driven through the real feature and kernel with a fake status stream; fetch
 // answers with real Responses.
 
@@ -48,7 +49,7 @@ vi.mock("@cplieger/web-terminal-engine", async (importActual) => {
 });
 
 const basePath = location.pathname + location.search;
-const startReason = "the process failed to start";
+const startReason = "start_failed";
 const X = row("X", "a", "1");
 const Y = row("Y", "b", "2");
 const X2 = row("X2", "a", "11");
@@ -94,7 +95,7 @@ const bannerOn = (m: Page, side: PaneSide): string =>
   m.ctx().shell.pane(side)?.root.querySelector(".wt-conn-banner")?.textContent ?? "";
 const toastOn = (m: Page, side: PaneSide): string =>
   m.ctx().shell.pane(side)?.root.querySelector(".wt-toast")?.textContent ?? "";
-const startToast = `Could not start the terminal: ${startReason}`;
+const startToast = "Could not start the terminal";
 
 async function ticks(n: number): Promise<void> {
   for (let i = 0; i < n; i++) {

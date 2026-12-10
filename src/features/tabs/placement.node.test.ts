@@ -142,10 +142,10 @@ describe("an arrival beside a failed start", () => {
   it("keeps a failed start's pane from an arrival when its 4001 lands before the listed end", () => {
     const p = splitXY();
     p.stream(rec("Z")).commit();
-    p.apply((m) => paneStartFailed(m, "Y", "spawn failed")).commit();
+    p.apply((m) => paneStartFailed(m, "Y", "start_failed")).commit();
     p.stream(endedRec("Y")).commit();
     expect(p.panes).toEqual(["Z", "Y"]);
-    expect(p.m.sessions.get("Y")?.startFailure).toBe("spawn failed");
+    expect(p.m.sessions.get("Y")?.startFailure).toBe("start_failed");
   });
 
   it("gives a failed start's pane back after the user clicked into the arrival that covered it", () => {
@@ -480,7 +480,7 @@ describe("restarts and resyncs", () => {
     p.stream(endedRec("Y")).commit();
     p.list([endedRec("Y"), rec("W")]).commit();
     expect(p.panes).toEqual(["Y", null]);
-    expect(p.m.sessions.get("Y")?.startFailure).toBe("spawn failed");
+    expect(p.m.sessions.get("Y")?.startFailure).toBe("start_failed");
     expect(p.requested).toBe(0);
   });
 
@@ -899,7 +899,7 @@ describe("the repair after a settle that placed nothing", () => {
     const p = bootPage([], null);
     const open = p.open();
     p.stream(rec("A")).stream(rec("B"));
-    p.apply((m) => paneStartFailed(m, "A", "spawn failed"));
+    p.apply((m) => paneStartFailed(m, "A", "start_failed"));
     p.opened(open, [rec("A"), rec("B")]).commit();
     expect(p.panes).toEqual(["B", null]);
   });
@@ -1574,7 +1574,7 @@ describe("a start failure that re-folds a covering arrival's events", () => {
     p.stream(rec("Z")).commit();
     p.apply((m) => route(m, { kind: "single", tab: alias("Q") }, true));
     expect(p.commit().toasts).toEqual(["stale"]);
-    p.apply((m) => paneStartFailed(m, "Y", "spawn failed"));
+    p.apply((m) => paneStartFailed(m, "Y", "start_failed"));
     expect(p.commit().toasts).toEqual([]);
     expect(p.panes).toEqual(["Z", "Y"]);
   });

@@ -99,7 +99,7 @@ class Server {
     this.update(id, (r) =>
       this.started.has(id) || isEndedStatus(r.status)
         ? null
-        : { ...r, status: "ended", endReason: "spawn failed", statusSeq: (r.statusSeq ?? 0) + 1 },
+        : { ...r, status: "ended", endReason: "start_failed", statusSeq: (r.statusSeq ?? 0) + 1 },
     );
   }
   /** A new server process: every session replaced, and the old stream's queue lost. */
@@ -516,7 +516,7 @@ function exec(w: World, cmd: Cmd): string | null {
       const id = failed[cmd.who % Math.max(1, failed.length)];
       if (id !== undefined) {
         w.log.failed.add(id);
-        page.apply((m) => paneStartFailed(m, id, "spawn failed"));
+        page.apply((m) => paneStartFailed(m, id, "start_failed"));
       }
       return null;
     }
@@ -1296,7 +1296,7 @@ describe("placement whatever order start failures, restarts, collapses and 409s 
           if (s.source === "stream") {
             p.stream(endedRec("Y"));
           } else if (s.source === "4001") {
-            p.apply((m) => paneStartFailed(m, "Y", "spawn failed"));
+            p.apply((m) => paneStartFailed(m, "Y", "start_failed"));
           } else {
             p.list([
               s.xFailed ? endedRec("X") : rec("X"),
@@ -1459,7 +1459,7 @@ describe("placement whatever order start failures, restarts, collapses and 409s 
             p.stream(endedRec("Y"));
             failed = true;
           } else {
-            p.apply((m) => paneStartFailed(m, "Y", "spawn failed"));
+            p.apply((m) => paneStartFailed(m, "Y", "start_failed"));
             failed = true;
           }
           if (commits[i % commits.length] === true) {

@@ -423,16 +423,16 @@ export interface TerminalEvents {
   "session:exited": { session: string };
   /** The shown session ended before its process started, such as a command
    *  that cannot run: from its socket's 4001 close with a reason, on each attach
-   *  to it. The pane shows the ended state and toasts `reason`, the server's. */
+   *  to it. `reason` is the engine's end-reason code (`KnownEndReason`, or a
+   *  newer server's); the pane shows the ended state and toasts its own words. */
   "session:startFailed": { session: string; reason: string };
   /** An OSC title change for a session. */
   "wire:title": { session: string; title: string };
   /** Inbound OSC 52 clipboard content. */
   "wire:clipboard": string;
   /** An OSC 52 copy over the server's limit, which left the clipboard
-   *  unwritten, against the ACTIVE session; `message` is the engine's sentence
-   *  for the reader. */
-  "wire:clipboardRefused": { session: string; message: string };
+   *  unwritten, against the ACTIVE session. */
+  "wire:clipboardRefused": { session: string };
   /** A modes frame (mouse-mode gating, reverse video). */
   "wire:modes": ModesMessage;
   /** A screen frame (first-paint / activity hooks). */
