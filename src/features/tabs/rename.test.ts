@@ -29,16 +29,13 @@ describe("sanitizePinnedName", () => {
     expect(sanitizePinnedName("\n\t\x00")).toBe("");
   });
 
-  it("drops lone surrogates and noncharacters, which the engine refuses", () => {
-    // Unicode 15 section 23.7: U+FDD0..U+FDEF and every code point ending FFFE or
-    // FFFF are noncharacters; a surrogate code unit with no partner is no
-    // character at all.
+  it("drops lone surrogates, which the engine refuses, and keeps noncharacters", () => {
+    // A surrogate code unit with no partner is no character at all. A
+    // noncharacter (Unicode 15 section 23.7: U+FDD0..U+FDEF and every code point
+    // ending FFFE or FFFF) is valid text the engine stores as sent.
     expect(sanitizePinnedName("a\ud800b\udfffc")).toBe("abc");
-    expect(sanitizePinnedName("a\ufdd0b\ufdefc\ufffed\uffffe")).toBe("abcde");
-    expect(sanitizePinnedName("a\u{1fffe}b\u{10ffff}c")).toBe("abc");
-    // The neighbours stay: a paired surrogate, the last code point before the
-    // block, the first after it, and U+FFFD.
-    expect(sanitizePinnedName("\u{1F600}\ufdcf\ufdf0\ufffd")).toBe("\u{1F600}\ufdcf\ufdf0\ufffd");
+    expect(sanitizePinnedName("a\ufdd0b\uffffc\u{1fffe}d")).toBe("a\ufdd0b\uffffc\u{1fffe}d");
+    expect(sanitizePinnedName("\u{1F600}\ufffd")).toBe("\u{1F600}\ufffd");
   });
 });
 
