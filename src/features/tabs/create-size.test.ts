@@ -142,6 +142,21 @@ async function createWhile(m: ScriptedMount, act: () => void): Promise<void> {
   await creating;
 }
 
+/** Every non-empty text a `.wt-toast` under `root` is given, in order. */
+function recordToasts(root: HTMLElement): string[] {
+  const seen: string[] = [];
+  new MutationObserver((records) => {
+    for (const r of records) {
+      const el = r.target instanceof Element ? r.target : r.target.parentElement;
+      const text = el?.closest(".wt-toast")?.textContent ?? "";
+      if (text !== "") {
+        seen.push(text);
+      }
+    }
+  }).observe(root, { childList: true, characterData: true, subtree: true });
+  return seen;
+}
+
 describe("a create sends no size", () => {
   it("the boot create posts no body, and its tab starts at the pane's grid", async () => {
     server.list = [ok([])];
@@ -515,6 +530,45 @@ describe("a resync and a + create at once", () => {
     expect(requests("PUT", "/seen")).toBe(1);
     expect(requests("PUT", "/layout")).toBe(layoutWrites);
     expect(attached()).not.toContain("s-new");
+  });
+
+  it("words a cross-origin refusal of the read mark once per page", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    onTestFinished(() => warn.mockRestore());
+    const X = row("X", "tab_X", "1");
+    server.list = [ok([X])];
+    const root = rootIn(1000);
+    const m = await mountScripted(root, {
+      before: [monitor.feature],
+      tabsOpts: { activityMonitor: monitor.feature },
+    });
+    await until(() => shown(m.ctx(), "left") === "X", 120);
+    const lists = (): number => server.count("GET", "/api/sessions");
+    const before = lists();
+    monitor.open();
+    await until(() => lists() > before, 120);
+    const toasts = recordToasts(root);
+    const seenPuts = (): number =>
+      server.log.filter((r) => r.method === "PUT" && r.path.endsWith("/seen")).length;
+    server.seen = [
+      {
+        status: 403,
+        body: { code: "cross_origin_refused", message: "cross-origin request refused" },
+      },
+    ];
+
+    monitor.emit({ ...X, status: "done", statusSeq: 1 } as unknown as SessionStatus);
+    await until(() => seenPuts() === 1, 120);
+    await until(() => toasts.length > 0, 120);
+    monitor.emit({ ...X, status: "done", statusSeq: 2 } as unknown as SessionStatus);
+    await until(() => seenPuts() === 2, 120);
+    for (let i = 0; i < 5; i++) {
+      await tick();
+    }
+
+    expect(toasts).toEqual([
+      "Could not mark the terminal read. Server does not accept changes from this page's address",
+    ]);
   });
 
   it("a teardown while a + create waits on a resync closes both new sessions", async () => {

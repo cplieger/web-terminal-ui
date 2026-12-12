@@ -86,9 +86,16 @@ export interface FakeSessionServer {
 }
 
 /** The engine's envelope for a refusal: its 409 carries the route's `stale`
- *  code, its 404 the router's `not_found`. */
+ *  code, its 404 the router's `not_found`, its 403 `cross_origin_refused`. */
 function refusal(status: number, stale: string): Response {
-  const code = status === 409 ? stale : status === 404 ? "not_found" : undefined;
+  const code =
+    status === 409
+      ? stale
+      : status === 404
+        ? "not_found"
+        : status === 403
+          ? "cross_origin_refused"
+          : undefined;
   return jsonResponse({ code, message: "no" }, status);
 }
 
