@@ -28,6 +28,18 @@ describe("sanitizePinnedName", () => {
     // "the user cleared this".
     expect(sanitizePinnedName("\n\t\x00")).toBe("");
   });
+
+  it("drops lone surrogates and noncharacters, which the engine refuses", () => {
+    // Unicode 15 section 23.7: U+FDD0..U+FDEF and every code point ending FFFE or
+    // FFFF are noncharacters; a surrogate code unit with no partner is no
+    // character at all.
+    expect(sanitizePinnedName("a\ud800b\udfffc")).toBe("abc");
+    expect(sanitizePinnedName("a\ufdd0b\ufdefc\ufffed\uffffe")).toBe("abcde");
+    expect(sanitizePinnedName("a\u{1fffe}b\u{10ffff}c")).toBe("abc");
+    // The neighbours stay: a paired surrogate, the last code point before the
+    // block, the first after it, and U+FFFD.
+    expect(sanitizePinnedName("\u{1F600}\ufdcf\ufdf0\ufffd")).toBe("\u{1F600}\ufdcf\ufdf0\ufffd");
+  });
 });
 
 function fakeTab(over: Partial<Labelled>): Labelled {
