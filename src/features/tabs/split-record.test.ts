@@ -45,6 +45,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** Every non-empty text a `.wt-toast` under `root` is given, in order. */
+function recordToasts(root: HTMLElement): string[] {
+  const seen: string[] = [];
+  new MutationObserver((records) => {
+    for (const r of records) {
+      const el = r.target instanceof Element ? r.target : r.target.parentElement;
+      const text = el?.closest(".wt-toast")?.textContent ?? "";
+      if (text !== "") {
+        seen.push(text);
+      }
+    }
+  }).observe(root, { childList: true, characterData: true, subtree: true });
+  return seen;
+}
+
 describe("the read", () => {
   it("applies an open record: both panes shown, the handle remembered and clamped, the selected side, and no PUT", async () => {
     server.layout = { open: true, left: "s1", right: "s2", handle: 0.3, selected: "right" };
@@ -453,6 +468,28 @@ describe("the writes", () => {
     await tick();
     expect(warn).toHaveBeenCalledTimes(1);
     expect(server.writes[1]?.open).toBe(true);
+    warn.mockRestore();
+  });
+
+  it("a cross-origin refusal toasts once, and the next change writes again", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const root = rootIn();
+    const { term } = await mountTabbed(root, server);
+    await tick();
+    const toasts = recordToasts(root);
+    server.putStatus = 403;
+
+    chipOf(root, "two").click();
+    await until(() => server.writes.length === 1);
+    await tick();
+    expect(toasts).toEqual([
+      "Could not save the pane layout. Server does not accept changes from this page's address",
+    ]);
+
+    term.split?.open();
+    await until(() => server.writes.length === 2);
+    await tick();
+    expect(toasts).toHaveLength(1);
     warn.mockRestore();
   });
 

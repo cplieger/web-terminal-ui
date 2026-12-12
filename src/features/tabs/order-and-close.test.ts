@@ -91,8 +91,12 @@ interface ServerBehaviour {
   createErrorBody: unknown;
   /** Status for DELETE /api/sessions/<id>. */
   deleteStatus: number;
+  /** Body for a FAILED delete. */
+  deleteErrorBody: unknown;
   /** Status for the pinned-title write. */
   pinnedStatus: number;
+  /** Body for a FAILED pinned-title write. */
+  pinnedErrorBody: unknown;
   /** Delay before the pinned-title answer resolves, so a test can land a status
    *  event while the request is genuinely in flight. */
   pinnedDelayMs: number;
@@ -125,7 +129,10 @@ const fetchMock = vi.fn((url: string | URL, init?: RequestInit) => {
   const path = String(url);
   if (path.includes("/pinned-title")) {
     return delayed(
-      jsonResponse(server.pinnedStatus === 204 ? null : { error: "nope" }, server.pinnedStatus),
+      jsonResponse(
+        server.pinnedStatus === 204 ? null : server.pinnedErrorBody,
+        server.pinnedStatus,
+      ),
       server.pinnedDelayMs,
     );
   }
@@ -147,7 +154,7 @@ const fetchMock = vi.fn((url: string | URL, init?: RequestInit) => {
   if (method === "DELETE") {
     return Promise.resolve(
       jsonResponse(
-        server.deleteStatus === 204 ? null : { error: "gone wrong" },
+        server.deleteStatus === 204 ? null : server.deleteErrorBody,
         server.deleteStatus,
       ),
     );
@@ -176,7 +183,9 @@ beforeEach(async () => {
     createStatus: 201,
     createErrorBody: { code: "session_shutting_down", message: "no capacity" },
     deleteStatus: 204,
+    deleteErrorBody: { error: "gone wrong" },
     pinnedStatus: 204,
+    pinnedErrorBody: { error: "nope" },
     pinnedDelayMs: 0,
     holdLists: false,
   };
@@ -318,8 +327,8 @@ describe("tabs: the shared tab order", () => {
     // Another engine code decides by itself, whatever the status.
     [409, { code: "session_body_invalid", message: "stale" }],
   ])("leaves the strip as arranged when the order write fails with %i %j", async (status, body) => {
-    // Any failure but the stale code is a cosmetic write the next reorder can
-    // repeat: no re-list, no toast, and the arrangement stands for this page.
+    // Any failure but the stale code that this UI does not word: no re-list, no
+    // toast, and the arrangement stands for this page.
     server.orderStatus = status;
     server.orderErrorBody = body;
     const monitor = fakeMonitor();
@@ -340,6 +349,26 @@ describe("tabs: the shared tab order", () => {
     expect(chips(root)).toHaveLength(2);
     expect(labels(root)).toEqual(["two", "one"]);
     expect(toastText(root)).toBe("");
+  });
+
+  it("words a cross-origin refusal of the order write", async () => {
+    server.orderStatus = 403;
+    server.orderErrorBody = {
+      code: "cross_origin_refused",
+      message: "cross-origin request refused",
+    };
+    const monitor = fakeMonitor();
+    const root = document.createElement("div");
+    await mount(root, monitor.feature);
+
+    const listsBefore = calls("GET", "/api/sessions").length;
+    item(openMenu(root, 0), "Move right")?.click();
+    await until(() => toastText(root) !== "");
+
+    expect(calls("GET", "/api/sessions").length).toBe(listsBefore);
+    expect(toastText(root)).toBe(
+      "Could not save the tab order. Server does not accept changes from this page's address",
+    );
   });
 
   it("publishes the arrangement a finished drag left behind", async () => {
@@ -547,6 +576,24 @@ describe("tabs: closing one tab", () => {
     expect(switchButtonHidden(root)).toBe("true");
   });
 
+  it("words a cross-origin refusal of the DELETE", async () => {
+    server.deleteStatus = 403;
+    server.deleteErrorBody = {
+      code: "cross_origin_refused",
+      message: "cross-origin request refused",
+    };
+    const monitor = fakeMonitor();
+    const root = document.createElement("div");
+    await mount(root, monitor.feature);
+
+    item(openMenu(root, 1), "Close")?.click();
+    await until(() => toastText(root) !== "");
+
+    expect(toastText(root)).toBe(
+      "Could not close the terminal on the server. Server does not accept changes from this page's address",
+    );
+  });
+
   it("activates the left neighbour when the rightmost tab is the one closed", async () => {
     // There is no tab at the closed tab's own index once it is the last, so the
     // re-home has to step BACK. Getting this wrong leaves the strip with nothing
@@ -627,6 +674,26 @@ describe("tabs: closing one tab", () => {
     expect(calls("DELETE", "/s1")).toHaveLength(0);
     // A shutting-down server is not waited out, and the toast words its code.
     expect(toastText(root)).toBe("Could not open a terminal. Server is shutting down");
+  });
+
+  it("words a cross-origin refusal of the replacement's create", async () => {
+    server.list = [{ id: "s1", title: "one", createdAt: "1", status: "idle" }];
+    server.createStatus = 403;
+    server.createErrorBody = {
+      code: "cross_origin_refused",
+      message: "cross-origin request refused",
+    };
+    const monitor = fakeMonitor();
+    const root = document.createElement("div");
+    await mount(root, monitor.feature);
+
+    item(openMenu(root, 0), "Close")?.click();
+    await until(() => toastText(root) !== "");
+
+    expect(calls("DELETE", "/s1")).toHaveLength(0);
+    expect(toastText(root)).toBe(
+      "Could not open a terminal. Server does not accept changes from this page's address",
+    );
   });
 
   it("falls back to the generic wording for a code the UI does not word", async () => {
@@ -1284,6 +1351,27 @@ describe("tabs: what a rename announces", () => {
     await until(() => toastText(root) !== "");
 
     expect(toastText(root)).toBe("Could not save the terminal name");
+    expect(labels(root)).toEqual(["mine", "two"]);
+  });
+
+  it("words a cross-origin refusal of the rename", async () => {
+    server.list = [...pinned];
+    server.pinnedStatus = 403;
+    server.pinnedErrorBody = {
+      code: "cross_origin_refused",
+      message: "cross-origin request refused",
+    };
+    const root = document.createElement("div");
+    await mount(root);
+
+    const input = await edit(root, 1);
+    input.value = "second tab";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await until(() => toastText(root) !== "");
+
+    expect(toastText(root)).toBe(
+      "Could not save the terminal name. Server does not accept changes from this page's address",
+    );
     expect(labels(root)).toEqual(["mine", "two"]);
   });
 

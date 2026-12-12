@@ -261,12 +261,18 @@ function isRefusal(err: unknown): err is SessionAPIError {
 const ERROR_WORDING: Partial<Record<SessionErrorCode, string>> = {
   session_restoring: "Restoring sessions",
   session_shutting_down: "Server is shutting down",
+  cross_origin_refused: "Server does not accept changes from this page's address",
 };
 
 function errorWording(err: unknown): string | undefined {
   return err instanceof SessionAPIError && err.code !== undefined
     ? ERROR_WORDING[err.code]
     : undefined;
+}
+
+function failureText(failure: string, err: unknown): string {
+  const wording = errorWording(err);
+  return wording === undefined ? failure : `${failure}. ${wording}`;
 }
 
 /** Wait out one temporary refusal (`isRefusal`) on the server's own
@@ -806,6 +812,9 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             if (!notFound && !warnedSeen && !tornDown()) {
               warnedSeen = true;
               console.warn("web-terminal-ui: marking a session read failed", err);
+              if (errorWording(err) !== undefined) {
+                ctx.toast(failureText("Could not mark the terminal read", err));
+              }
             }
             serverInput((m) => ackFailed(m, id, seq, notFound));
           },
@@ -2319,7 +2328,8 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // server's old position, and the strip would sort straight back.
       // `session_order_stale`, or a 409 without an engine code, means this
       // client's list is stale, so the server's word is taken; any other failure
-      // leaves the arrangement local.
+      // leaves the arrangement local, and a code this UI words is toasted, since
+      // the next status record carries the server's order back.
       function publishOrder(ids: readonly string[]): void {
         userInput((m) => reorder(m, ids));
         if (!started) {
@@ -2328,6 +2338,8 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         void api.setOrder([...ids]).catch((err: unknown) => {
           if (refusedWith(err, "session_order_stale", 409)) {
             void reconcileOnce();
+          } else if (!tornDown() && errorWording(err) !== undefined) {
+            ctx.toast(failureText("Could not save the tab order", err));
           }
         });
       }
@@ -2465,12 +2477,15 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         for (const id of closing) {
           try {
             await api.close(id);
-          } catch {
+          } catch (err) {
             if (!tornDown()) {
               ctx.toast(
-                closing.length === 1
-                  ? "Could not close the terminal on the server"
-                  : "Could not close a terminal on the server",
+                failureText(
+                  closing.length === 1
+                    ? "Could not close the terminal on the server"
+                    : "Could not close a terminal on the server",
+                  err,
+                ),
               );
             }
           }
@@ -2582,12 +2597,12 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           ctx.announce(fallback ? "Custom name removed" : `Using automatic name: ${text}`);
         }
         const request = name === "" ? api.clearPinnedTitle(id) : api.setPinnedTitle(id, name);
-        void request.catch(() => {
+        void request.catch((err: unknown) => {
           if (tornDown() || chips.get(id) !== t || t.nameSeq !== seq) {
             return; // gone, reused, or superseded: the newer state stands
           }
           userInput((m) => renamed(m, id, before));
-          ctx.toast("Could not save the terminal name");
+          ctx.toast(failureText("Could not save the terminal name", err));
         });
         return true;
       }
@@ -2996,6 +3011,9 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           if (err instanceof SessionAPIError && err.status === 404) {
             warnLayoutOnce("this server has no GET/PUT /api/sessions/layout route");
             return;
+          }
+          if (!warnedLayout && errorWording(err) !== undefined) {
+            ctx.toast(failureText("Could not save the pane layout", err));
           }
           warnLayoutOnce("could not write the pane layout", err);
         }
@@ -4051,12 +4069,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // The give-up path (a refusal was already retried on the server's
       // schedule): toast and leave the chrome up so "+" can retry.
       function toastCreateFailure(err: unknown): void {
-        const wording = errorWording(err);
-        ctx.toast(
-          wording === undefined
-            ? "Could not open a terminal"
-            : `Could not open a terminal. ${wording}`,
-        );
+        ctx.toast(failureText("Could not open a terminal", err));
       }
 
       // A chip the strip lost: its edit, banners, drag and connection go with it.

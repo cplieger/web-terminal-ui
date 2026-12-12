@@ -106,9 +106,15 @@ Pass the element as the `loading` option. The terminal fades it out and removes 
 
 A server that is not ready answers 503 with a `Retry-After` header. While the terminal waits, the overlay says so in the terminal's own words. It reads "Restoring sessions, waiting…" for the engine's `session_restoring` code, and "Server is not ready yet, waiting…" for a 503 without an engine code, such as a host's own. The terminal never shows the text of a refusal, so neither the engine's `message` and `remediation` nor a host's own wording reaches the page.
 
-The tabbed presets treat such a 503 on the session list, on the layout read or on session creation the same way. They wait on `Retry-After`, then read the layout and list again, for up to 20 minutes before booting on the last list they got. A server that is shutting down (`session_shutting_down`) is not waited out. A create that fails shows the toast "Could not open a terminal", followed by "Restoring sessions" when a restore outlasted the wait and by "Server is shutting down" for that code.
+The tabbed presets treat such a 503 on the session list, on the layout read or on session creation the same way. They wait on `Retry-After`, then read the layout and list again, for up to 20 minutes before booting on the last list they got. A server that is shutting down (`session_shutting_down`) is not waited out.
 
 The layout read is the host's "set is ready" signal, so a host that restores sessions answers it with 503 until the restore is done. Answer 503 only while the server is genuinely not ready, and 404 when it keeps no layout record, or every page load waits on the overlay that long.
+
+## Failure toasts
+
+A failed create toasts "Could not open a terminal". A failed close toasts "Could not close the terminal on the server", or "Could not close a terminal on the server" when several tabs close. A failed rename toasts "Could not save the terminal name". A failed tab move toasts "Could not save the tab order", but only for a code the terminal words. Each toast adds the terminal's wording when the refusal carries a code it words. It adds "Server is shutting down" for `session_shutting_down`. It adds "Restoring sessions" for `session_restoring`, which a create shows once its wait ran out.
+
+A host answers the engine's `cross_origin_refused` when it does not accept changes from the address the page was opened at. The toast then adds "Server does not accept changes from this page's address". A refused pane-layout write toasts "Could not save the pane layout" and a refused read mark "Could not mark the terminal read", each once per page and only for a code the terminal words.
 
 ## What ships
 
