@@ -729,13 +729,17 @@ export const CLOSE_TOMBSTONE_MS = 15000;
 export const MAX_PINNED_NAME = 128;
 
 /** A user-typed tab name cleaned before display and send: control characters and
- *  DEL out (CWE-117), trimmed, bounded by code point. Client-side, so the
+ *  DEL out (CWE-117), lone surrogates and noncharacters out (the engine refuses
+ *  a body holding either), trimmed, bounded by code point. Client-side, so the
  *  optimistic label matches what the server will store. */
 export function sanitizePinnedName(s: string): string {
   const kept: string[] = [];
   for (const ch of s) {
     const code = ch.codePointAt(0) ?? 0;
-    if (code < 0x20 || code === 0x7f) {
+    // for..of yields a surrogate on its own only when it is unpaired.
+    const loneSurrogate = code >= 0xd800 && code <= 0xdfff;
+    const noncharacter = (code >= 0xfdd0 && code <= 0xfdef) || (code & 0xfffe) === 0xfffe;
+    if (code < 0x20 || code === 0x7f || loneSurrogate || noncharacter) {
       continue;
     }
     kept.push(ch);
