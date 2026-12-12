@@ -263,6 +263,7 @@ export function createEngineFake(fakeOpts: EngineFakeOptions = {}): EngineFake {
       handleScreen: vi.fn(),
       handleScroll: vi.fn(),
       handleGrid: vi.fn(),
+      handleSupersede: vi.fn(),
       clearGrid: vi.fn(),
       handleScrollPosition: vi.fn(),
       captureViewMemory: vi.fn(() => null),
