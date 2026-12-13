@@ -652,7 +652,7 @@ function createShellInto(
       syncFocusReach(slot);
     }
   }
-  // A released shell stays silent: a feature's closure can outlive destroy().
+  // A handler may destroy() mid-transition, as onFatalError can while open builds the second pane.
   function speak(message: string): void {
     if (!destroyed) {
       consumerCall("announce", () => opts.announce?.(message));

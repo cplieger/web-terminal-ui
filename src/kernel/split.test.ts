@@ -972,6 +972,36 @@ describe("a split terminal's announcements", () => {
     expect(surfaces.spoken).toHaveLength(spokenBefore);
   });
 
+  it("stay silent when a startup-failure handler destroys the terminal during open", async () => {
+    const root = rootIn();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const handle: { term?: TerminalHandle } = {};
+    let broken = false;
+    const { term, ctx } = await mountSplit(
+      root,
+      {
+        onFatalError: () => {
+          handle.term?.destroy();
+          return true;
+        },
+      },
+      () => {
+        if (broken) {
+          throw new Error("second pane broke");
+        }
+        return [];
+      },
+    );
+    handle.term = term;
+    ctx.notifySwitch({ id: "a" });
+    broken = true;
+    const spokenBefore = surfaces.spoken.length;
+
+    controller(term).open();
+
+    expect(surfaces.spoken.slice(spokenBefore)).toEqual([]);
+  });
+
   it("build no live region with no announce option", async () => {
     const root = rootIn();
     let ctx: TerminalContext | undefined;

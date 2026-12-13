@@ -4741,6 +4741,7 @@ describe("tabs: the catching-up cue", () => {
     switchTab: () => void;
     pumpFrame: () => void;
     tick: (ms: number) => void;
+    spoken: () => string[];
   }
 
   /** Two tabs, a manual rAF pump and a frozen clock. A pump rather than a
@@ -4751,7 +4752,8 @@ describe("tabs: the catching-up cue", () => {
   async function mountCue(): Promise<CueHarness> {
     const root = document.createElement("div");
     document.body.appendChild(root);
-    term = await mountTerminal(root, { features: () => [tabs()] });
+    const surfaces = recordingSurfaces();
+    term = await mountTerminal(root, { features: () => [tabs()], ...surfaces.options });
     await until(() => root.querySelectorAll(".wt-tab").length === 2);
     let nextHandle = 1;
     const frames = new Map<number, FrameRequestCallback>();
@@ -4779,6 +4781,7 @@ describe("tabs: the catching-up cue", () => {
       tick: (ms) => {
         vi.advanceTimersByTime(ms);
       },
+      spoken: () => surfaces.spokenAt(),
     };
   }
 
@@ -4837,6 +4840,7 @@ describe("tabs: the catching-up cue", () => {
     pendingRowCount.mockReturnValue(0);
     h.tick(ARM_DELAY_MS);
     expect(h.visible()).toBe(false);
+    expect(h.spoken()).not.toContain("Catching up");
   });
 
   it("does not believe one empty frame, only a settled stretch of them", async () => {
