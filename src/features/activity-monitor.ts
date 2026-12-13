@@ -2,10 +2,8 @@
 // REPLACEMENT server never knew, so the open is surfaced through onStreamOpen
 // for a consumer to reconcile on.
 
-import type { SessionStatus } from "@cplieger/web-terminal-engine";
+import { SESSION_EVENTS_PATH, type SessionStatus } from "@cplieger/web-terminal-engine";
 import type { TerminalFeature, Unsubscribe } from "../kernel/types.js";
-
-const DEFAULT_EVENTS_PATH = "/api/sessions/events";
 
 /** The live status of every session the server knows about. `current` answers
  *  from the last event seen, so it is undefined for a session no event has
@@ -37,7 +35,7 @@ export function activityMonitor(
     name: "activityMonitor",
     scope: "shell",
     setup(ctx) {
-      const path = opts.eventsPath ?? DEFAULT_EVENTS_PATH;
+      const path = opts.eventsPath ?? SESSION_EVENTS_PATH;
       const statuses = new Map<string, SessionStatus>();
       const subs = new Set<(s: SessionStatus) => void>();
       const openSubs = new Set<() => void>();

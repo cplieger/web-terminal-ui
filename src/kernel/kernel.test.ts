@@ -1397,6 +1397,18 @@ describe("snap-to-bottom on user input (classic-terminal follow re-engage)", () 
   });
 });
 
+describe("wsPath", () => {
+  it("connects the engine to the engine's /ws route when the option is unset", async () => {
+    await mountTerminal(rootIn(), { features: () => [] });
+    expect(fake.options().wsPath).toBe("/ws");
+  });
+
+  it("connects the engine to the consumer's path when one is given", async () => {
+    await mountTerminal(rootIn(), { features: () => [], wsPath: "/pty" });
+    expect(fake.options().wsPath).toBe("/pty");
+  });
+});
+
 describe("scrollbackLines (the consumer retained-line budget)", () => {
   it("passes a valid cap to the engine renderer as maxLines", async () => {
     const root = rootIn();
