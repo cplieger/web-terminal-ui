@@ -16,7 +16,7 @@ import { browserSoundEnv, createSoundPlayer } from "../../kernel/sound.js";
 import type { ActivityMonitorApi } from "../activity-monitor.js";
 import type { MobileToolbarApi } from "../mobile-toolbar.js";
 import { fromHTML, holdFocusOnPress } from "../dom.js";
-import { createClickSwallow, placeMenuAt } from "../menu-position.js";
+import { MENU_CLICK_SWALLOW_MS, createClickSwallow, placeMenuAt } from "../menu-position.js";
 import { centreChipLabels } from "./ink-centre.js";
 import { SWITCH_ANIMATIONS, SWITCH_CLASSES } from "./switch-anim.js";
 import { createAddressBar, type AddressBar, type RouteOrigin } from "./address-bar.js";
@@ -90,6 +90,7 @@ import {
   type TabsModel,
 } from "./placement.js";
 import {
+  DROP_CLICK_SWALLOW_MS,
   REORDER_REST_MS,
   REORDER_STILL_MS,
   REORDER_SETTLE_MS,
@@ -2728,7 +2729,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // fixed, so arming it at `contextmenu` missed a release held a beat longer;
       // menuOpenedInPress carries the fact through to pointerup, which re-arms on
       // the release edge, and keeps that re-arm off an unrelated later tap.
-      const menuSwallow = createClickSwallow(win);
+      const menuSwallow = createClickSwallow(win, MENU_CLICK_SWALLOW_MS);
       let menuTouch = false;
       let menuOpenedInPress = false;
       // One listener on the bar: both facts recorded belong to the gesture, not to
@@ -3342,7 +3343,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         { passive: false },
       );
       // The release of a drop that moved is not a tap on whatever lies under it.
-      const dropSwallow = createClickSwallow(win);
+      const dropSwallow = createClickSwallow(win, DROP_CLICK_SWALLOW_MS);
       let dropClickPending = false;
       bar.addEventListener(
         "click",
@@ -3357,6 +3358,9 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       );
       ctx.defer(endPointerPress);
       function beginPointerPress(e: PointerEvent): void {
+        // A release's own click comes before any new press, so a press here means
+        // that click never came, and the next click is the user's.
+        dropClickPending = false;
         const rule = pointerDragActivation(e.pointerType);
         const el =
           e.target instanceof win.Element ? e.target.closest<HTMLElement>(".wt-tab") : null;
@@ -3367,7 +3371,6 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         if (!tab || editingId === tab.id) {
           return;
         }
-        dropClickPending = false;
         const off = new AbortController();
         press = {
           id: e.pointerId,
@@ -3468,6 +3471,13 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       }
       function onPressCancel(e: PointerEvent): void {
         if (press?.id === e.pointerId) {
+          // The pointer's own cancel is its release edge. The tab menu arms on it too,
+          // for a platform that takes the gesture over and still emits the trailing
+          // click; where no click comes, the next press clears the arm.
+          if (press.moved) {
+            dropClickPending = true;
+            dropSwallow.arm();
+          }
           cancelPointerPress();
         }
       }

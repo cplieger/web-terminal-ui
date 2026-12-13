@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 
-import { createClickSwallow, placeMenuAt } from "./menu-position.js";
+import { MENU_CLICK_SWALLOW_MS, createClickSwallow, placeMenuAt } from "./menu-position.js";
 
 // The menu's measured size and the viewport are both INPUTS here, stubbed so the
 // derived pixels are pinned exactly. The size stub is not an emulator
@@ -153,7 +153,7 @@ describe("placeMenuAt: the flip boundary", () => {
 describe("createClickSwallow", () => {
   it("swallows the trailing click for the window after arm()", () => {
     const now = vi.spyOn(performance, "now").mockReturnValue(1000);
-    const swallow = createClickSwallow(window);
+    const swallow = createClickSwallow(window, MENU_CLICK_SWALLOW_MS);
     swallow.arm();
     now.mockReturnValue(1349);
     expect(swallow.swallowing()).toBe(true);
@@ -162,7 +162,7 @@ describe("createClickSwallow", () => {
   it("stops swallowing at exactly the end of the window", () => {
     // A deliberate follow-up tap 350ms after the release must dismiss the menu.
     const now = vi.spyOn(performance, "now").mockReturnValue(1000);
-    const swallow = createClickSwallow(window);
+    const swallow = createClickSwallow(window, MENU_CLICK_SWALLOW_MS);
     swallow.arm();
     now.mockReturnValue(1350);
     expect(swallow.swallowing()).toBe(false);
@@ -174,7 +174,7 @@ describe("createClickSwallow", () => {
     vi.spyOn(performance, "now").mockReturnValue(999999);
     let inner = 1000;
     const frameWin = { performance: { now: () => inner } } as Pick<Window, "performance">;
-    const swallow = createClickSwallow(frameWin);
+    const swallow = createClickSwallow(frameWin, MENU_CLICK_SWALLOW_MS);
     swallow.arm();
     inner = 1349;
     expect(swallow.swallowing()).toBe(true);
