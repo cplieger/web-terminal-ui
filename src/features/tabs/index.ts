@@ -129,8 +129,6 @@ import {
   animateRowOut,
 } from "./switcher.js";
 
-// The mobile switcher is used only on a narrow coarse-pointer device, in EITHER
-// orientation; a big touchscreen and every fine-pointer device get the strip.
 const DEFAULT_POLL_MS = 4000;
 // A PRIVATE drag type, not text/plain: WebKit resolves dropped plain text as a
 // URL and NAVIGATES to it when no handler cancels the drop, so a bare session id
