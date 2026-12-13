@@ -20,6 +20,7 @@ import { selectionTextWithin } from "./selection.js";
 import { isShortcutLetter } from "./shortcut-letter.js";
 import { primaryPointerFine } from "./keyboard-presence.js";
 import { windowOf } from "./realm.js";
+import { consumerCall } from "./consumer-call.js";
 import {
   createCleanupScope,
   createFeatureHost,
@@ -382,34 +383,39 @@ function buildPaneInto(
   // A released runtime stays silent: a feature's closure can outlive destroy().
   function speak(message: string, politeness?: "polite" | "assertive"): void {
     if (!destroyed) {
-      opts.announce?.(message, politeness);
+      consumerCall("announce", () => opts.announce?.(message, politeness));
     }
   }
+  type ToastHandle = ReturnType<NonNullable<CreateTerminalOptions["toast"]>>;
+  function raise(
+    t: Parameters<NonNullable<CreateTerminalOptions["toast"]>>[0],
+  ): ToastHandle | undefined {
+    return destroyed ? undefined : consumerCall("toast", () => opts.toast?.(t));
+  }
   function toast(message: string, ms?: number): void {
-    if (!destroyed) {
-      opts.toast?.(ms === undefined ? { message } : { message, ms });
-    }
+    raise(ms === undefined ? { message } : { message, ms });
   }
   // Stays up while the active session has paste bytes the engine has not sent.
   // Spoken once: a count changing every 250 ms in a live region would talk over
   // the program.
-  let pasteProgress: ReturnType<NonNullable<CreateTerminalOptions["toast"]>> | undefined;
+  let pasteProgress: ToastHandle | undefined;
   let pasteProgressShown = false;
   function showPasteProgress(bytes: number): void {
     if (bytes === 0) {
       pasteProgressShown = false;
-      pasteProgress?.dismiss();
+      const shown = pasteProgress;
       pasteProgress = undefined;
+      consumerCall("toast", () => shown?.dismiss());
       return;
     }
     const message = `Pasting: ${String(Math.ceil(bytes / 1024))} KB left. Ctrl+C or Escape cancels`;
     if (pasteProgressShown) {
-      pasteProgress?.update(message);
+      consumerCall("toast", () => pasteProgress?.update(message));
       return;
     }
     pasteProgressShown = true;
     speak(message, "polite");
-    pasteProgress = opts.toast?.({ message, sticky: true });
+    pasteProgress = raise({ message, sticky: true });
   }
   acquire(() => {
     showPasteProgress(0);

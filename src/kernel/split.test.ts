@@ -932,6 +932,46 @@ describe("a split terminal's announcements", () => {
     ]);
   });
 
+  it("finish opening when the announce handler throws, and log it", async () => {
+    const root = rootIn();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { term, ctx } = await mountSplit(root, {
+      announce: () => {
+        throw new Error("handler broke");
+      },
+    });
+    ctx.notifySwitch({ id: "a" });
+    const changes = vi.fn();
+    controller(term).onChange(changes);
+
+    expect(controller(term).open()).toBe(true);
+
+    expect(changes).toHaveBeenCalledTimes(1);
+    expect(changes.mock.calls[0]?.[0]).toMatchObject({ open: true });
+    expect(logged).toHaveBeenCalledWith(
+      "web-terminal-ui: announce handler failed",
+      expect.any(Error),
+    );
+  });
+
+  it("stay silent, and refuse a selection, once the terminal is destroyed", async () => {
+    const root = rootIn();
+    const { term, ctx } = await mountSplit(root);
+    ctx.notifySwitch({ id: "a" });
+    controller(term).open();
+    ctx.notifySwitch({ id: "b" });
+    expect(ctx.shell.selected()).toBe("right");
+    const selections = vi.fn();
+    ctx.shell.onSelectionChange(selections);
+    term.destroy();
+    const spokenBefore = surfaces.spoken.length;
+
+    expect(ctx.shell.select("left")).toBe(false);
+
+    expect(selections).not.toHaveBeenCalled();
+    expect(surfaces.spoken).toHaveLength(spokenBefore);
+  });
+
   it("build no live region with no announce option", async () => {
     const root = rootIn();
     let ctx: TerminalContext | undefined;

@@ -49,7 +49,7 @@ toast?: (t: { message: string; ms?: number; sticky?: boolean }) => {
 };
 ```
 
-[Toasts and announcements](docs/configuration.md#toasts-and-announcements) has the contract and a wrapper for `@cplieger/ui`.
+[Toasts and announcements](docs/configuration.md#toasts-and-announcements) has the contract, and the wrapper and `installAnnouncer()` call a page on `@cplieger/ui` needs.
 
 Pass the mount target as a selector and the preset as a function, as above. A missing element or a throwing preset then reaches the library's startup-failure handling instead of escaping at your call site. Call `createTerminal` once per document, or `destroy()` the first terminal before you build another.
 

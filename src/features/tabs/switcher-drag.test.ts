@@ -387,7 +387,6 @@ describe("tabs: the switcher's vertical drag", () => {
 
     expect(h.expanded()).toBe(false);
     expect(h.list.style.maxHeight).toBe("");
-    // Nothing is announced for a list that did not open.
     expect(h.live()).toBe("");
   });
 

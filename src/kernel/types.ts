@@ -20,7 +20,7 @@ export type RegionName =
   | "bottom-switcher" // mobile tab switcher, lifted above the keyboard
   | "overlay" // viewport-clamped non-modal popovers (context menu)
   | "sheet" // modal bottom sheet (tab overview): focus-trapped, scrim
-  | "banner"; // connection status, one shared stacking context
+  | "banner"; // status chrome (connection banner, catch-up cue), one shared stacking context
 
 /** A named ordering slot within a region, so features compose in a defined
  *  order instead of guessing z-indices. DOM order within a region always equals
@@ -550,9 +550,8 @@ export interface TerminalContext {
    *  time) so ordering within the feature list does not matter at runtime. */
   use<A>(feature: TerminalFeature<A>): A | undefined;
 
-  /** Raise a toast through `CreateTerminalOptions.toast`; a no-op when the
-   *  consumer passed none. `ms` is how long it stays, the consumer's default
-   *  when omitted. */
+  /** Raise a toast through `CreateTerminalOptions.toast`, which owns `ms`; a
+   *  no-op when the consumer passed none. */
   toast(message: string, ms?: number): void;
   /** Speak a message through `CreateTerminalOptions.announce`; a no-op when the
    *  consumer passed none. */

@@ -75,8 +75,7 @@ export function attachLoadingStatus(
   visible.className = "wt-loading-text";
   visible.setAttribute("aria-hidden", "true");
 
-  // The announced line. Off-screen by the standard clip technique, and written
-  // only on meaningful transitions.
+  // The announced line, written only on meaningful transitions.
   const live = doc.createElement("p");
   live.className = "wt-loading-live";
   Object.assign(live.style, {

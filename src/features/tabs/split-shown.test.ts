@@ -23,6 +23,7 @@ import {
   type FakeSessionServer,
 } from "./test-helpers/split.js";
 import { seenAcks } from "./test-helpers/sessions-server.js";
+import { surfacesOf } from "../../test-helpers/surfaces.js";
 
 const fake = await vi.hoisted(async () => {
   const { createEngineFake } = await import("../../test-helpers/fake-engine.js");
@@ -314,9 +315,7 @@ describe("the catching-up cue is the pane's", () => {
     });
     await cueShown();
 
-    expect(paneRoot(root, "right").querySelector(".wt-catchup")?.getAttribute("role")).toBe(
-      "status",
-    );
+    expect(surfacesOf(root).lastSpoken()).toBe("Catching up");
     expect(cueVisible(root, "right")).toBe(true);
     expect(cueVisible(root, "left")).toBe(false);
   });

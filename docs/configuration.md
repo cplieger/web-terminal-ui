@@ -55,17 +55,19 @@ toast?: (t: { message: string; ms?: number; sticky?: boolean }) => {
 };
 ```
 
-Pass `announce`, or the terminal's announcements are silent for screen readers. They cover tab moves, renames, the split opening and closing, the selected pane, connection changes and paste progress. `politeness` is `"polite"` when omitted.
+Pass `announce`, or the terminal's announcements are silent for screen readers. They cover tab moves, renames, the split opening and closing, the selected pane, connection changes, a tab catching up on its backlog and paste progress. `politeness` is `"polite"` when omitted.
 
 Pass `toast` for the terminal to raise toasts: "Copied", a failed create or close, a session that could not start and paste progress, among others. Without it the terminal raises none. Your toast surface decides how a toast looks and whether a screen reader hears it. `ms` is how long the toast stays, and your default applies when it is omitted.
 
-Paste progress raises one `sticky` toast, rewrites it through `update` every 250 ms while the paste is sent, and takes it down through `dismiss` when the paste ends, is cancelled or the terminal is destroyed. The terminal speaks the first progress message once through `announce` and expects `update` to rewrite the words without reading them out again, since a count read every 250 ms talks over the program. The terminal calls `update` and `dismiss` on no other toast.
+Paste progress raises one `sticky` toast, calls `update` with each new count at most every 250 ms while the paste is sent, and takes it down through `dismiss` when the paste ends, is cancelled or the terminal is destroyed. The terminal speaks the first count once through `announce` and never speaks the later ones. Whether `update` is read out is your toast surface's choice; a count read every 250 ms talks over the program. The terminal calls `update` and `dismiss` on no other toast.
 
-`announce` matches `announce` from `@cplieger/ui/announce`, so a page built on `@cplieger/ui` passes it as it is. Its `toast` takes a `title` and a `life`, and its handle's `update` takes the whole options again, so wrap it:
+`announce` matches `announce` from `@cplieger/ui/announce`, so a page built on `@cplieger/ui` passes it as it is. That `announce` does nothing until `installAnnouncer()` has made the page's live regions, so the page calls it once at startup. Its `toast` takes a `title` and a `life`, and its handle's `update` takes the whole options again, so wrap it:
 
 ```ts
-import { announce } from "@cplieger/ui/announce";
+import { announce, installAnnouncer } from "@cplieger/ui/announce";
 import { toast } from "@cplieger/ui/toast";
+
+installAnnouncer({ signal: page.signal });
 
 createTerminal("#terminal", {
   features: presetTabbed,
@@ -80,6 +82,8 @@ createTerminal("#terminal", {
   },
 });
 ```
+
+`page.signal` is the `AbortSignal` that ends your page's lifetime; omit it for a page that lives as long as the tab. `@cplieger/ui`'s toast reads out each changed title, so with this wrapper a screen reader hears every paste count until `@cplieger/ui` ships an update that rewrites a toast without speaking it.
 
 ## Waiting for the font
 

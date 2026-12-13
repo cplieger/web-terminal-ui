@@ -1854,6 +1854,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             // report, and the clear path needs CATCHUP_SETTLE_MS of quiet.
             if (catchupWarranted(pane)) {
               c.el.classList.add("visible");
+              ctx.announce("Catching up");
             }
           }, 150);
         }
@@ -1908,7 +1909,6 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       function watchCatchup(pane: PaneHandle): void {
         const el = doc.createElement("div");
         el.className = "wt-catchup";
-        el.setAttribute("role", "status");
         el.textContent = "Catching up\u2026";
         pane.region("banner", "catchup").appendChild(el);
         catchups.set(pane, {

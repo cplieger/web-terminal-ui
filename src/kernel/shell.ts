@@ -29,6 +29,7 @@ import { createRegions, type Regions } from "./regions.js";
 import { createTablist, type PaneTablist } from "./a11y.js";
 import { createSplitHandle, type SplitHandle } from "./split-handle.js";
 import { windowOf } from "./realm.js";
+import { consumerCall } from "./consumer-call.js";
 import { createKeyboardInsets } from "../viewport.js";
 import type {
   AttentionOptions,
@@ -651,6 +652,12 @@ function createShellInto(
       syncFocusReach(slot);
     }
   }
+  // A released shell stays silent: a feature's closure can outlive destroy().
+  function speak(message: string): void {
+    if (!destroyed) {
+      consumerCall("announce", () => opts.announce?.(message));
+    }
+  }
   const anyShown = (): boolean => builtPanes().some((p) => p.state() === "shown");
   /** Move selection to `side`, whatever that pane's state: the one transition
    *  every indicator, listener and the record follow. */
@@ -662,7 +669,7 @@ function createShellInto(
     selectedSide = side;
     paintTitle();
     syncSelection();
-    opts.announce?.(side === "left" ? "Left terminal selected" : "Right terminal selected");
+    speak(side === "left" ? "Left terminal selected" : "Right terminal selected");
     for (const cb of [...selectionListeners]) {
       cb(side);
     }
@@ -672,6 +679,9 @@ function createShellInto(
   // may rest on the empty pane the replacement is headed for, so the handle faces
   // where the new tab will land.
   function select(side: PaneSide): boolean {
+    if (destroyed) {
+      return false;
+    }
     const state = paneAt(side)?.state();
     if (state !== "shown" && !(state === "empty" && !anyShown())) {
       return false;
@@ -1199,7 +1209,7 @@ function createShellInto(
     if (slideMs > 0) {
       beginOpening(slideMs);
     }
-    opts.announce?.("Split open");
+    speak("Split open");
     firePanesChange();
     fireSplitChange();
     return true;
@@ -1247,7 +1257,7 @@ function createShellInto(
     if (!animated) {
       tail();
     }
-    opts.announce?.("Split closed");
+    speak("Split closed");
     firePanesChange();
     fireSplitChange();
   }

@@ -311,7 +311,6 @@ describe("the pending-paste toast", () => {
   const PASTING_2048 = "Pasting: 2048 KB left. Ctrl+C or Escape cancels";
   const PASTING_1024 = "Pasting: 1024 KB left. Ctrl+C or Escape cancels";
 
-  /** The terminal after the engine reports `reports`. */
   async function reported(reports: readonly (readonly [number, boolean])[]): Promise<Mounted> {
     const m = await mount();
     fake.announceModes();

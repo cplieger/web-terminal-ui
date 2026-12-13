@@ -3245,6 +3245,22 @@ describe("toast and announce (forwarded to the consumer's options)", () => {
     ]);
   });
 
+  it("still ends a session that could not start when the toast handler throws", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const ended = vi.fn();
+    await withProbe({
+      onSessionEnded: ended,
+      toast: () => {
+        throw new Error("handler broke");
+      },
+    });
+
+    fake.callbacks().onProcessExit?.({ code: 4001, reason: "start_failed" });
+
+    expect(ended).toHaveBeenCalledTimes(1);
+    expect(logged).toHaveBeenCalledWith("web-terminal-ui: toast handler failed", expect.any(Error));
+  });
+
   it("with neither option, raises nothing and builds no toast or live region", async () => {
     const { root, ctx } = await withProbe({});
 
