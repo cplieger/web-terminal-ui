@@ -2,12 +2,8 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { LineStore } from "@cplieger/web-terminal-engine";
 import type * as Engine from "@cplieger/web-terminal-engine";
 import { mountTerminal } from "../test-helpers/mount.js";
-import {
-  shortAnnounced,
-  shortenReannounce,
-  shortenSettle,
-  shortSettled,
-} from "../test-helpers/delays.js";
+import { shortenSettle, shortSettled } from "../test-helpers/delays.js";
+import { recordingSurfaces, type Surfaces } from "../test-helpers/surfaces.js";
 import { clipboard } from "../features/clipboard.js";
 import { contextMenu } from "../features/context-menu.js";
 import { MIN_SPLIT_AREA_PX } from "./layout-policy.js";
@@ -40,10 +36,11 @@ const settle = (): Promise<void> =>
     });
   });
 
-beforeEach(async () => {
+let surfaces: Surfaces;
+beforeEach(() => {
   fake.reset();
   document.body.replaceChildren();
-  await shortenReannounce();
+  surfaces = recordingSurfaces();
 });
 
 /** A root with real geometry; unstyled it would measure 0 by 0. */
@@ -118,6 +115,7 @@ async function mountSplit(
   const term = await mountTerminal(root, {
     split: true,
     features: () => [owner, probe, ...paneFeatures()],
+    ...surfaces.options,
     ...extra,
   });
   await tick();
@@ -130,8 +128,7 @@ async function mountSplit(
 const paneRoots = (root: HTMLElement): HTMLElement[] =>
   Array.from(root.querySelectorAll<HTMLElement>(":scope > .wt-split-pane"));
 const ratioVar = (root: HTMLElement): string => root.style.getPropertyValue("--wt-split-ratio");
-const politeText = (root: HTMLElement): string =>
-  root.querySelector(':scope > [aria-live="polite"]')?.textContent ?? "";
+const politeText = (): string => surfaces.lastSpoken();
 const controller = (term: TerminalHandle): NonNullable<TerminalHandle["split"]> => {
   if (!term.split) {
     throw new Error("the handle carries no split controller");
@@ -371,8 +368,7 @@ describe("open(): the second pane", () => {
     });
     expect(ratioVar(root)).toBe("0.5");
     expect(split.canOpen()).toBe(false);
-    await shortAnnounced();
-    expect(politeText(root)).toBe("Split open");
+    expect(politeText()).toBe("Split open");
   });
 
   it("fires onChange and onPanesChange once each, and refuses a second open", async () => {
@@ -631,7 +627,6 @@ describe("open(): the second pane", () => {
     ctx.notifySwitch({ id: "a" });
     controller(term).open();
     ctx.notifySwitch({ id: "b" });
-    await shortAnnounced();
     expect(ctx.shell.selected()).toBe("right");
     const selections = vi.fn();
     ctx.shell.onSelectionChange(selections);
@@ -655,8 +650,7 @@ describe("open(): the second pane", () => {
     expect(changes.mock.calls[changes.mock.calls.length - 1]?.[0]).toMatchObject({
       selected: "left",
     });
-    await shortAnnounced();
-    expect(politeText(root)).toBe("Left terminal selected");
+    expect(politeText()).toBe("Left terminal selected");
     // Typing reaches the survivor, not the cleaned kernel.
     ctx.send(new Uint8Array([0x41]));
     expect(fake.engines[0]?.connection.sendBinary).toHaveBeenCalledTimes(1);
@@ -919,6 +913,116 @@ describe("open(): the second pane", () => {
   });
 });
 
+describe("a split terminal's announcements", () => {
+  it("speak through the announce option: split open, the selected side, split closed", async () => {
+    const root = rootIn();
+    const { term, ctx } = await mountSplit(root);
+    ctx.notifySwitch({ id: "a" });
+
+    controller(term).open();
+    ctx.notifySwitch({ id: "b" });
+    ctx.shell.select("left");
+    controller(term).close();
+
+    expect(surfaces.spoken).toEqual([
+      { message: "Split open", politeness: undefined },
+      { message: "Right terminal selected", politeness: undefined },
+      { message: "Left terminal selected", politeness: undefined },
+      { message: "Split closed", politeness: undefined },
+    ]);
+  });
+
+  it("finish opening when the announce handler throws, and log it", async () => {
+    const root = rootIn();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { term, ctx } = await mountSplit(root, {
+      announce: () => {
+        throw new Error("handler broke");
+      },
+    });
+    ctx.notifySwitch({ id: "a" });
+    const changes = vi.fn();
+    controller(term).onChange(changes);
+
+    expect(controller(term).open()).toBe(true);
+
+    expect(changes).toHaveBeenCalledTimes(1);
+    expect(changes.mock.calls[0]?.[0]).toMatchObject({ open: true });
+    expect(logged).toHaveBeenCalledWith(
+      "web-terminal-ui: announce handler failed",
+      expect.any(Error),
+    );
+  });
+
+  it("stay silent, and refuse a selection, once the terminal is destroyed", async () => {
+    const root = rootIn();
+    const { term, ctx } = await mountSplit(root);
+    ctx.notifySwitch({ id: "a" });
+    controller(term).open();
+    ctx.notifySwitch({ id: "b" });
+    expect(ctx.shell.selected()).toBe("right");
+    const selections = vi.fn();
+    ctx.shell.onSelectionChange(selections);
+    term.destroy();
+    const spokenBefore = surfaces.spoken.length;
+
+    expect(ctx.shell.select("left")).toBe(false);
+
+    expect(selections).not.toHaveBeenCalled();
+    expect(surfaces.spoken).toHaveLength(spokenBefore);
+  });
+
+  it("stay silent when a startup-failure handler destroys the terminal during open", async () => {
+    const root = rootIn();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const handle: { term?: TerminalHandle } = {};
+    let broken = false;
+    const { term, ctx } = await mountSplit(
+      root,
+      {
+        onFatalError: () => {
+          handle.term?.destroy();
+          return true;
+        },
+      },
+      () => {
+        if (broken) {
+          throw new Error("second pane broke");
+        }
+        return [];
+      },
+    );
+    handle.term = term;
+    ctx.notifySwitch({ id: "a" });
+    broken = true;
+    const spokenBefore = surfaces.spoken.length;
+
+    controller(term).open();
+
+    expect(surfaces.spoken.slice(spokenBefore)).toEqual([]);
+  });
+
+  it("build no live region with no announce option", async () => {
+    const root = rootIn();
+    let ctx: TerminalContext | undefined;
+    const probe: TerminalFeature<void> = {
+      name: "shell-probe",
+      scope: "shell",
+      setup(c) {
+        ctx = c;
+        return { api: undefined, teardown: () => undefined };
+      },
+    };
+    const term = await mountTerminal(root, { split: true, features: () => [layoutOwner(), probe] });
+    await tick();
+    ctx?.notifySwitch({ id: "a" });
+
+    expect(controller(term).open()).toBe(true);
+
+    expect(root.querySelector("[aria-live]:not([aria-live=off]), [role=status]")).toBeNull();
+  });
+});
+
 describe("the controller refuses what it cannot do", () => {
   it("refuses close() and closeSide() on either side once the split has closed, and changes nothing", async () => {
     const root = rootIn();
@@ -995,7 +1099,6 @@ describe("the controller refuses what it cannot do", () => {
     ctx.notifySwitch({ id: "a" });
     split.open();
     ctx.shell.pane("left")?.clearActiveSession();
-    await shortAnnounced();
     const changes = vi.fn();
     split.onChange(changes);
 
@@ -1007,8 +1110,7 @@ describe("the controller refuses what it cannot do", () => {
     expect(paneRoots(root)[1]?.classList.contains("wt-pane-selected")).toBe(true);
     expect(paneRoots(root)[1]?.hasAttribute("inert")).toBe(true);
     expect(changes).toHaveBeenCalledTimes(1);
-    await shortAnnounced();
-    expect(politeText(root)).toBe("Right terminal selected");
+    expect(politeText()).toBe("Right terminal selected");
 
     // A shown pane ends the exception: the empty one is refused again. The new
     // tab fills the first empty pane, the left.
@@ -1155,8 +1257,7 @@ describe("the ratio: the remembered share and the effective one", () => {
     expect(left?.classList.contains("wt-pane-selected")).toBe(false);
     expect(right?.classList.contains("wt-pane-selected")).toBe(true);
     expect(selections).not.toHaveBeenCalled();
-    await shortAnnounced();
-    expect(politeText(root)).toBe("Split open");
+    expect(politeText()).toBe("Split open");
     // The restored side fills first and stays selected once it shows a tab.
     ctx.shell.pane("right")?.notifySwitch({ id: "b" });
     expect(ctx.shell.selected()).toBe("right");
@@ -1182,8 +1283,7 @@ describe("the ratio: the remembered share and the effective one", () => {
     expect(controller(term).state().selected).toBe("left");
     expect(paneRoots(root)[0]?.classList.contains("wt-pane-selected")).toBe(true);
     expect(selections).not.toHaveBeenCalled();
-    await shortAnnounced();
-    expect(politeText(root)).toBe("Split open");
+    expect(politeText()).toBe("Split open");
   });
 });
 
@@ -1363,7 +1463,6 @@ describe("selection", () => {
     const split = controller(term);
     ctx.notifySwitch({ id: "a" });
     split.open();
-    await shortAnnounced();
     const selections = vi.fn();
     ctx.shell.onSelectionChange(selections);
 
@@ -1372,8 +1471,7 @@ describe("selection", () => {
     expect(ctx.shell.selected()).toBe("right");
     expect(selections).toHaveBeenCalledTimes(1);
     expect(selections).toHaveBeenCalledWith("right");
-    await shortAnnounced();
-    expect(politeText(root)).toBe("Right terminal selected");
+    expect(politeText()).toBe("Right terminal selected");
 
     expect(ctx.shell.select("right")).toBe(true);
     expect(selections).toHaveBeenCalledTimes(1);
@@ -1552,8 +1650,7 @@ describe("close(): the selected pane fills the view", () => {
     expect(rightEngine?.connection.sendResize).not.toHaveBeenCalled();
     expect(changes).toHaveBeenCalledTimes(1);
     expect(panes).toHaveBeenCalledTimes(1);
-    await shortAnnounced();
-    expect(politeText(root)).toBe("Split closed");
+    expect(politeText()).toBe("Split closed");
 
     expect(split.open()).toBe(true);
     expect(paneRoots(root)[1]).toBe(right);

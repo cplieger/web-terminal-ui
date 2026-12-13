@@ -112,6 +112,8 @@ The layout read is the host's "set is ready" signal, so a host that restores ses
 
 ## Failure toasts
 
+The terminal raises these through the `toast` option and raises none without it. See [Toasts and announcements](configuration.md#toasts-and-announcements).
+
 A failed create toasts "Could not open a terminal". A failed close toasts "Could not close the terminal on the server", or "Could not close a terminal on the server" when several tabs close. A failed rename toasts "Could not save the terminal name". A failed tab move toasts "Could not save the tab order", but only for a code the terminal words. Each toast adds the terminal's wording when the refusal carries a code it words. It adds "Server is shutting down" for `session_shutting_down`. It adds "Restoring sessions" for `session_restoring`, which a create shows once its wait ran out.
 
 A host answers the engine's `cross_origin_refused` when it does not accept changes from the address the page was opened at. The toast then adds "Server does not accept changes from this page's address". A refused pane-layout write toasts "Could not save the pane layout" and a refused read mark "Could not mark the terminal read", each once per page and only for a code the terminal words.

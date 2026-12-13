@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
+import { surfacesOf } from "../../test-helpers/surfaces.js";
 import type { SessionStatus } from "@cplieger/web-terminal-engine";
 import {
   chipOf,
@@ -80,7 +81,7 @@ async function typeHash(hash: string): Promise<void> {
   await tick();
 }
 
-const toastText = (root: HTMLElement): string => root.querySelector(".wt-toast")?.textContent ?? "";
+const toastText = (root: HTMLElement): string => surfacesOf(root).shownToast();
 
 async function mount(
   hash = "",

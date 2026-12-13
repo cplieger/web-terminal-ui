@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionStatus } from "@cplieger/web-terminal-engine";
 import { tabs } from "./index.js";
 import { mountTerminal } from "../../test-helpers/mount.js";
-import { shortenReannounce } from "../../test-helpers/delays.js";
+import { recordingSurfacesFor, surfacesOf } from "../../test-helpers/surfaces.js";
 import type { TerminalFeature, TerminalHandle } from "../../kernel/types.js";
 import type { ActivityMonitorApi } from "../activity-monitor.js";
 // A plain string constant, so reading it through a separate module instance than
@@ -170,8 +170,7 @@ const fetchMock = vi.fn((url: string | URL, init?: RequestInit) => {
   });
 });
 
-beforeEach(async () => {
-  await shortenReannounce();
+beforeEach(() => {
   fetchMock.mockClear();
   server = {
     list: [
@@ -209,10 +208,8 @@ async function until(pred: () => boolean, tries = 40): Promise<void> {
   }
 }
 
-/** Wait out the announcer's ~100ms clear-then-set timer and read the polite
- *  region. Announcements are the only witness several of these paths have.
- *  Polled rather than slept for a fixed span: the timer is real, and a loaded
- *  box that has not run it yet would otherwise read as silence. */
+/** The last polite announcement, polled until there is one: several of these
+ *  paths speak only after a request settles. */
 async function announced(root: HTMLElement, tries = 60): Promise<string> {
   for (let i = 0; i < tries && liveText(root) === ""; i++) {
     await new Promise((r) => setTimeout(r, 10));
@@ -229,6 +226,7 @@ async function mount(
   document.body.appendChild(root);
   term = await mountTerminal(root, {
     features: () => (monitor ? [monitor, tabs({ activityMonitor: monitor })] : [tabs()]),
+    ...recordingSurfacesFor(root).options,
   });
   await until(() => root.querySelectorAll(".wt-tab").length === server.list.length);
 }
@@ -259,7 +257,7 @@ function field(root: HTMLElement): HTMLInputElement | null {
 }
 
 function toastText(root: HTMLElement): string {
-  return root.querySelector(".wt-toast")?.textContent ?? "";
+  return surfacesOf(root).shownToast();
 }
 
 /** The dedicated switch button only earns its place with two or more tabs, so its
@@ -269,7 +267,7 @@ function switchButtonHidden(root: HTMLElement): string | null {
 }
 
 function liveText(root: HTMLElement): string {
-  return root.querySelector('[aria-live="polite"]')?.textContent ?? "";
+  return surfacesOf(root).lastSpoken();
 }
 
 function calls(method: string, match: string): unknown[] {

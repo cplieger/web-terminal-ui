@@ -1,6 +1,6 @@
 // The state machine, the loading lifecycle and the give-up hook are the kernel's;
-// this feature only renders connection:state, and announces through the kernel's
-// one announcer rather than an aria-live region of its own.
+// this feature only renders connection:state, and announces through ctx.announce
+// rather than an aria-live region of its own.
 
 import type { ConnState, TerminalFeature } from "../kernel/types.js";
 

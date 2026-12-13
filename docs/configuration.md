@@ -18,6 +18,8 @@ This page lists every `createTerminal` option, the handle it returns and the the
 | `onSessionEnded` | _(none)_ | Called when the active session's process has ended and nothing is retrying. See [When a session ends](failure-handling.md#when-a-session-ends) |
 | `theme` | _(none)_ | CSS custom properties set on the terminal root. See [Themes](#themes) |
 | `split` | `false` | Two panes side by side, opened from the tab chrome. Needs the tabs feature. See [Split view](split-view.md) |
+| `announce` | _(none, silent)_ | Speaks the terminal's announcements to a screen reader. See [Toasts and announcements](#toasts-and-announcements) |
+| `toast` | _(none, no toasts)_ | Raises the terminal's toasts. See [Toasts and announcements](#toasts-and-announcements) |
 
 `features` is a function rather than an array so that a preset which throws does so inside the library's startup-failure handling. A preset that takes arguments is written `features: () => presetTabbed({ attentionIcons: true })`.
 
@@ -40,6 +42,48 @@ A feature reaches each pane through `ctx.shell.pane(side)`, for a host that send
 - `announceSize()` sends the pane's size now, once its font has settled.
 - `fontSettled` is a promise that resolves when the pane's font wait ends, or when the pane is destroyed first. `announceSize()` sends from then on.
 - `holdInput()` keeps the shown session's input from the server until you call the release it returns. Input sent meanwhile waits in order with that session and never moves to another one. A server restart drops it, as it drops all input meant for the old process.
+
+## Toasts and announcements
+
+The terminal draws no toast and no live region of its own. It hands both to your page through two options, so they share your app's toast stack and its one live region.
+
+```ts
+announce?: (message: string, politeness?: "polite" | "assertive") => void;
+toast?: (t: { message: string; ms?: number; sticky?: boolean }) => {
+  update(message: string): void;
+  dismiss(): void;
+};
+```
+
+Pass `announce`, or the terminal's announcements are silent for screen readers. They cover tab moves, renames, the split opening and closing, the selected pane, connection changes, a tab catching up on its backlog and paste progress. `politeness` is `"polite"` when omitted.
+
+Pass `toast` for the terminal to raise toasts: "Copied", a failed create or close, a session that could not start and paste progress, among others. Without it the terminal raises none. Your toast surface decides how a toast looks and whether a screen reader hears it. `ms` is how long the toast stays, and your default applies when it is omitted.
+
+Paste progress raises one `sticky` toast, calls `update` with each new count at most every 250 ms while the paste is sent, and takes it down through `dismiss` when the paste ends, is cancelled or the terminal is destroyed. The terminal speaks the first count once through `announce` and never speaks the later ones. Whether `update` is read out is your toast surface's choice; a count read every 250 ms talks over the program. The terminal calls `update` and `dismiss` on no other toast.
+
+`announce` matches `announce` from `@cplieger/ui/announce`, so a page built on `@cplieger/ui` passes it as it is. That `announce` does nothing until `installAnnouncer()` has made the page's live regions, so the page calls it once at startup. Its `toast` takes a `title` and a `life`, and its handle's `update` takes the whole options again, so wrap it:
+
+```ts
+import { announce, installAnnouncer } from "@cplieger/ui/announce";
+import { toast } from "@cplieger/ui/toast";
+
+installAnnouncer({ signal: page.signal });
+
+createTerminal("#terminal", {
+  features: presetTabbed,
+  announce,
+  toast: ({ message, ms, sticky }) => {
+    const base = { ...(ms === undefined ? {} : { life: ms }), ...(sticky ? { sticky } : {}) };
+    const handle = toast({ ...base, title: message });
+    return {
+      update: (next) => handle.update({ ...base, title: next }),
+      dismiss: () => handle.dismiss(),
+    };
+  },
+});
+```
+
+`page.signal` is the `AbortSignal` that ends your page's lifetime; omit it for a page that lives as long as the tab. `@cplieger/ui`'s toast reads out each changed title, so with this wrapper a screen reader hears every paste count until `@cplieger/ui` ships an update that rewrites a toast without speaking it.
 
 ## Waiting for the font
 

@@ -17,6 +17,7 @@ import type { MobileToolbarApi } from "../mobile-toolbar.js";
 import { PRESSED_CLASS } from "../dom.js";
 import { engineNumbering, seenAcks } from "./test-helpers/sessions-server.js";
 import { nextCommit } from "./test-helpers/split.js";
+import { recordingSurfaces } from "../../test-helpers/surfaces.js";
 
 // A fake activityMonitor: lets a test push status events into tabs without the
 // real SSE. tabs reads it via ctx.use, so the same feature value goes into the
@@ -415,12 +416,31 @@ describe("tabs: the chrome's accessible structure", () => {
     expect(scroller?.querySelectorAll('[role="tab"]').length).toBe(2);
   });
 
-  it("announces the catching-up cue as a status region", async () => {
+  it("speaks the catching-up cue through the announce option when it shows", async () => {
     // The cue says the screen on display is stale. It appears without any user
-    // action, so it has to be announced politely rather than only painted — a
-    // plain div tells a screen-reader user nothing at all.
+    // action, so a plain painted div tells a screen-reader user nothing at all.
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    const surfaces = recordingSurfaces();
+    term = await mountTerminal(root, { features: () => [tabs()], ...surfaces.options });
+    await until(() => root.querySelectorAll(".wt-tab").length === list.length);
+    // The grace runs on these fakes; the completion poll stays on real frames.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      root.querySelectorAll<HTMLElement>(".wt-tab")[1]?.click();
+      await vi.advanceTimersByTimeAsync(180);
+      expect(root.querySelector(".wt-catchup")?.classList.contains("visible")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(surfaces.spokenAt()).toContain("Catching up");
+  });
+
+  it("builds no live region with no options", async () => {
     const root = await mount();
-    expect(root.querySelector(".wt-catchup")?.getAttribute("role")).toBe("status");
+    expect(
+      root.querySelector("[aria-live]:not([aria-live=off]), [role=status], [role=alert]"),
+    ).toBeNull();
   });
 
   it("declares the tab context menu a menu", async () => {

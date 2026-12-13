@@ -9,6 +9,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
 import { LineStore, decodeWireBinary } from "@cplieger/web-terminal-engine";
 import { mountTerminal } from "../test-helpers/mount.js";
+import { recordingSurfaces, type Surfaces } from "../test-helpers/surfaces.js";
 import { clipboard } from "../features/clipboard.js";
 import { predictiveEcho } from "../features/predictive-echo.js";
 import { shortenSettle, shortSettled } from "../test-helpers/delays.js";
@@ -437,38 +438,31 @@ describe("an OSC 52 copy the server refused reaches the reader as a toast", () =
     vi.restoreAllMocks();
   });
 
-  async function mountWithClipboard(): Promise<HTMLElement> {
-    const root = rootIn();
-    await mountTerminal(root, { features: () => [clipboard()] });
+  async function mountWithClipboard(): Promise<Surfaces> {
+    const surfaces = recordingSurfaces();
+    await mountTerminal(rootIn(), { features: () => [clipboard()], ...surfaces.options });
     await tick();
-    const toast = root.querySelector<HTMLElement>(".wt-toast");
-    if (!toast) {
-      throw new Error("the terminal mounted no toast");
-    }
-    return toast;
+    return surfaces;
   }
 
-  it("shows the words in the polite status region and leaves focus where it was", async () => {
-    const toast = await mountWithClipboard();
+  it("raises the words as a toast and leaves focus where it was", async () => {
+    const surfaces = await mountWithClipboard();
     const focused = document.activeElement;
 
     wire().onMessage(decoded(wireFrame(MSG_CLIPBOARD_REFUSED)));
 
-    expect(toast.textContent).toBe("Copy too large, clipboard unchanged");
-    expect(toast.classList.contains("visible")).toBe(true);
-    expect(toast.getAttribute("role")).toBe("status");
-    expect(toast.hasAttribute("aria-live")).toBe(false);
+    expect(surfaces.toastMessages()).toEqual(["Copy too large, clipboard unchanged"]);
     expect(document.activeElement).toBe(focused);
   });
 
   it("shows no refusal for a copy the server delivered", async () => {
     const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
-    const toast = await mountWithClipboard();
+    const surfaces = await mountWithClipboard();
 
     wire().onMessage(decoded(clipboardFrame("small")));
 
     await vi.waitFor(() => {
-      expect(toast.textContent).toBe("Copied");
+      expect(surfaces.toastMessages()).toEqual(["Copied"]);
     });
     expect(writeText).toHaveBeenCalledWith("small");
   });

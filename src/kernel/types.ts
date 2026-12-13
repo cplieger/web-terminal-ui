@@ -20,7 +20,7 @@ export type RegionName =
   | "bottom-switcher" // mobile tab switcher, lifted above the keyboard
   | "overlay" // viewport-clamped non-modal popovers (context menu)
   | "sheet" // modal bottom sheet (tab overview): focus-trapped, scrim
-  | "banner"; // connection status + toasts, one shared stacking context
+  | "banner"; // status chrome (connection banner, catch-up cue), one shared stacking context
 
 /** A named ordering slot within a region, so features compose in a defined
  *  order instead of guessing z-indices. DOM order within a region always equals
@@ -550,12 +550,11 @@ export interface TerminalContext {
    *  time) so ordering within the feature list does not matter at runtime. */
   use<A>(feature: TerminalFeature<A>): A | undefined;
 
-  /** Show a transient toast on the kernel-owned toast surface (a shared
-   *  primitive), so a feature signals "Copied" etc. without
-   *  owning its own surface and without needing connectionBanner present. */
+  /** Raise a toast through `CreateTerminalOptions.toast`, which owns `ms`; a
+   *  no-op when the consumer passed none. */
   toast(message: string, ms?: number): void;
-  /** Announce a message on the single kernel-owned polite (or assertive) live
-   *  region, so features do not spawn competing aria-live regions. */
+  /** Speak a message through `CreateTerminalOptions.announce`; a no-op when the
+   *  consumer passed none. */
   announce(message: string, politeness?: "polite" | "assertive"): void;
   /** Report WHY startup is still waiting, onto the consumer's loading overlay,
    *  which covers every other surface a feature could speak through before the
@@ -824,6 +823,18 @@ export interface CreateTerminalOptions {
    *  With it the root becomes the shell root holding one pane root per pane; the
    *  DOM of a terminal built without it is unchanged. */
   split?: boolean;
+  /** Raise a toast; nothing passed means the terminal raises none. Paste
+   *  progress keeps one `sticky` toast up, rewrites it through `update` and
+   *  takes it down through `dismiss`; any other toast is never updated. `ms`
+   *  is how long it stays, the consumer's default when omitted. */
+  toast?: (t: { message: string; ms?: number; sticky?: boolean }) => {
+    update(message: string): void;
+    dismiss(): void;
+  };
+  /** Speak a message to assistive technology (tab moves, renames, split open
+   *  and close, connection changes); nothing passed means the terminal is
+   *  silent to a screen reader. Politeness defaults to "polite". */
+  announce?: (message: string, politeness?: "polite" | "assertive") => void;
 }
 
 /** The handle createTerminal returns. Feature APIs are not materialized here

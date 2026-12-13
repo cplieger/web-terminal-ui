@@ -12,7 +12,6 @@ import type { SessionStatus } from "@cplieger/web-terminal-engine";
 import { connectionBanner } from "../connection-banner.js";
 import type { PaneSide } from "../../kernel/types.js";
 import {
-  announced,
   chipOf,
   engineOn,
   fakeMonitor,
@@ -93,8 +92,7 @@ const panes = (m: Page): (string | null)[] => [shown(m.ctx(), "left"), shown(m.c
 const strip = (m: Page): string[] => m.api.list().map((t) => t.id);
 const bannerOn = (m: Page, side: PaneSide): string =>
   m.ctx().shell.pane(side)?.root.querySelector(".wt-conn-banner")?.textContent ?? "";
-const toastOn = (m: Page, side: PaneSide): string =>
-  m.ctx().shell.pane(side)?.root.querySelector(".wt-toast")?.textContent ?? "";
+const toastShown = (m: Page): string => m.surfaces.shownToast();
 const startToast = "Could not start the terminal";
 
 async function ticks(n: number): Promise<void> {
@@ -196,8 +194,7 @@ const cue = (r: ReturnType<typeof row>, s: string) => ({ ...r, status: s, status
 const swDot = (m: Page): string =>
   m.root.querySelector<HTMLElement>(".wt-switcher-switch-dot")?.dataset["status"] ?? "";
 const selectedSide = (m: Page): PaneSide => m.ctx().shell.selected();
-const paneSaid = (m: Page, side: PaneSide): string =>
-  paneRoot(m.root, side).querySelector('[aria-live="polite"]')?.textContent ?? "";
+const said = (m: Page): string => m.surfaces.lastSpoken();
 
 async function reopen(): Promise<void> {
   const before = lists();
@@ -352,7 +349,7 @@ describe("a session that ended before its process started", () => {
       expect(posts()).toBe(0);
       expect(strip(m)).toEqual(["X"]);
       expect(panes(m)).toEqual(["X", null]);
-      expect(toastOn(m, "left")).toBe(startToast);
+      expect(toastShown(m)).toBe(startToast);
       expect(failures).toEqual([startReason]);
       expect(bannerOn(m, "left")).toBe("Session ended");
     },
@@ -425,7 +422,7 @@ describe("a session that ended before its process started", () => {
       closeWithReason(m, "left");
       await ticks(5);
       expect(posts()).toBe(0);
-      expect(toastOn(m, "left")).toBe(startToast);
+      expect(toastShown(m)).toBe(startToast);
       expect(bannerOn(m, "left")).toBe("Session ended");
     },
   );
@@ -490,7 +487,7 @@ describe("a session that ended before its process started", () => {
     expect(posts()).toBe(0);
     expect(strip(m)).toEqual(["X", "Y"]);
     expect(bannerOn(m, "left")).toBe("Session ended");
-    expect(toastOn(m, "left")).toBe(startToast);
+    expect(toastShown(m)).toBe(startToast);
   });
 
   it("snaps an ended tab out of the single view beside its partner, creating nothing", async () => {
@@ -927,13 +924,11 @@ describe("a session made elsewhere while panes are shown", () => {
     const m = await splitPage();
     await failOn(m, "right", Y);
     m.ctx().shell.select("left");
-    await announced();
 
     await arrive(Z);
-    await announced();
 
     expect(panes(m)).toEqual(["Z", "Y"]);
-    expect(paneSaid(m, "left")).toBe("Switched to Z");
+    expect(said(m)).toBe("Switched to Z");
     expect(document.activeElement).toBe(textareaOf(m.root, "left"));
   });
 
@@ -1156,16 +1151,14 @@ describe("pane changes the user or the kernel makes", () => {
   it("returns the keyboard to the input when the shown tab's chip is clicked", async () => {
     const m = await splitPage();
     m.ctx().shell.select("left");
-    await announced();
     const chip = chipOf(m.root, "X");
 
     chip.focus();
     chip.click();
     await frames();
-    await announced();
 
     expect(document.activeElement).toBe(textareaOf(m.root, "left"));
-    expect(paneSaid(m, "left")).not.toBe("Switched to X");
+    expect(said(m)).not.toBe("Switched to X");
   });
 
   it("writes the divider's share after a drag, and keeps it in a pane change's write", async () => {

@@ -10,6 +10,7 @@ import type * as Engine from "@cplieger/web-terminal-engine";
 import { tabs } from "./index.js";
 import type { PaneLayout } from "./model.js";
 import { mountTerminal } from "../../test-helpers/mount.js";
+import { recordingSurfacesFor, surfacesOf } from "../../test-helpers/surfaces.js";
 import type { TerminalHandle } from "../../kernel/types.js";
 // The reorder timings, imported rather than restated, for the reason
 // index.test.ts gives: these tests pin the SHAPE of the interaction, not the
@@ -378,14 +379,13 @@ describe("tabs: a switch announces where it landed", () => {
     // who cannot see which chip went active.
     const root = document.createElement("div");
     document.body.appendChild(root);
-    term = await mountTerminal(root, { features: () => [tabs()] });
+    const surfaces = recordingSurfacesFor(root);
+    term = await mountTerminal(root, { features: () => [tabs()], ...surfaces.options });
     await until(() => root.querySelectorAll(".wt-tab").length === 2);
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
 
     root.querySelectorAll<HTMLElement>(".wt-tab")[1]?.click();
-    vi.advanceTimersByTime(150);
 
-    expect(root.querySelector('[aria-live="polite"]')?.textContent).toBe("Switched to two");
+    expect(surfaces.lastSpoken()).toBe("Switched to two");
   });
 });
 
@@ -542,7 +542,10 @@ async function mountDrag(
     document.body.appendChild(root);
   }
   const feature = tabs();
-  term = await mountTerminal(root, { features: () => [feature] });
+  term = await mountTerminal(root, {
+    features: () => [feature],
+    ...recordingSurfacesFor(root).options,
+  });
   await until(() => root.querySelectorAll(".wt-tab").length === count);
   const bar = pick(root, ".wt-tab-bar");
   const scroller = pick(root, ".wt-tab-scroll");
@@ -570,7 +573,7 @@ async function mountDrag(
       }
       return found;
     },
-    live: () => root.querySelector('[aria-live="polite"]')?.textContent ?? "",
+    live: () => surfacesOf(root).lastSpoken(),
     // The feature's OWN order, which is what a drop commits. Deliberately not
     // localStorage: where an arrangement is persisted is a separate concern.
     ids: () => feature.api?.list().map((t) => t.id) ?? [],
@@ -942,7 +945,6 @@ describe("tabs reorder: the cancel", () => {
     dragged?.dispatchEvent(dragEvent("dragend", h.dt));
 
     expect(idsOf(h.root)).toEqual(["one", "two", "three"]);
-    vi.advanceTimersByTime(150);
     expect(h.live()).toBe("");
   });
 
@@ -960,7 +962,6 @@ describe("tabs reorder: the cancel", () => {
 
     expect(idsOf(h.root)).toEqual(["one", "two", "three", "four"]);
     expect(h.ids()).toEqual(["s1", "s2", "s3", "s4"]);
-    vi.advanceTimersByTime(150);
     expect(h.live()).toBe("Move cancelled");
   });
 
@@ -975,7 +976,6 @@ describe("tabs reorder: the cancel", () => {
     h.chips()[0]?.dispatchEvent(dragEvent("dragend", h.dt));
 
     expect(idsOf(h.root)).toEqual(["one", "two", "three"]);
-    vi.advanceTimersByTime(150);
     expect(h.live()).toBe("Move cancelled");
   });
 });
@@ -1041,7 +1041,6 @@ describe("tabs reorder: the slot's fade", () => {
     vi.advanceTimersByTime(REORDER_REST_MS * 2);
 
     expect(idsOf(h.root)).toEqual(["one", "two", "three", "four"]);
-    vi.advanceTimersByTime(150);
     expect(h.live()).toBe("");
   });
 });

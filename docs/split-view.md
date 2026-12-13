@@ -50,7 +50,7 @@ Closing a shown tab closes the split. The other pane's tab fills the view and is
 
 The selected pane is the one that receives typing, the last one clicked, touched or typed in. The divider shows it. It is an 8 px bar in the 10 px gutter, holding a short accent pill that sits against the selected pane's side. The pill slides across when the selection changes, and jumps under reduced motion.
 
-The selected pane keeps the filled blinking cursor, and the other pane's cursor is hollow and steady. In the tab row both shown tabs render active, the selected pane's a step brighter. A screen reader hears "Left terminal selected" or "Right terminal selected" as a polite announcement. Each pane's tabpanel is described by its side and whether it is selected.
+The selected pane keeps the filled blinking cursor, and the other pane's cursor is hollow and steady. In the tab row both shown tabs render active, the selected pane's a step brighter. Through the `announce` option, a screen reader hears "Split open" and "Split closed", and "Left terminal selected" or "Right terminal selected", each as a polite announcement. Each pane's tabpanel is described by its side and whether it is selected.
 
 While the split is open, each shown pane's input is a stop in the Tab order. Tab runs through the left pane, the divider, the right pane, then the tab row. An empty pane adds no stop. With the split closed, the one pane is entered by typing or a click, and Tab from outside the terminal lands on the tab row.
 

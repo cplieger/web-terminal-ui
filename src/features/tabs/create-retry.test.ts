@@ -10,7 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tabs } from "./index.js";
 import { mountTerminal } from "../../test-helpers/mount.js";
-import { shortAnnounced, shortenReannounce } from "../../test-helpers/delays.js";
+import { recordingSurfacesFor, surfacesOf } from "../../test-helpers/surfaces.js";
 import type { TerminalHandle } from "../../kernel/types.js";
 
 let term: TerminalHandle | undefined;
@@ -166,12 +166,16 @@ async function mount(loading?: HTMLElement): Promise<HTMLElement> {
   document.body.appendChild(root);
   // Spread rather than pass `loading: undefined`: the kernel's options are
   // exactOptionalPropertyTypes, so an absent overlay is an ABSENT key.
-  term = await mountTerminal(root, { features: () => [tabs()], ...(loading ? { loading } : {}) });
+  term = await mountTerminal(root, {
+    features: () => [tabs()],
+    ...(loading ? { loading } : {}),
+    ...recordingSurfacesFor(root).options,
+  });
   return root;
 }
 
 function toastText(root: HTMLElement): string {
-  return root.querySelector(".wt-toast")?.textContent ?? "";
+  return surfacesOf(root).shownToast();
 }
 
 describe("session-create retry: the elapsed-time bound", () => {
@@ -262,7 +266,10 @@ describe("session-create retry: the wait runs on the frame's clock", () => {
     const root = inner.createElement("div");
     inner.body.appendChild(root);
     try {
-      term = await mountTerminal(root, { features: () => [tabs()] });
+      term = await mountTerminal(root, {
+        features: () => [tabs()],
+        ...recordingSurfacesFor(root).options,
+      });
       await until(() => toastText(root).startsWith("Could not open a terminal"), 120);
       await settle();
       expect(posts).toBe(2);
@@ -298,7 +305,6 @@ describe("session-create retry: what the user is told", () => {
   });
 
   it("announces the wait to a screen reader as well as to the toast layer", async () => {
-    await shortenReannounce();
     // The toast is decoration to a screen-reader user; the live region is the
     // channel that reaches them, and it carries the same sentence.
     script = [
@@ -308,12 +314,7 @@ describe("session-create retry: what the user is told", () => {
     const root = await mount();
 
     await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
-    // The announcer clears the region and re-sets it on a short timer, so the
-    // sentence lands a beat after the call.
-    await shortAnnounced();
-    expect(root.querySelector("[aria-live=polite]")?.textContent).toContain(
-      "Restoring sessions, waiting…",
-    );
+    expect(surfacesOf(root).spokenAt()).toContain("Restoring sessions, waiting…");
   });
 
   it("speaks again once the re-announce window has passed", async () => {
@@ -401,16 +402,20 @@ describe("session-create retry: text the server chose", () => {
   // Secret-looking, so a leak into the page or a console line is unmistakable.
   const SECRET = "token=ghp_0123456789abcdefghijklmnopqrstuvwxyz";
 
-  /** Every string a user or a log could read: the page, the overlay, the live
-   *  region, and each console.warn and console.error argument. */
+  /** Every string a user or a log could read: the page, the overlay, each toast
+   *  and announcement, and each console.warn and console.error argument. */
   function everythingShown(
+    root: HTMLElement,
     warn: ReturnType<typeof vi.spyOn>,
     error: ReturnType<typeof vi.spyOn>,
   ): string {
     const logged = [...warn.mock.calls, ...error.mock.calls]
       .flat()
       .map((a) => (a instanceof Error ? `${a.message} ${a.stack ?? ""}` : String(a)));
-    return [document.body.textContent ?? "", ...logged].join("\n");
+    const surfaces = surfacesOf(root);
+    const raised = surfaces.toasts.flatMap((t) => [t.message, ...t.updates]);
+    const spoken = surfaces.spoken.map((s) => s.message);
+    return [document.body.textContent ?? "", ...raised, ...spoken, ...logged].join("\n");
   }
 
   it("waits out a host's own 503 code in the UI's wording, never the host's", async () => {
@@ -432,7 +437,7 @@ describe("session-create retry: text the server chose", () => {
     expect(loading.querySelector(".wt-loading-text")?.textContent).toBe(
       "Server is not ready yet, waiting…",
     );
-    expect(everythingShown(warn, error)).not.toContain("ghp_");
+    expect(everythingShown(root, warn, error)).not.toContain("ghp_");
   });
 
   it("reads a code named `constructor` as no engine code", async () => {
@@ -456,7 +461,7 @@ describe("session-create retry: text the server chose", () => {
     await until(() => toastText(root).startsWith("Could not open a terminal"), 120);
     await settle();
     expect(toastText(root)).toBe("Could not open a terminal");
-    expect(everythingShown(warn, error)).not.toContain("ghp_");
+    expect(everythingShown(root, warn, error)).not.toContain("ghp_");
   });
 
   it("waits out a 503 with no envelope at all, a proxy's answer", async () => {

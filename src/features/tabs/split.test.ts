@@ -14,7 +14,6 @@ import type {
 } from "../../kernel/types.js";
 import {
   activeLabels,
-  announced,
   chipOf,
   chips,
   dragAt,
@@ -186,8 +185,8 @@ describe("the split button", () => {
     expect(
       paneRoot(root, "right").querySelector(".term")?.classList.contains("wt-with-tabbar"),
     ).toBe(true);
-    await announced();
     expect(politeText(root)).toBe("Split open");
+    await settle();
 
     // A close from the button keeps the selected pane's tab; the other becomes ordinary.
     chipOf(root, "two").click();
@@ -218,7 +217,6 @@ describe("the split button", () => {
     expect(survivor.connection.sendResize).toHaveBeenCalledTimes(1);
     expect(losing.connection.sendResize).not.toHaveBeenCalled();
     expect(engineOn(root, "left")).toBe(survivor);
-    await announced();
     expect(politeText(root)).toBe("Split closed");
   });
 
@@ -449,14 +447,12 @@ describe("the split button", () => {
     expect(term.split?.isOpen()).toBe(true);
     expect(document.activeElement).toBe(btn);
     expect(btn.getAttribute("aria-expanded")).toBe("true");
-    await announced();
     expect(politeText(root)).toBe("Split open");
 
     pressKey(btn, "Enter");
     expect(term.split?.isOpen()).toBe(false);
     expect(document.activeElement).toBe(btn);
     expect(btn.getAttribute("aria-expanded")).toBe("false");
-    await announced();
     expect(politeText(root)).toBe("Split closed");
 
     pressKey(btn, " ");

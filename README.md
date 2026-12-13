@@ -39,6 +39,18 @@ import { presetTabbed } from "@cplieger/web-terminal-ui/presets";
 createTerminal("#terminal", { features: presetTabbed });
 ```
 
+Pass `announce`, or the terminal's announcements (tab moves, renames, split open) are silent for screen readers. Pass `toast` for the terminal to raise toasts. The terminal draws neither itself, so both come from your page's own live region and toast stack:
+
+```ts
+announce?: (message: string, politeness?: "polite" | "assertive") => void;
+toast?: (t: { message: string; ms?: number; sticky?: boolean }) => {
+  update(message: string): void;
+  dismiss(): void;
+};
+```
+
+[Toasts and announcements](docs/configuration.md#toasts-and-announcements) has the contract, and the wrapper and `installAnnouncer()` call a page on `@cplieger/ui` needs.
+
 Pass the mount target as a selector and the preset as a function, as above. A missing element or a throwing preset then reaches the library's startup-failure handling instead of escaping at your call site. Call `createTerminal` once per document, or `destroy()` the first terminal before you build another.
 
 No prebuilt JavaScript ships, so your build compiles the TypeScript source. Serve the CSS too. For a full-page terminal, join the files listed in `css/MANIFEST` into one stylesheet and serve the Monaspace Neon NF font files at `/vendor/fonts/`. For a terminal inside your own layout, use `css/MANIFEST.single`, `css/MANIFEST.touch` or `css/MANIFEST.tabbed` instead and pass `layout: "container"`. `scaffold/index.html` is a complete page with an import map.

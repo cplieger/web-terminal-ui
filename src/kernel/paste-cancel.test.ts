@@ -3,10 +3,11 @@
 // closing bracket always follows what was sent, so the program never stays in
 // paste mode, and the interrupt reaches it after that bracket.
 
-import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
 import { mobileToolbar } from "../features/mobile-toolbar.js";
 import { mountTerminal } from "../test-helpers/mount.js";
+import { recordingSurfaces, type Surfaces } from "../test-helpers/surfaces.js";
 import type { SessionRef, TerminalContext, TerminalFeature } from "./types.js";
 
 const fake = await vi.hoisted(async () => {
@@ -36,7 +37,9 @@ interface Mounted {
   readonly root: HTMLElement;
   readonly ctx: TerminalContext;
   readonly textarea: HTMLTextAreaElement;
+  readonly surfaces: Surfaces;
   show(id: string): void;
+  destroy(): void;
   states: string[];
 }
 
@@ -61,8 +64,10 @@ async function mount(opts: { held?: boolean; toolbar?: boolean } = {}): Promise<
   };
   const root = document.createElement("div");
   document.body.appendChild(root);
-  await mountTerminal(root, {
+  const surfaces = recordingSurfaces();
+  const handle = await mountTerminal(root, {
     features: () => (opts.toolbar === true ? [mobileToolbar(), owner] : [owner]),
+    ...surfaces.options,
   });
   // A pane feature's setup can follow a shell feature's by a task.
   await new Promise((r) => setTimeout(r, 0));
@@ -75,6 +80,10 @@ async function mount(opts: { held?: boolean; toolbar?: boolean } = {}): Promise<
     root,
     ctx,
     textarea,
+    surfaces,
+    destroy() {
+      handle.destroy();
+    },
     show(id) {
       const session: SessionRef = { id };
       ctx.notifySwitch(session);
@@ -94,14 +103,6 @@ function press(textarea: HTMLTextAreaElement, init: KeyboardEventInit): void {
 }
 const escape = { key: "Escape", code: "Escape" };
 const ctrlC = { key: "c", code: "KeyC", ctrlKey: true };
-
-function toast(root: HTMLElement): HTMLElement {
-  const el = root.querySelector<HTMLElement>(".wt-toast");
-  if (el === null) {
-    throw new Error("no toast element");
-  }
-  return el;
-}
 
 /** The last input went out as `text`, and the engine was asked to cancel before it was queued. */
 function cancelledBefore(text: string): boolean {
@@ -177,7 +178,7 @@ describe("an interrupt while a paste is being sent", () => {
     press(m.textarea, escape);
 
     expect(cancelledBefore("\x1b")).toBe(true);
-    expect(toast(m.root).textContent).toBe("Paste cancelled");
+    expect(m.surfaces.shownToast()).toBe("Paste cancelled");
   });
 
   it("Ctrl+C cancels the rest, and the interrupt follows", async () => {
@@ -223,7 +224,7 @@ describe("an interrupt while a paste is being sent", () => {
     m.ctx.send(enc.encode("c"));
 
     expect(cancelPendingInput).not.toHaveBeenCalled();
-    expect(toast(m.root).textContent).toBe("");
+    expect(m.surfaces.toastMessages()).toEqual([]);
   });
 });
 
@@ -236,7 +237,7 @@ describe("an interrupt while input waits for the modes", () => {
     fake.announceModes({ bracketedPaste: true });
 
     expect(fake.sentInput()).toEqual(["\x1b"]);
-    expect(toast(m.root).textContent).toBe("Paste cancelled");
+    expect(m.surfaces.shownToast()).toBe("Paste cancelled");
   });
 
   it("drops a held paste for an Escape sent with no key press, read from its bytes", async () => {
@@ -269,7 +270,7 @@ describe("an interrupt while input waits for the modes", () => {
     fake.announceModes({ bracketedPaste: true });
 
     expect(fake.sentInput()).toEqual(["\x03"]);
-    expect(toast(m.root).textContent).toBe("Paste cancelled");
+    expect(m.surfaces.shownToast()).toBe("Paste cancelled");
   });
 
   it("sticky Ctrl takes the character typed after it is armed, not one held before", async () => {
@@ -307,54 +308,77 @@ describe("an interrupt while input waits for the modes", () => {
 });
 
 describe("the pending-paste toast", () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
+  const PASTING_2048 = "Pasting: 2048 KB left. Ctrl+C or Escape cancels";
+  const PASTING_1024 = "Pasting: 1024 KB left. Ctrl+C or Escape cancels";
 
-  /** The toast after the engine reports `reports`, under fake timers. */
-  async function toastAfter(
-    reports: readonly (readonly [number, boolean])[],
-  ): Promise<{ el: HTMLElement; root: HTMLElement }> {
+  async function reported(reports: readonly (readonly [number, boolean])[]): Promise<Mounted> {
     const m = await mount();
     fake.announceModes();
-    vi.useFakeTimers();
     const cbs = fake.callbacks();
     for (const [bytes, cancelable] of reports) {
       cbs.onPendingInput?.(bytes, cancelable);
     }
-    return { el: toast(m.root), root: m.root };
+    return m;
   }
 
-  it("shows the paste bytes left and how to cancel, and stays up", async () => {
-    const { el } = await toastAfter([[2 * MiB, true]]);
-    vi.advanceTimersByTime(10_000);
-    expect(el.textContent).toBe("Pasting: 2048 KB left. Ctrl+C or Escape cancels");
-    expect(el.classList.contains("visible")).toBe(true);
+  it("shows the paste bytes left and how to cancel, as one toast that stays up", async () => {
+    const m = await reported([[2 * MiB, true]]);
+    expect(m.surfaces.toasts).toEqual([
+      { message: PASTING_2048, ms: undefined, sticky: true, updates: [], dismissed: false },
+    ]);
   });
 
-  it("is spoken once, not at every count", async () => {
-    const { el, root } = await toastAfter([
+  it("rewrites that one toast at every count, and is spoken once", async () => {
+    const m = await reported([
       [2 * MiB, true],
       [MiB, true],
     ]);
-    const polite = root.querySelector<HTMLElement>(':scope > [aria-live="polite"]');
-    vi.advanceTimersByTime(1000);
-    expect(polite?.textContent).toBe("Pasting: 2048 KB left. Ctrl+C or Escape cancels");
-    expect(el.textContent).toBe("Pasting: 1024 KB left. Ctrl+C or Escape cancels");
-    expect(el.getAttribute("aria-live")).toBe("off");
+    expect(m.surfaces.toastMessages()).toEqual([PASTING_2048]);
+    expect(m.surfaces.shownToast()).toBe(PASTING_1024);
+    expect(m.surfaces.spoken).toEqual([{ message: PASTING_2048, politeness: "polite" }]);
   });
 
-  it("goes away when the paste is all sent", async () => {
-    const { el } = await toastAfter([
+  it("goes away when the paste is all sent, and the next paste raises it again", async () => {
+    const m = await reported([
       [2 * MiB, true],
       [0, false],
     ]);
-    expect(el.classList.contains("visible")).toBe(false);
-    expect(el.hasAttribute("aria-live")).toBe(false);
+    expect(m.surfaces.toasts[0]?.dismissed).toBe(true);
+
+    fake.callbacks().onPendingInput?.(MiB, true);
+
+    expect(m.surfaces.toastMessages()).toEqual([PASTING_2048, PASTING_1024]);
+    expect(m.surfaces.shownToast()).toBe(PASTING_1024);
+  });
+
+  it("goes away when the terminal is destroyed mid-paste", async () => {
+    const m = await reported([[2 * MiB, true]]);
+    m.destroy();
+    expect(m.surfaces.toasts[0]?.dismissed).toBe(true);
   });
 
   it("is not shown while only typed keys wait", async () => {
-    const { el } = await toastAfter([[3, false]]);
-    expect(el.classList.contains("visible")).toBe(false);
+    const m = await reported([[3, false]]);
+    expect(m.surfaces.toasts).toEqual([]);
+    expect(m.surfaces.spoken).toEqual([]);
+  });
+
+  it("with no toast option, is still spoken once", async () => {
+    const spoken: string[] = [];
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    await mountTerminal(root, {
+      announce: (message) => {
+        spoken.push(message);
+      },
+    });
+    fake.announceModes();
+    const cbs = fake.callbacks();
+
+    cbs.onPendingInput?.(2 * MiB, true);
+    cbs.onPendingInput?.(MiB, true);
+    cbs.onPendingInput?.(0, false);
+
+    expect(spoken).toEqual([PASTING_2048]);
   });
 });

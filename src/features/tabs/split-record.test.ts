@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
+import { surfacesOf } from "../../test-helpers/surfaces.js";
 import { MIN_PANE_PX, SPLIT_GUTTER_PX } from "../../kernel/layout-policy.js";
 import {
-  announced,
   chipOf,
   gate,
   fakeMonitor,
@@ -45,19 +45,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** Every non-empty text a `.wt-toast` under `root` is given, in order. */
-function recordToasts(root: HTMLElement): string[] {
-  const seen: string[] = [];
-  new MutationObserver((records) => {
-    for (const r of records) {
-      const el = r.target instanceof Element ? r.target : r.target.parentElement;
-      const text = el?.closest(".wt-toast")?.textContent ?? "";
-      if (text !== "") {
-        seen.push(text);
-      }
-    }
-  }).observe(root, { childList: true, characterData: true, subtree: true });
-  return seen;
+/** Every toast the terminal on `root` raises from now on, in order. */
+function recordToasts(root: HTMLElement): () => string[] {
+  const from = surfacesOf(root).toasts.length;
+  return () => surfacesOf(root).toastMessages().slice(from);
 }
 
 describe("the read", () => {
@@ -85,7 +76,6 @@ describe("the read", () => {
     server.layout = { open: true, left: "s1", right: "s2", handle: 0.5, selected: "right" };
     const root = rootIn();
     const { ctx } = await mountTabbed(root, server);
-    await announced();
 
     expect(ctx.shell.selected()).toBe("right");
     expect(root.querySelector(".wt-split-handle")?.getAttribute("data-faces")).toBe("right");
@@ -482,14 +472,14 @@ describe("the writes", () => {
     chipOf(root, "two").click();
     await until(() => server.writes.length === 1);
     await tick();
-    expect(toasts).toEqual([
+    expect(toasts()).toEqual([
       "Could not save the pane layout. Server does not accept changes from this page's address",
     ]);
 
     term.split?.open();
     await until(() => server.writes.length === 2);
     await tick();
-    expect(toasts).toHaveLength(1);
+    expect(toasts()).toHaveLength(1);
     warn.mockRestore();
   });
 

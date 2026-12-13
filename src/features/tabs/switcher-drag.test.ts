@@ -13,7 +13,11 @@ import type { SessionStatus } from "@cplieger/web-terminal-engine";
 import { tabs } from "./index.js";
 import type { PaneLayout } from "./model.js";
 import { mountTerminal } from "../../test-helpers/mount.js";
-import { shortAnnounced, shortenReannounce } from "../../test-helpers/delays.js";
+import {
+  recordingSurfaces,
+  recordingSurfacesFor,
+  surfacesOf,
+} from "../../test-helpers/surfaces.js";
 import type { ActivityMonitorApi } from "../activity-monitor.js";
 import type { MobileToolbarApi } from "../mobile-toolbar.js";
 import type { TerminalFeature, TerminalHandle } from "../../kernel/types.js";
@@ -235,6 +239,7 @@ async function mountBar(
   const feature = tabs(opts.keyboard ? { keyboardToggle: opts.keyboard } : {});
   term = await mountTerminal(root, {
     features: () => (opts.keyboard ? [opts.keyboard, feature] : [feature]),
+    ...recordingSurfacesFor(root).options,
   });
   await until(() => root.querySelectorAll(".wt-tab").length === count);
   const switcher = root.querySelector<HTMLElement>(".wt-switcher");
@@ -272,7 +277,7 @@ async function mountBar(
     expanded: () => switcher.classList.contains("wt-switcher-expanded"),
     active: () => root.querySelector(".wt-switcher-label")?.textContent ?? "",
     rows: () => [...list.querySelectorAll<HTMLElement>(".wt-switcher-row")],
-    live: () => root.querySelector('[aria-live="polite"]')?.textContent ?? "",
+    live: () => surfacesOf(root).lastSpoken(),
     down: (x, y, t, id = 1) => {
       send("pointerdown", x, y, t, id, current);
     },
@@ -345,7 +350,6 @@ describe("tabs: the switcher's vertical drag", () => {
   });
 
   it("snaps open when the release is past the halfway point", async () => {
-    await shortenReannounce();
     const h = await mountBar(3, { listHeight: LIST_H });
 
     h.down(100, 300, 1000);
@@ -353,8 +357,6 @@ describe("tabs: the switcher's vertical drag", () => {
     h.up(100, 150, 1210);
 
     expect(h.expanded()).toBe(true);
-    // The live region clears and re-sets on a timer, so the message lands late.
-    await shortAnnounced();
     expect(h.live()).toBe("Terminal list expanded");
     // The height goes back to the class: the snap is CSS's to animate from
     // wherever the finger left it.
@@ -377,7 +379,6 @@ describe("tabs: the switcher's vertical drag", () => {
   });
 
   it("snaps back closed when the release is short of halfway", async () => {
-    await shortenReannounce();
     const h = await mountBar(3, { listHeight: LIST_H });
 
     h.down(100, 300, 1000);
@@ -386,9 +387,6 @@ describe("tabs: the switcher's vertical drag", () => {
 
     expect(h.expanded()).toBe(false);
     expect(h.list.style.maxHeight).toBe("");
-    // Nothing is announced for a list that did not open. The region re-sets on a
-    // timer, so this waits out the window an announcement would have landed in.
-    await shortAnnounced();
     expect(h.live()).toBe("");
   });
 
@@ -1636,14 +1634,15 @@ describe("tabs: booting onto a page whose sessions have all ended", () => {
     layoutBody = { left: "s2", right: null, handle: 0.5, selected: "left", open: false };
     const root = document.createElement("div");
     document.body.appendChild(root);
-    term = await mountTerminal(root, { features: () => [tabs()] });
+    const surfaces = recordingSurfaces();
+    term = await mountTerminal(root, { features: () => [tabs()], ...surfaces.options });
     await until(() => root.querySelectorAll(".wt-tab").length === 2);
     await until(() => root.querySelector(".wt-tab-active") !== null, 60);
 
     expect(root.querySelectorAll(".wt-tab")[1]?.classList.contains("wt-tab-active")).toBe(true);
     // And the toast says only what it knows: the server offered no explanation,
     // so none is invented (and no "undefined" is shown to the user).
-    expect(root.querySelector(".wt-toast")?.textContent).toBe("Could not open a terminal");
+    expect(surfaces.shownToast()).toBe("Could not open a terminal");
   });
 });
 

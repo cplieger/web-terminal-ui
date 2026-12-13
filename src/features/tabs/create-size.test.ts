@@ -9,6 +9,7 @@
 import type { SessionStatus } from "@cplieger/web-terminal-engine";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
+import { surfacesOf } from "../../test-helpers/surfaces.js";
 import type { PaneSide } from "../../kernel/types.js";
 import { shortenSettle } from "../../test-helpers/delays.js";
 import { shippedBundle } from "../../test-helpers/stylesheet.js";
@@ -142,19 +143,10 @@ async function createWhile(m: ScriptedMount, act: () => void): Promise<void> {
   await creating;
 }
 
-/** Every non-empty text a `.wt-toast` under `root` is given, in order. */
-function recordToasts(root: HTMLElement): string[] {
-  const seen: string[] = [];
-  new MutationObserver((records) => {
-    for (const r of records) {
-      const el = r.target instanceof Element ? r.target : r.target.parentElement;
-      const text = el?.closest(".wt-toast")?.textContent ?? "";
-      if (text !== "") {
-        seen.push(text);
-      }
-    }
-  }).observe(root, { childList: true, characterData: true, subtree: true });
-  return seen;
+/** Every toast the terminal on `root` raises from now on, in order. */
+function recordToasts(root: HTMLElement): () => string[] {
+  const from = surfacesOf(root).toasts.length;
+  return () => surfacesOf(root).toastMessages().slice(from);
 }
 
 describe("a create sends no size", () => {
@@ -559,14 +551,14 @@ describe("a resync and a + create at once", () => {
 
     monitor.emit({ ...X, status: "done", statusSeq: 1 } as unknown as SessionStatus);
     await until(() => seenPuts() === 1, 120);
-    await until(() => toasts.length > 0, 120);
+    await until(() => toasts().length > 0, 120);
     monitor.emit({ ...X, status: "done", statusSeq: 2 } as unknown as SessionStatus);
     await until(() => seenPuts() === 2, 120);
     for (let i = 0; i < 5; i++) {
       await tick();
     }
 
-    expect(toasts).toEqual([
+    expect(toasts()).toEqual([
       "Could not mark the terminal read. Server does not accept changes from this page's address",
     ]);
   });

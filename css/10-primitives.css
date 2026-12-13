@@ -13,7 +13,7 @@
    motion is opt-in from one place). Cascade order is the manifest file order.
 
    Primitives are the building blocks every feature reuses: the transparent
-   layout regions, the 44px touch button, the toast surface, and the kernel's
+   layout regions, the 44px touch button, and the kernel's
    fatal-startup recovery surface. */
 
 :where(.wt-root) .wt-region,
@@ -95,39 +95,6 @@
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
-}
-
-/* ===== Toast (kernel shared primitive) =====
-   Top-centre on every form factor (both desktop and the tabbed mobile UI dock a
-   bar at the bottom, so a bottom toast would collide with it; top-centre is
-   clear and the same everywhere). The vv-top/safe-top offset keeps it below the
-   notch and follows iOS's visual-viewport shift. Absolute against .wt-root,
-   like all chrome (identical geometry in wt-viewport mode; see 01-scope.css). */
-:where(.wt-root) .wt-toast {
-  position: absolute;
-  top: calc(var(--safe-top, 0px) + var(--vv-top, 0px) + var(--sp-3));
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: calc(100% - 2 * var(--sp-3));
-  padding: var(--sp-1) var(--sp-3);
-  background: var(--surface);
-  backdrop-filter: var(--blur);
-  border: 1px solid oklch(70% 0.1 160deg / 30%);
-  border-radius: var(--radius);
-  color: var(--text);
-  font-family: var(--font-ui);
-  font-size: 0.8125rem;
-  font-weight: 500;
-  text-align: center;
-  z-index: 40;
-  pointer-events: none; /* passive status surface: never steal taps from the terminal beneath */
-  display: none;
-  opacity: 0;
-}
-
-:where(.wt-root) .wt-toast.visible {
-  display: block;
-  opacity: 1;
 }
 
 /* ===== Fatal startup recovery =====

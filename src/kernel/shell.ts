@@ -26,9 +26,10 @@ import { clampRatio, isNarrow, isPaneSide, MIN_SPLIT_AREA_PX } from "./layout-po
 import { fadeOutOverlay, renderFatalStartupInto } from "./fatal.js";
 import { browserAttentionSinks, createAttention, type AttentionSurface } from "./attention.js";
 import { createRegions, type Regions } from "./regions.js";
-import { createAnnouncer, createTablist, type Announcer, type PaneTablist } from "./a11y.js";
+import { createTablist, type PaneTablist } from "./a11y.js";
 import { createSplitHandle, type SplitHandle } from "./split-handle.js";
 import { windowOf } from "./realm.js";
+import { consumerCall } from "./consumer-call.js";
 import { createKeyboardInsets } from "../viewport.js";
 import type {
   AttentionOptions,
@@ -235,7 +236,6 @@ function createShellInto(
 
   const shellRoot = root;
   let shellRegions: Regions | null = null;
-  let announcer: Announcer | null = null;
   if (splitEnabled) {
     // Written here AND by each kernel on its pane root: `.wt-root` redeclares
     // every token, so a theme written only here would be reset at the pane.
@@ -261,11 +261,6 @@ function createShellInto(
     shellRegions = regions;
     held.push(() => {
       regions.destroy();
-    });
-    const shellAnnouncer = createAnnouncer(shellRoot);
-    announcer = shellAnnouncer;
-    held.push(() => {
-      shellAnnouncer.destroy();
     });
   }
   const paneOpts: CreateTerminalOptions = splitEnabled ? { ...opts, layout: "container" } : opts;
@@ -657,6 +652,12 @@ function createShellInto(
       syncFocusReach(slot);
     }
   }
+  // A handler may destroy() mid-transition, as onFatalError can while open builds the second pane.
+  function speak(message: string): void {
+    if (!destroyed) {
+      consumerCall("announce", () => opts.announce?.(message));
+    }
+  }
   const anyShown = (): boolean => builtPanes().some((p) => p.state() === "shown");
   /** Move selection to `side`, whatever that pane's state: the one transition
    *  every indicator, listener and the record follow. */
@@ -668,7 +669,7 @@ function createShellInto(
     selectedSide = side;
     paintTitle();
     syncSelection();
-    announcer?.announce(side === "left" ? "Left terminal selected" : "Right terminal selected");
+    speak(side === "left" ? "Left terminal selected" : "Right terminal selected");
     for (const cb of [...selectionListeners]) {
       cb(side);
     }
@@ -678,6 +679,9 @@ function createShellInto(
   // may rest on the empty pane the replacement is headed for, so the handle faces
   // where the new tab will land.
   function select(side: PaneSide): boolean {
+    if (destroyed) {
+      return false;
+    }
     const state = paneAt(side)?.state();
     if (state !== "shown" && !(state === "empty" && !anyShown())) {
       return false;
@@ -1205,7 +1209,7 @@ function createShellInto(
     if (slideMs > 0) {
       beginOpening(slideMs);
     }
-    announcer?.announce("Split open");
+    speak("Split open");
     firePanesChange();
     fireSplitChange();
     return true;
@@ -1253,7 +1257,7 @@ function createShellInto(
     if (!animated) {
       tail();
     }
-    announcer?.announce("Split closed");
+    speak("Split closed");
     firePanesChange();
     fireSplitChange();
   }

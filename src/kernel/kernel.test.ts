@@ -3,10 +3,12 @@ import { userEvent } from "vitest/browser";
 import type * as Engine from "@cplieger/web-terminal-engine";
 import { STARTUP_FAILURE_COPY } from "./startup-copy.js";
 import { mountTerminal } from "../test-helpers/mount.js";
+import { recordingSurfaces } from "../test-helpers/surfaces.js";
 import { destroyMounted } from "../test-helpers/mounted-registry.js";
 import { clipboard } from "../features/clipboard.js";
 import { softKeyboard } from "../features/tabs/test-helpers/paint.js";
 import type {
+  CreateTerminalOptions,
   TerminalContext,
   TerminalFeature,
   TerminalHandle,
@@ -311,13 +313,14 @@ describe("process exit (the engine's definitive 4001 close)", () => {
           return { teardown: () => undefined };
         },
       };
-      await mountTerminal(root, { features: () => [watcher] });
+      const surfaces = recordingSurfaces();
+      await mountTerminal(root, { features: () => [watcher], ...surfaces.options });
       await tick();
 
       fake.callbacks().onProcessExit?.({ code: 4001, reason });
 
       expect(seen).toContain("ended");
-      expect(root.querySelector(".wt-toast")?.textContent).toBe(words);
+      expect(surfaces.shownToast()).toBe(words);
     },
   );
 
@@ -325,13 +328,13 @@ describe("process exit (the engine's definitive 4001 close)", () => {
     ["a process that ran", { code: 4001, reason: "" }],
     ["a session the server does not know", { code: 4004, reason: "unknown session" }],
   ])("shows no start failure for %s", async (_what, close) => {
-    const root = rootIn();
-    await mountTerminal(root);
+    const surfaces = recordingSurfaces();
+    await mountTerminal(rootIn(), surfaces.options);
     await tick();
 
     fake.callbacks().onProcessExit?.(close);
 
-    expect(root.querySelector(".wt-toast")?.textContent ?? "").toBe("");
+    expect(surfaces.toastMessages()).toEqual([]);
   });
 
   it("dismisses the loading overlay and emits 'incompatible' on wire refusal", async () => {
@@ -2730,15 +2733,15 @@ describe("the built-in features follow the terminal's own document", () => {
 
   it("toasts a native copy raised in the frame, and not one raised in the importing page", async () => {
     const second = secondDocument();
-    await mountTerminal(second.root, { features: () => [clipboard()] });
+    const surfaces = recordingSurfaces();
+    await mountTerminal(second.root, { features: () => [clipboard()], ...surfaces.options });
     selectInFrame(second, "copy me");
-    const toast = second.root.querySelector(".wt-toast");
 
     document.dispatchEvent(new Event("copy", { bubbles: true }));
-    expect(toast?.textContent).toBe("");
+    expect(surfaces.toastMessages()).toEqual([]);
 
     second.doc.dispatchEvent(new second.win.Event("copy", { bubbles: true }));
-    expect(toast?.textContent).toBe("Copied");
+    expect(surfaces.toastMessages()).toEqual(["Copied"]);
   });
 
   it("dismisses the context menu on a click in the frame and keeps it for a click on the menu", async () => {
@@ -3188,21 +3191,20 @@ describe("consumer theme overrides", () => {
   });
 });
 
-describe("toast (the kernel-owned shared primitive)", async () => {
-  const toastEl = (root: HTMLElement): HTMLElement | null =>
-    root.querySelector<HTMLElement>(".wt-toast");
-
-  async function withToast(): Promise<{ root: HTMLElement; ctx: TerminalContext }> {
+describe("toast and announce (forwarded to the consumer's options)", () => {
+  async function withProbe(
+    opts: CreateTerminalOptions,
+  ): Promise<{ root: HTMLElement; ctx: TerminalContext }> {
     const root = rootIn();
     let captured: TerminalContext | undefined;
     const probe: TerminalFeature<void> = {
-      name: "toast-probe",
+      name: "surface-probe",
       setup(ctx) {
         captured = ctx;
         return { teardown: () => undefined };
       },
     };
-    await mountTerminal(root, { features: () => [probe] });
+    await mountTerminal(root, { features: () => [probe], ...opts });
     await tick();
     if (captured === undefined) {
       throw new Error("the probe feature never ran");
@@ -3210,67 +3212,67 @@ describe("toast (the kernel-owned shared primitive)", async () => {
     return { root, ctx: captured };
   }
 
-  it("announces itself to assistive tech as a status, not an alert", async () => {
-    // role="status" is polite: a toast is confirmation of something the user just
-    // did, so it must not interrupt what a screen reader is currently saying.
-    const { root } = await withToast();
-    expect(toastEl(root)?.getAttribute("role")).toBe("status");
+  it("raises a feature's toast through the option, its duration left to the consumer", async () => {
+    const surfaces = recordingSurfaces();
+    const { ctx } = await withProbe(surfaces.options);
+
+    ctx.toast("Copied");
+
+    expect(surfaces.toasts).toEqual([
+      { message: "Copied", ms: undefined, sticky: undefined, updates: [], dismissed: false },
+    ]);
   });
 
-  it("shows the message, then hides and clears it when the window expires", async () => {
-    const { root, ctx } = await withToast();
-    vi.useFakeTimers();
-    try {
-      ctx.toast("Copied");
-      expect(toastEl(root)?.textContent).toBe("Copied");
-      expect(toastEl(root)?.classList.contains("visible")).toBe(true);
+  it("passes a caller's own duration through", async () => {
+    const surfaces = recordingSurfaces();
+    const { ctx } = await withProbe(surfaces.options);
 
-      vi.advanceTimersByTime(3000);
+    ctx.toast("Brief", 500);
 
-      expect(toastEl(root)?.classList.contains("visible")).toBe(false);
-      // Cleared as well as hidden: the element stays in the DOM under role=status,
-      // and leftover text is announced again by some screen readers on the next
-      // mutation.
-      expect(toastEl(root)?.textContent).toBe("");
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(surfaces.toasts.map((t) => [t.message, t.ms])).toEqual([["Brief", 500]]);
   });
 
-  it("restarts the window on a second toast instead of letting the first one hide it", async () => {
-    // Without the clearTimeout the FIRST toast's timer still fires on its original
-    // schedule and blanks the second message early — the more toasts, the shorter
-    // each one lasts.
-    const { root, ctx } = await withToast();
-    vi.useFakeTimers();
-    try {
-      ctx.toast("First");
-      vi.advanceTimersByTime(2500);
-      ctx.toast("Second");
+  it("speaks a feature's announcement through the option, with its politeness", async () => {
+    const surfaces = recordingSurfaces();
+    const { ctx } = await withProbe(surfaces.options);
 
-      vi.advanceTimersByTime(2500); // 5000ms since the first, 2500 since the second
-      expect(toastEl(root)?.textContent).toBe("Second");
-      expect(toastEl(root)?.classList.contains("visible")).toBe(true);
+    ctx.announce("Renamed");
+    ctx.announce("Stopped", "assertive");
 
-      vi.advanceTimersByTime(500);
-      expect(toastEl(root)?.classList.contains("visible")).toBe(false);
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(surfaces.spoken).toEqual([
+      { message: "Renamed", politeness: undefined },
+      { message: "Stopped", politeness: "assertive" },
+    ]);
   });
 
-  it("honours a caller's own duration", async () => {
-    const { root, ctx } = await withToast();
-    vi.useFakeTimers();
-    try {
-      ctx.toast("Brief", 500);
-      vi.advanceTimersByTime(499);
-      expect(toastEl(root)?.classList.contains("visible")).toBe(true);
-      vi.advanceTimersByTime(1);
-      expect(toastEl(root)?.classList.contains("visible")).toBe(false);
-    } finally {
-      vi.useRealTimers();
-    }
+  it("still ends a session that could not start when the toast handler throws", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const ended = vi.fn();
+    await withProbe({
+      onSessionEnded: ended,
+      toast: () => {
+        throw new Error("handler broke");
+      },
+    });
+
+    fake.callbacks().onProcessExit?.({ code: 4001, reason: "start_failed" });
+
+    expect(ended).toHaveBeenCalledTimes(1);
+    expect(logged).toHaveBeenCalledWith("web-terminal-ui: toast handler failed", expect.any(Error));
+  });
+
+  it("with neither option, raises nothing and builds no toast or live region", async () => {
+    const { root, ctx } = await withProbe({});
+
+    ctx.toast("Copied");
+    ctx.announce("Renamed", "assertive");
+    fake.callbacks().onProcessExit?.({ code: 4001, reason: "start_failed" });
+
+    expect(
+      root.querySelector("[aria-live]:not([aria-live=off]), [role=status], [role=alert]"),
+    ).toBeNull();
+    expect(root.textContent).not.toContain("Copied");
+    expect(root.textContent).not.toContain("Could not start the terminal");
   });
 });
 
