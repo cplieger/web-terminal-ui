@@ -9,7 +9,7 @@ import { MAX_PINNED_NAME, baseLabel, hasPinnedName, sanitizePinnedName } from ".
 import type { Labelled } from "./model.js";
 import { tabs } from "./index.js";
 import { mountTerminal } from "../../test-helpers/mount.js";
-import { shortAnnounced, shortenReannounce } from "../../test-helpers/delays.js";
+import { recordingSurfacesFor, surfacesOf } from "../../test-helpers/surfaces.js";
 import type { TerminalHandle } from "../../kernel/types.js";
 
 // --- Pure model pieces (no DOM) ---
@@ -137,7 +137,10 @@ async function until(pred: () => boolean, tries = 30): Promise<void> {
 
 async function mount(root: HTMLElement): Promise<void> {
   document.body.appendChild(root);
-  term = await mountTerminal(root, { features: () => [tabs()] });
+  term = await mountTerminal(root, {
+    features: () => [tabs()],
+    ...recordingSurfacesFor(root).options,
+  });
   await until(() => root.querySelectorAll(".wt-tab").length === listBody.length);
 }
 
@@ -335,7 +338,7 @@ describe("inline rename", () => {
     // reload is worse than a visible failure.
     await until(() => labels(root)[0] === "New tab");
     expect(labels(root)[0]).toBe("New tab");
-    expect(root.textContent).toContain("Could not save the terminal name");
+    expect(surfacesOf(root).toastMessages()).toContain("Could not save the terminal name");
   });
 
   it("does not roll back when a newer change superseded the failed one", async () => {
@@ -393,7 +396,7 @@ describe("inline rename", () => {
     ];
     await until(() => labels(root)[0] === "New tab", 20);
     expect(labels(root)[0]).toBe("New tab");
-    expect(root.textContent).toContain("Could not save the terminal name");
+    expect(surfacesOf(root).toastMessages()).toContain("Could not save the terminal name");
   });
 
   it("stands the chip's own handlers down while editing", async () => {
@@ -523,10 +526,8 @@ describe("inline rename", () => {
   });
 
   it("closes the screen-reader narrative on a no-op commit", async () => {
-    await shortenReannounce();
     const root = document.createElement("div");
     await mount(root);
-    const live = root.querySelector<HTMLElement>('[aria-live="polite"]');
     item(openMenu(root, 0), "Rename\u2026")?.click();
     const input = field(root);
     if (!input) {
@@ -534,11 +535,8 @@ describe("inline rename", () => {
     }
     // Enter with the field untouched changes nothing, but must still say so:
     // "Renaming X" followed by silence is indistinguishable from a stuck editor.
-    // The announcer clears the region synchronously and re-sets it after ~100ms
-    // (so repeats re-announce), so the message needs the timer to land.
     pressEnter(input);
-    await shortAnnounced();
-    expect(live?.textContent).toContain("Rename finished, keeping New tab");
+    expect(surfacesOf(root).lastSpoken()).toContain("Rename finished, keeping New tab");
     expect(fetchMock.mock.calls.some((c) => String(c[0]).includes("/pinned-title"))).toBe(false);
   });
 

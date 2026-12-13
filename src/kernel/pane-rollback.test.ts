@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
 import { mountTerminal } from "../test-helpers/mount.js";
-import { shortenReannounce } from "../test-helpers/delays.js";
+import { recordingSurfaces, type Surfaces } from "../test-helpers/surfaces.js";
 import type {
   TerminalContext,
   TerminalFeature,
@@ -303,16 +303,6 @@ const FAULTS: Fault[] = [
 /** The faults past the engine step, the ones with an engine to dispose. */
 const pastEngine = (fault: Fault): number =>
   fault === "resize-observer" || fault === "engine" ? 0 : 1;
-/** The polite region the shell announces "Split open" through re-sets on a
- *  timer; once the text has landed, a pending timeout is nobody's but a leak's. */
-async function announced(root: HTMLElement, text: string): Promise<void> {
-  const region = root.querySelector(':scope > [aria-live="polite"]');
-  for (let i = 0; i < 100 && region?.textContent !== text; i++) {
-    await tick();
-  }
-  expect(region?.textContent).toBe(text);
-}
-
 describe("kernel-init in the first pane", () => {
   for (const fault of FAULTS) {
     it(`a throw at ${fault} releases everything acquired before it, reports kernel-init on the root, rethrows, and frees the document`, async () => {
@@ -369,6 +359,7 @@ function layoutOwner(): TerminalFeature<void> {
 async function mountSplit(
   root: HTMLElement,
   onFatalError: (f: TerminalStartupFailure) => boolean,
+  surfaces?: Surfaces,
 ): Promise<{ term: TerminalHandle; ctx: TerminalContext }> {
   let ctxRef: TerminalContext | undefined;
   const probe: TerminalFeature<void> = {
@@ -383,6 +374,7 @@ async function mountSplit(
     split: true,
     features: () => [layoutOwner(), probe],
     onFatalError,
+    ...surfaces?.options,
   });
   // The first pane's own observers deliver once its box exists; that settle
   // belongs to the healthy terminal, not to the build the ledger watches.
@@ -396,13 +388,17 @@ async function mountSplit(
 describe("kernel-init in the second pane", () => {
   for (const fault of FAULTS) {
     it(`a throw at ${fault} leaves the second pane's root as the recovery surface with nothing acquired, and the split button discards it`, async () => {
-      await shortenReannounce();
       const root = rootIn();
       const seen: TerminalStartupFailure[] = [];
-      const { term, ctx } = await mountSplit(root, (f) => {
-        seen.push(f);
-        return false;
-      });
+      const surfaces = recordingSurfaces();
+      const { term, ctx } = await mountSplit(
+        root,
+        (f) => {
+          seen.push(f);
+          return false;
+        },
+        surfaces,
+      );
       ctx.notifySwitch({ id: "a" });
       const primaryEngine = fake.engines[0];
       const enginesBefore = fake.createTerminalEngine.mock.calls.length;
@@ -410,7 +406,7 @@ describe("kernel-init in the second pane", () => {
       arm(fault, ledger);
 
       expect(term.split?.open()).toBe(true);
-      await announced(root, "Split open");
+      expect(surfaces.lastSpoken()).toBe("Split open");
 
       const right = root.querySelector<HTMLElement>(":scope > .wt-split-pane.wt-side-right");
       expect(right).not.toBeNull();

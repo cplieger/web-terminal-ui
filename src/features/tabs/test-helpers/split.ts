@@ -4,6 +4,7 @@ import { tabs } from "../index.js";
 import type { TabsApi, TabsOptions } from "../index.js";
 import type { PaneLayout } from "../model.js";
 import { mountTerminal } from "../../../test-helpers/mount.js";
+import { recordingSurfacesFor, surfacesOf, type Surfaces } from "../../../test-helpers/surfaces.js";
 import type { EngineFake, FakeEngineRecord } from "../../../test-helpers/fake-engine.js";
 import type {
   CreateTerminalOptions,
@@ -194,8 +195,6 @@ export const settle = (): Promise<void> =>
       requestAnimationFrame(() => setTimeout(r, 0));
     });
   });
-/** The announcer re-sets its live region on a 100 ms timer. */
-export const announced = (): Promise<void> => new Promise((r) => setTimeout(r, 130));
 export async function until(pred: () => boolean, tries = 40): Promise<void> {
   for (let i = 0; i < tries && !pred(); i++) {
     await tick();
@@ -296,6 +295,7 @@ export interface Mounted {
   readonly term: TerminalHandle;
   readonly ctx: TerminalContext;
   readonly api: TabsApi;
+  readonly surfaces: Surfaces;
 }
 
 export interface MountSpec {
@@ -326,9 +326,11 @@ export async function mountTabbed(
     },
   };
   const feature = tabs(spec.tabsOpts);
+  const surfaces = recordingSurfacesFor(root);
   const term = await mountTerminal(root, {
     split: true,
     features: () => [probe, ...(spec.before ?? []), feature, ...(spec.panes?.() ?? [])],
+    ...surfaces.options,
     ...spec.opts,
   });
   await until(() => root.querySelectorAll(".wt-tab").length >= server.list.length);
@@ -338,7 +340,7 @@ export async function mountTabbed(
   if (!ctxRef || !feature.api) {
     throw new Error("tabs never set up");
   }
-  return { root, term, ctx: ctxRef, api: feature.api };
+  return { root, term, ctx: ctxRef, api: feature.api, surfaces };
 }
 
 export const chips = (root: HTMLElement): HTMLElement[] =>
@@ -368,8 +370,7 @@ export const paneRoot = (root: HTMLElement, side: PaneSide): HTMLElement => {
   }
   return el;
 };
-export const politeText = (root: HTMLElement): string =>
-  root.querySelector(':scope > [aria-live="polite"]')?.textContent ?? "";
+export const politeText = (root: HTMLElement): string => surfacesOf(root).lastSpoken();
 export const shown = (ctx: TerminalContext, side: PaneSide): string | null =>
   ctx.shell.pane(side)?.session.id ?? null;
 export const textareaOf = (root: HTMLElement, side: PaneSide): HTMLTextAreaElement => {

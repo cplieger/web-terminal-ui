@@ -8,7 +8,11 @@ import { tabs } from "./index.js";
 import type { PaneLayout } from "./model.js";
 import { mountTerminal } from "../../test-helpers/mount.js";
 import { ackEpoch } from "../../test-helpers/store-epoch.js";
-import { shortAnnounced, shortenReannounce } from "../../test-helpers/delays.js";
+import {
+  recordingSurfaces,
+  recordingSurfacesFor,
+  surfacesOf,
+} from "../../test-helpers/surfaces.js";
 import type { ShellContext, TerminalFeature, TerminalHandle } from "../../kernel/types.js";
 import type { ActivityMonitorApi } from "../activity-monitor.js";
 import type { MobileToolbarApi } from "../mobile-toolbar.js";
@@ -1143,18 +1147,18 @@ describe("tabs feature", () => {
     expect(unrelated.defaultPrevented).toBe(false);
   });
 
-  it("announces a tab move on the polite live region", async () => {
-    await shortenReannounce();
+  it("announces a tab move politely", async () => {
     const root = document.createElement("div");
     document.body.appendChild(root);
-    term = await mountTerminal(root, { features: () => [tabs()] });
+    const surfaces = recordingSurfaces();
+    term = await mountTerminal(root, { features: () => [tabs()], ...surfaces.options });
     await until(() => root.querySelectorAll(".wt-tab").length === 2);
 
     menuItem(openTabMenu(root, 0), "Move right")?.click();
-    // The announcer re-sets the cleared region after a ~100ms timer.
-    await shortAnnounced();
-    const live = root.querySelector('[aria-live="polite"]');
-    expect(live?.textContent).toBe("Moved one to position 2");
+    expect(surfaces.spoken.at(-1)).toEqual({
+      message: "Moved one to position 2",
+      politeness: undefined,
+    });
   });
 
   it("disables 'Close to the right' on the last tab", async () => {
@@ -2097,10 +2101,12 @@ describe("tabs feature: a host that temporarily refuses session creation (503)",
 
     const root = document.createElement("div");
     document.body.appendChild(root);
-    term = await mountTerminal(root, { features: () => [tabs()] });
+    const surfaces = recordingSurfaces();
+    term = await mountTerminal(root, { features: () => [tabs()], ...surfaces.options });
 
-    await until(() => root.textContent?.includes("Restoring sessions") === true, 200);
-    expect(root.textContent).toContain("Restoring sessions, waiting…");
+    await until(() => surfaces.toasts.length > 0, 200);
+    expect(surfaces.toastMessages()).toContain("Restoring sessions, waiting…");
+    expect(surfaces.toastMessages().join("\n")).not.toContain("service starting");
     expect(root.textContent).not.toContain("service starting");
   });
 
@@ -3687,7 +3693,10 @@ describe("tabs reorder preview", () => {
     const root = document.createElement("div");
     document.body.appendChild(root);
     const feature = tabs();
-    term = await mountTerminal(root, { features: () => [feature] });
+    term = await mountTerminal(root, {
+      features: () => [feature],
+      ...recordingSurfacesFor(root).options,
+    });
     await until(() => root.querySelectorAll(".wt-tab").length === count);
     const bar = root.querySelector<HTMLElement>(".wt-tab-bar");
     const surface = root.querySelector<HTMLElement>(".term");
@@ -3708,7 +3717,7 @@ describe("tabs reorder preview", () => {
       surface,
       dt,
       chips,
-      live: () => root.querySelector('[aria-live="polite"]')?.textContent ?? "",
+      live: () => surfacesOf(root).lastSpoken(),
       // The feature's OWN order, which is what a drop commits (syncOrderFromDom writes
       // tabList). Deliberately not localStorage: where an arrangement is PERSISTED is a
       // separate concern with its own tests, and asserting it here couples this suite to
@@ -3997,7 +4006,6 @@ describe("tabs reorder preview", () => {
 
     expect(idsOf(h.root)).toEqual(["one", "two", "three"]);
     expect(dragged?.classList.contains("wt-tab-slotted")).toBe(false);
-    vi.advanceTimersByTime(150);
     expect(h.live()).toBe("");
   });
 
@@ -4079,7 +4087,6 @@ describe("tabs reorder preview", () => {
     expect(idsOf(h.root)).toEqual(["one", "two", "three"]);
     // The model was never written, because only a drop ON the strip writes it.
     expect(h.ids()).toEqual(["s1", "s2", "s3"]);
-    vi.advanceTimersByTime(150);
     expect(h.live()).toBe("Move cancelled");
   });
 
@@ -4102,7 +4109,6 @@ describe("tabs reorder preview", () => {
     // The model never moved at all: commitSlot writes the DOM only, so a cancelled
     // gesture leaves nothing to undo in tabList and nothing to persist downstream.
     expect(h.ids()).toEqual(["s1", "s2", "s3"]);
-    vi.advanceTimersByTime(150);
     expect(h.live()).toBe("Move cancelled");
   });
 
@@ -4117,12 +4123,10 @@ describe("tabs reorder preview", () => {
     h.sweepTo(h.pastEnd);
     vi.advanceTimersByTime(REORDER_REST_MS);
 
-    vi.advanceTimersByTime(150);
     expect(h.live()).toBe("Drop position 2");
 
     // The completed move is announced once, by the release at the pointer.
     dragged?.dispatchEvent(dragAt("drop", h.dt, h.pastEnd));
-    vi.advanceTimersByTime(150);
     expect(h.live()).toBe("Moved one to position 2");
   });
 
@@ -4139,7 +4143,6 @@ describe("tabs reorder preview", () => {
     expect(chips.map(translateOf)).toEqual(["", "", ""]);
     vi.advanceTimersByTime(REORDER_REST_MS * 4);
     expect(idsOf(h.root)).toEqual(["one", "two", "three"]);
-    vi.advanceTimersByTime(150);
     expect(h.live()).toBe("");
   });
 
@@ -4644,38 +4647,43 @@ describe("tabs: the swipe-to-switch hint", () => {
     stubMedia(media);
     const root = document.createElement("div");
     document.body.appendChild(root);
-    term = await mountTerminal(root, { features: () => [tabs()] });
+    term = await mountTerminal(root, {
+      features: () => [tabs()],
+      ...recordingSurfacesFor(root).options,
+    });
     await until(() => root.querySelectorAll(".wt-tab").length === 2);
     return root;
   }
 
   const HINT = "Swipe to switch terminals";
 
-  function toastText(root: HTMLElement): string {
-    return root.querySelector(".wt-toast")?.textContent ?? "";
+  function hints(root: HTMLElement): number {
+    return surfacesOf(root)
+      .toastMessages()
+      .filter((m) => m === HINT).length;
   }
 
   it("greets a coarse-pointer user the first time a second tab exists", async () => {
     const root = await mountHinted({ "(pointer: coarse)": true });
-    expect(toastText(root)).toBe(HINT);
+    expect(hints(root)).toBe(1);
   });
 
   it("stays quiet on a fine-pointer layout, which has no swipe bar", async () => {
     // The desktop strip is what a fine pointer gets; telling that user to swipe
     // names a gesture their UI does not have.
     const root = await mountHinted({ "(pointer: fine)": true });
-    expect(toastText(root)).not.toBe(HINT);
+    expect(hints(root)).toBe(0);
   });
 
   it("does not greet a returning user", async () => {
     localStorage.setItem(SWIPE_HINT_KEY, "1");
     const root = await mountHinted({ "(pointer: coarse)": true });
-    expect(toastText(root)).not.toBe(HINT);
+    expect(hints(root)).toBe(0);
   });
 
   it("remembers that it has greeted, so the next page load does not", async () => {
     const root = await mountHinted({ "(pointer: coarse)": true });
-    expect(toastText(root)).toBe(HINT);
+    expect(hints(root)).toBe(1);
     // The record is what makes it once-ever rather than once-per-load.
     expect(localStorage.getItem(SWIPE_HINT_KEY)).toBe("1");
   });
@@ -4687,13 +4695,9 @@ describe("tabs: the swipe-to-switch hint", () => {
     // read actually throw here — see its comment.
     stubHostileStorage();
     const root = await mountHinted({ "(pointer: coarse)": true });
-    expect(toastText(root)).toBe(HINT);
+    expect(hints(root)).toBe(1);
 
     // A second tab arriving must not re-greet: the latch outlives the failed write.
-    const banner = root.querySelector(".wt-toast");
-    if (banner) {
-      banner.textContent = "";
-    }
     listBody = [
       { id: "s1", title: "one", createdAt: "1", status: "idle" },
       { id: "s2", title: "two", createdAt: "2", status: "idle" },
@@ -4701,7 +4705,7 @@ describe("tabs: the swipe-to-switch hint", () => {
     ];
     root.querySelector<HTMLElement>(".wt-tab-new")?.click();
     await until(() => root.querySelectorAll(".wt-tab").length === 3, 60);
-    expect(toastText(root)).not.toBe(HINT);
+    expect(hints(root)).toBe(1);
   });
 
   it("says nothing while there is only one tab to switch between", async () => {
@@ -4709,9 +4713,12 @@ describe("tabs: the swipe-to-switch hint", () => {
     stubMedia({ "(pointer: coarse)": true });
     const root = document.createElement("div");
     document.body.appendChild(root);
-    term = await mountTerminal(root, { features: () => [tabs()] });
+    term = await mountTerminal(root, {
+      features: () => [tabs()],
+      ...recordingSurfacesFor(root).options,
+    });
     await until(() => root.querySelectorAll(".wt-tab").length === 1);
-    expect(toastText(root)).not.toBe(HINT);
+    expect(hints(root)).toBe(0);
   });
 });
 
@@ -5444,10 +5451,11 @@ describe("tabs: in a second document", () => {
           dispatchEvent: () => false,
         }) as unknown as MediaQueryList,
     });
-    term = await mountTerminal(second.root, { features: () => [tabs()] });
+    const surfaces = recordingSurfaces();
+    term = await mountTerminal(second.root, { features: () => [tabs()], ...surfaces.options });
     await until(() => second.root.querySelectorAll(".wt-tab").length === 2);
 
-    expect(second.root.querySelector(".wt-toast")?.textContent).toBe("Swipe to switch terminals");
+    expect(surfaces.toastMessages()).toEqual(["Swipe to switch terminals"]);
     expect(store.get(SWIPE_HINT_KEY)).toBe("1");
   });
 

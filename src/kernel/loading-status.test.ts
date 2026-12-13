@@ -246,8 +246,8 @@ describe("loading overlay status text", () => {
   it("keeps the announced line off-screen, so the wording is not on screen twice", () => {
     // The visible line and the announced line carry the same sentence at the
     // first threshold. The announced one is a live region's payload, not a
-    // second paragraph, so it is clipped by the same technique the kernel
-    // announcer uses; without that the overlay reads the message twice.
+    // second paragraph, so it is visually clipped; without that the overlay
+    // reads the message twice.
     const o = overlayIn();
     status = attachLoadingStatus(o);
     vi.advanceTimersByTime(INITIAL_DELAY_MS);

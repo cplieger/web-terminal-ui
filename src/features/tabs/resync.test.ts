@@ -7,6 +7,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
+import { surfacesOf } from "../../test-helpers/surfaces.js";
 import type { SessionStatus } from "@cplieger/web-terminal-engine";
 import { fakeMonitor, rootIn, shown, tick, until, type FakeMonitor } from "./test-helpers/split.js";
 import {
@@ -73,7 +74,7 @@ afterEach(() => {
   history.replaceState(null, "", basePath);
 });
 
-const toastText = (root: HTMLElement): string => root.querySelector(".wt-toast")?.textContent ?? "";
+const toastText = (root: HTMLElement): string => surfacesOf(root).shownToast();
 const panes = (m: ScriptedMount): (string | null)[] => [
   shown(m.ctx(), "left"),
   shown(m.ctx(), "right"),

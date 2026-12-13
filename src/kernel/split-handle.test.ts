@@ -1,12 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
 import { mountTerminal } from "../test-helpers/mount.js";
-import {
-  shortAnnounced,
-  shortenReannounce,
-  shortenSettle,
-  shortSettled,
-} from "../test-helpers/delays.js";
+import { shortenSettle, shortSettled } from "../test-helpers/delays.js";
+import { recordingSurfaces, type Surfaces } from "../test-helpers/surfaces.js";
 import { createSplitHandle, type SplitHandleShell } from "./split-handle.js";
 import type {
   CreateTerminalOptions,
@@ -36,10 +32,11 @@ const settle = (): Promise<void> =>
     });
   });
 
-beforeEach(async () => {
+let surfaces: Surfaces;
+beforeEach(() => {
   fake.reset();
   document.body.replaceChildren();
-  await shortenReannounce();
+  surfaces = recordingSurfaces();
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -97,6 +94,7 @@ async function mountSplit(
   const term = await mountTerminal(root, {
     split: true,
     features: () => [layoutOwner(), probe, ...panes()],
+    ...surfaces.options,
     ...extra,
   });
   await tick();
@@ -147,8 +145,6 @@ const paneRoots = (root: HTMLElement): HTMLElement[] =>
 const gridChildren = (root: HTMLElement): Element[] =>
   Array.from(root.children).filter((el) => el.matches(".wt-split-pane, .wt-split-handle"));
 const ratioVar = (root: HTMLElement): string => root.style.getPropertyValue("--wt-split-ratio");
-const politeText = (root: HTMLElement): string =>
-  root.querySelector(':scope > [aria-live="polite"]')?.textContent ?? "";
 const textarea = (pane: HTMLElement | undefined): Element | null | undefined =>
   pane?.querySelector(".term-input");
 
@@ -277,7 +273,7 @@ describe("the separator", () => {
   });
 
   it("faces the selected pane, and focusing it selects nothing and announces nothing", async () => {
-    const { root, ctx, split, handle } = await mountSplit(rootIn(1000));
+    const { ctx, split, handle } = await mountSplit(rootIn(1000));
     ctx.notifySwitch({ id: "a" });
     split.open();
     ctx.notifySwitch({ id: "b" });
@@ -285,16 +281,15 @@ describe("the separator", () => {
     ctx.shell.select("left");
     expect(handle.dataset["faces"]).toBe("left");
     ctx.shell.select("right");
-    await shortAnnounced();
-    expect(politeText(root)).toBe("Right terminal selected");
+    expect(surfaces.lastSpoken()).toBe("Right terminal selected");
+    const spokenBefore = surfaces.spoken.length;
 
     handle.focus();
-    await shortAnnounced();
 
     expect(document.activeElement).toBe(handle);
     expect(ctx.shell.selected()).toBe("right");
     expect(handle.dataset["faces"]).toBe("right");
-    expect(politeText(root)).toBe("Right terminal selected");
+    expect(surfaces.spoken).toHaveLength(spokenBefore);
   });
 
   it("rewrites the bounds on a resize and clamps the value with the var", async () => {

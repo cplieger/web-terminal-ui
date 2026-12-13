@@ -379,11 +379,16 @@ function buildPaneInto(
     narrowObserver.disconnect();
   });
 
+  // A released runtime stays silent: a feature's closure can outlive destroy().
   function speak(message: string, politeness?: "polite" | "assertive"): void {
-    opts.announce?.(message, politeness);
+    if (!destroyed) {
+      opts.announce?.(message, politeness);
+    }
   }
   function toast(message: string, ms?: number): void {
-    opts.toast?.(ms === undefined ? { message } : { message, ms });
+    if (!destroyed) {
+      opts.toast?.(ms === undefined ? { message } : { message, ms });
+    }
   }
   // Stays up while the active session has paste bytes the engine has not sent.
   // Spoken once: a count changing every 250 ms in a live region would talk over

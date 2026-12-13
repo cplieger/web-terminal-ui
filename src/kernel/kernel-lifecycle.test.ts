@@ -11,7 +11,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
 import { INPUT_PLACEHOLDER } from "../input-placeholder.js";
 import { mountTerminal } from "../test-helpers/mount.js";
-import { shortAnnounced, shortenReannounce } from "../test-helpers/delays.js";
+import { recordingSurfaces } from "../test-helpers/surfaces.js";
 import type { SessionRef, TerminalContext, TerminalFeature, TerminalHandle } from "./types.js";
 
 // The library's single navigation call lives in its own module so a test can
@@ -612,71 +612,25 @@ describe("what a teardown owes the primitives the kernel built", () => {
     }
   });
 
-  it("speaks a pane feature's announcement through the pane's polite live region", async () => {
-    await shortenReannounce();
+  it("speaks nothing through the option once the runtime is released", async () => {
     let ctx: TerminalContext | undefined;
-    const root = rootIn();
-    await mountTerminal(root, { features: () => [probeFeature((c) => (ctx = c))] });
+    const surfaces = recordingSurfaces();
+    const handle = await mountTerminal(rootIn(), {
+      features: () => [probeFeature((c) => (ctx = c))],
+      ...surfaces.options,
+    });
     await tick();
-    const polite = root.querySelector<HTMLElement>('[aria-live="polite"]');
-    if (!ctx || !polite) {
+    if (!ctx) {
       throw new Error("the probe feature never ran");
     }
-
     ctx.announce("session ready");
-    await shortAnnounced();
+    handle.destroy();
 
-    expect(polite.textContent).toBe("session ready");
-  });
+    ctx.announce("too late");
+    ctx.toast("too late");
 
-  it("cancels a pending announcement, so a released live region is never written", async () => {
-    // The announcer re-sets its region on a timer (screen readers ignore an
-    // unchanged value), and that timer holds the detached element.
-    let ctx: TerminalContext | undefined;
-    const root = rootIn();
-    const handle = await mountTerminal(root, { features: () => [probeFeature((c) => (ctx = c))] });
-    await tick();
-    const polite = root.querySelector<HTMLElement>('[aria-live="polite"]');
-    if (!ctx || !polite) {
-      throw new Error("the probe feature never ran");
-    }
-    vi.useFakeTimers();
-    try {
-      ctx.announce("session ready");
-      handle.destroy();
-
-      vi.advanceTimersByTime(1000);
-
-      expect(polite.textContent).toBe("");
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("cancels the toast timer, so nothing writes the toast after destroy", async () => {
-    let ctx: TerminalContext | undefined;
-    const root = rootIn();
-    const handle = await mountTerminal(root, { features: () => [probeFeature((c) => (ctx = c))] });
-    await tick();
-    const toast = root.querySelector<HTMLElement>(".wt-toast");
-    if (!ctx || !toast) {
-      throw new Error("the probe feature never ran");
-    }
-    vi.useFakeTimers();
-    try {
-      ctx.toast("Copied");
-      expect(toast.classList.contains("visible")).toBe(true);
-      handle.destroy();
-
-      vi.advanceTimersByTime(10_000);
-
-      // Untouched: the timer that would have hidden it was cancelled with the
-      // runtime, rather than left to fire against a detached element.
-      expect(toast.classList.contains("visible")).toBe(true);
-      expect(toast.textContent).toBe("Copied");
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(surfaces.spoken.map((s) => s.message)).toEqual(["session ready"]);
+    expect(surfaces.toastMessages()).toEqual([]);
   });
 
   it("hands out no feature api once the runtime is released", async () => {

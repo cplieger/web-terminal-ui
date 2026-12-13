@@ -9,6 +9,7 @@ import type { SessionStatus } from "@cplieger/web-terminal-engine";
 import { tabs } from "./index.js";
 import type { PaneLayout } from "./model.js";
 import { mountTerminal } from "../../test-helpers/mount.js";
+import { recordingSurfacesFor, surfacesOf } from "../../test-helpers/surfaces.js";
 import type { TerminalFeature, TerminalHandle } from "../../kernel/types.js";
 import type { ActivityMonitorApi } from "../activity-monitor.js";
 import type { MobileToolbarApi } from "../mobile-toolbar.js";
@@ -230,7 +231,11 @@ async function mount(
   const root = document.createElement("div");
   document.body.appendChild(root);
   const wanted = listBody.length;
-  term = await mountTerminal(root, { ...opts, features: () => feature ?? [tabs()] });
+  term = await mountTerminal(root, {
+    ...opts,
+    features: () => feature ?? [tabs()],
+    ...recordingSurfacesFor(root).options,
+  });
   await until(() => root.querySelectorAll(".wt-tab").length === wanted);
   return {
     root,
@@ -710,13 +715,10 @@ describe("tabs: the expanded/collapsed resting state", () => {
   it("reports the expanded state on the bar row and announces the change", async () => {
     const m = await mount();
     expect(m.current.getAttribute("aria-expanded")).toBe("false");
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
     m.current.click();
     expect(m.current.getAttribute("aria-expanded")).toBe("true");
-    // The announcer re-sets the cleared region after a ~100ms timer.
-    vi.advanceTimersByTime(130);
-    expect(pick(m.root, '[aria-live="polite"]').textContent).toBe("Terminal list expanded");
+    expect(surfacesOf(m.root).lastSpoken()).toBe("Terminal list expanded");
 
     m.current.click();
     expect(m.current.getAttribute("aria-expanded")).toBe("false");

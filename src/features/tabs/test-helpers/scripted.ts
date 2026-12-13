@@ -2,6 +2,7 @@ import { vi, type Mock } from "vitest";
 import { tabs, type TabsApi, type TabsOptions } from "../index.js";
 import type { PaneLayout } from "../model.js";
 import { mountTerminal } from "../../../test-helpers/mount.js";
+import { recordingSurfacesFor, type Surfaces } from "../../../test-helpers/surfaces.js";
 import type {
   CreateTerminalOptions,
   TerminalContext,
@@ -12,6 +13,7 @@ import type {
 export interface ScriptedMount {
   readonly term: TerminalHandle;
   readonly api: TabsApi;
+  readonly surfaces: Surfaces;
   /** The shell context, available once the features set up. */
   ctx(): TerminalContext;
 }
@@ -38,9 +40,11 @@ export async function mountScripted(
     },
   };
   const feature = tabs(spec.tabsOpts);
+  const surfaces = recordingSurfacesFor(root);
   const term = await mountTerminal(root, {
     split: true,
     features: () => [probe, ...(spec.before ?? []), ...(spec.paneFeatures?.() ?? []), feature],
+    ...surfaces.options,
     ...spec.opts,
   });
   for (let i = 0; i < 40 && (ctxRef === undefined || feature.api === undefined); i++) {
@@ -51,7 +55,7 @@ export async function mountScripted(
     throw new Error("tabs never set up");
   }
   const ctx = ctxRef;
-  return { term, api, ctx: () => ctx };
+  return { term, api, surfaces, ctx: () => ctx };
 }
 
 /** One answer of the scripted session server. `hold` keeps it back until the
