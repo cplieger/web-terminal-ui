@@ -54,6 +54,11 @@ describe("activityMonitor: status map + fan-out", () => {
     expect(subscribeStatus.mock.calls[0]?.[0]).toBe("/custom/events");
   });
 
+  it("subscribes to the engine's /api/sessions/events stream when no path is given", async () => {
+    await activityMonitor().setup(ctx);
+    expect(subscribeStatus.mock.calls[0]?.[0]).toBe("/api/sessions/events");
+  });
+
   it("records each session's latest status and returns it from current()", async () => {
     const inst = await activityMonitor().setup(ctx);
     captured(status("s1", { status: "idle" }));

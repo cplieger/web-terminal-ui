@@ -2,6 +2,7 @@
 // reconnect, so the last-known screen paints instantly and the delta arrives
 // after.
 
+import { SESSIONS_PATH } from "@cplieger/web-terminal-engine";
 import type {
   PaneHandle,
   PaneLayoutOwnerRegistration,
@@ -128,9 +129,6 @@ import {
   animateRowOut,
 } from "./switcher.js";
 
-const DEFAULT_API_BASE = "/api/sessions";
-// The mobile switcher is used only on a narrow coarse-pointer device, in EITHER
-// orientation; a big touchscreen and every fine-pointer device get the strip.
 const DEFAULT_POLL_MS = 4000;
 // A PRIVATE drag type, not text/plain: WebKit resolves dropped plain text as a
 // URL and NAVIGATES to it when no handler cancels the drop, so a bare session id
@@ -481,7 +479,7 @@ async function settleSessionSet(
  *  each session's readers have seen is server state too. Teardown removes the chrome and leaves
  *  the sessions running; closing a tab is what kills a process. */
 export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
-  const apiBase = opts.apiBase ?? DEFAULT_API_BASE;
+  const apiBase = opts.apiBase ?? SESSIONS_PATH;
   const presumeReports = opts.presumeReports ?? false;
 
   // The registration must exist on the feature VALUE, read before setup, while

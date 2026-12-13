@@ -7,6 +7,7 @@ import {
   type DeferredInput,
   type KnownEndReason,
   type TerminalEngine,
+  WS_PATH,
 } from "@cplieger/web-terminal-engine";
 import { createComposition } from "../composition.js";
 import { createViewport, type KeyboardInsets } from "../viewport.js";
@@ -48,7 +49,6 @@ const { mapKeyboardEvent, bracketPaste, prepareTextForTerminal } = keyboard;
 
 type GridSize = ReturnType<TerminalEngine["renderer"]["computeSize"]>;
 
-const DEFAULT_WS_PATH = "/ws";
 // The family that carries the CELL METRICS, alone, never --font-mono's list:
 // WebKit settles load() over a list as soon as the FIRST family covering the
 // sample has loaded, so naming the tiling overlay (11 KB, no "M" glyph) would
@@ -314,7 +314,7 @@ function buildPaneInto(
   const acquire = (release: () => void): void => {
     held.push(release);
   };
-  const wsPath = opts.wsPath ?? DEFAULT_WS_PATH;
+  const wsPath = opts.wsPath ?? WS_PATH;
   const fontReady = opts.fontReady ?? DEFAULT_FONT_READY;
   const scrollbackLines = services.scrollbackLines;
   const encoder = new TextEncoder();
