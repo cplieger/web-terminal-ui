@@ -10,7 +10,7 @@ import { selectionTextWithin } from "../kernel/selection.js";
 import type { TerminalFeature } from "../kernel/types.js";
 import { TAP_MAX_MS, TAP_MOVEMENT_PX, isLinkTarget } from "../kernel/gesture.js";
 import type { ClipboardApi } from "./clipboard.js";
-import { createClickSwallow, placeMenuAt } from "./menu-position.js";
+import { MENU_CLICK_SWALLOW_MS, createClickSwallow, placeMenuAt } from "./menu-position.js";
 
 /** Options for the contextMenu feature. Pass the SAME clipboard feature value
  *  the composition includes, not a second `clipboard()` call: `ctx.use` resolves
@@ -63,7 +63,7 @@ export function contextMenu(opts: ContextMenuOptions = {}): TerminalFeature {
       // Computed once: may a touch contextmenu be cancelled (see isAppleTouchDevice).
       const appleTouch = isAppleTouchDevice(win.navigator);
       // Swallows the trailing click a touch long-press emits on release.
-      const swallow = createClickSwallow(win);
+      const swallow = createClickSwallow(win, MENU_CLICK_SWALLOW_MS);
 
       // The in-flight single-finger press, all of it read at `touchend`.
       // pressLive goes false the moment the gesture stops being a candidate (a

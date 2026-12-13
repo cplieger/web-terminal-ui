@@ -52,6 +52,13 @@ export function noteRestSample(rest: RestState, pos: number, now: number): boole
   return !moved && now - rest.movedAt >= REORDER_STILL_MS;
 }
 
+/** How long (ms) after the release of a non-mouse drag that moved the strip
+ *  swallows the one click that release fires. A ceiling, not a delay: the first
+ *  click or the next press ends it. It is armed after the drop's synchronous
+ *  commit, so the commit's own time does not count, and it stays under a
+ *  deliberate second tap. */
+export const DROP_CLICK_SWALLOW_MS = 350;
+
 /** How long a press must hold, and how far it may stray meanwhile, to become a drag. */
 export interface DragActivation {
   readonly holdMs: number;

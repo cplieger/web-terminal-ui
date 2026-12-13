@@ -14,6 +14,7 @@ import {
   until,
   type FakeSessionServer,
 } from "./test-helpers/split.js";
+import { pick } from "./strip.js";
 
 const fake = await vi.hoisted(async () => {
   const { createEngineFake } = await import("../../test-helpers/fake-engine.js");
@@ -535,6 +536,73 @@ describe("a touch drag along the strip", () => {
     chipOf(root, "two").click();
 
     expect(activeLabels(root)).toEqual(["one"]);
+  });
+
+  // The swallow reads performance.now, which the suite's fake timers leave real,
+  // so these stub it: the release at 1000, a click 349 or 350 ms later.
+  it.each([
+    [1349, ["one"]],
+    [1350, ["two"]],
+  ])("a release click at %i ms is swallowed until 350 ms have passed", async (at, active) => {
+    const root = await mountStrip();
+    const to = pastChip(root, "three");
+
+    liftAndDrag(root, "two", to);
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+    pointer("pointerup", chipOf(root, "two"), to.x, to.y);
+    now.mockReturnValue(at);
+    chipOf(root, "two").click();
+    now.mockRestore();
+
+    expect(activeLabels(root)).toEqual(active);
+  });
+
+  it("swallows the click a cancelled moved drag still delivers", async () => {
+    const root = await mountStrip();
+    const to = pastChip(root, "three");
+
+    liftAndDrag(root, "two", to);
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+    pointer("pointercancel", chipOf(root, "two"), to.x, to.y);
+    chipOf(root, "two").click();
+    now.mockRestore();
+
+    expect(activeLabels(root)).toEqual(["one"]);
+  });
+
+  it("lets the click of a cancelled unmoved press switch tabs", async () => {
+    const root = await mountStrip();
+    const chip = chipOf(root, "two");
+    const at = centre(chip);
+
+    pointer("pointerdown", chip, at.x, at.y);
+    vi.advanceTimersByTime(150);
+    pointer("pointercancel", chip, at.x, at.y);
+    chip.click();
+
+    expect(activeLabels(root)).toEqual(["two"]);
+  });
+
+  it.each([
+    ["the new-terminal button", (root: HTMLElement): HTMLElement => pick(root, ".wt-tab-new")],
+    ["a chip under the mouse", (root: HTMLElement): HTMLElement => chipOf(root, "three")],
+  ])("lets a press on %s through when the release delivered no click", async (_name, target) => {
+    const root = await mountStrip();
+    const to = pastChip(root, "three");
+    liftAndDrag(root, "two", to);
+    const now = vi.spyOn(performance, "now").mockReturnValue(1000);
+    pointer("pointerup", chipOf(root, "two"), to.x, to.y);
+    const el = target(root);
+    const at = centre(el);
+    const reached = vi.fn();
+    el.addEventListener("click", reached);
+
+    pointer("pointerdown", el, at.x, at.y, { pointerId: 2, pointerType: "mouse" });
+    pointer("pointerup", el, at.x, at.y, { pointerId: 2, pointerType: "mouse" });
+    el.click();
+    now.mockRestore();
+
+    expect(reached).toHaveBeenCalledOnce();
   });
 
   it("lets the next tap through when the drop's own release delivered no click", async () => {

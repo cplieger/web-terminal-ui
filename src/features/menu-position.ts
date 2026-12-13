@@ -16,28 +16,29 @@ const FLIP_GAP = 16;
  *  clicked away" — the classic contextmenu-then-touchend race. Swallow document
  *  clicks for this window after a touch-opened menu. 350ms comfortably covers
  *  the release without eating a deliberate follow-up tap. */
-const SWALLOW_MS = 350;
+export const MENU_CLICK_SWALLOW_MS = 350;
 
-/** The two halves a point-anchored menu needs to survive the
- *  contextmenu-then-touchend race. */
+/** A window after a gesture's release in which the click that release fires
+ *  is not read as a new click. */
 interface ClickSwallow {
-  /** Start the swallow window. Call on the RELEASE edge of the opening touch,
-   *  not when the menu opens: the window is a fixed 350 ms from here, so armed
-   *  mid-press it only covers a release that comes within 350 ms. Touch only: a
-   *  mouse right-click emits no trailing click, and swallowing there would eat a
-   *  genuine dismiss. */
+  /** Start the swallow window. Call on the RELEASE edge of the gesture, not
+   *  when it starts: the window is a fixed length from here, so armed mid-press
+   *  it only covers a release that comes within it. */
   arm: () => void;
-  /** Whether a click arriving now is the opening gesture's own release; the
-   *  first guard in the outside-click dismiss. */
+  /** Whether a click arriving now is the gesture's own release. */
   swallowing: () => boolean;
 }
 
-/** Build a swallow on `win`'s clock, the clock the menu's document runs on. */
-export function createClickSwallow(win: Pick<Window, "performance">): ClickSwallow {
+/** Build a swallow of `windowMs` on `win`'s clock, the clock the gesture's
+ *  document runs on. */
+export function createClickSwallow(
+  win: Pick<Window, "performance">,
+  windowMs: number,
+): ClickSwallow {
   let until = 0;
   return {
     arm: (): void => {
-      until = win.performance.now() + SWALLOW_MS;
+      until = win.performance.now() + windowMs;
     },
     swallowing: (): boolean => win.performance.now() < until,
   };
