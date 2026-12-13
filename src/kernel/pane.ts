@@ -14,7 +14,7 @@ import { INPUT_PLACEHOLDER, resetToPlaceholder } from "../input-placeholder.js";
 import { createBus } from "./bus.js";
 import { TAP_MAX_MS, TAP_MOVEMENT_PX, isLinkTarget } from "./gesture.js";
 import { createRegions } from "./regions.js";
-import { createAnnouncer, createPaneTablist, type PaneTablist } from "./a11y.js";
+import { createPaneTablist, type PaneTablist } from "./a11y.js";
 import { createConnState } from "./conn-state.js";
 import { selectionTextWithin } from "./selection.js";
 import { isShortcutLetter } from "./shortcut-letter.js";
@@ -58,7 +58,6 @@ const DEFAULT_FONT_READY = '14px "Monaspace Neon NF"';
 // block buys; once the engine has painted the fallback, the cell on screen IS
 // the fallback cell.
 const FONT_READY_TIMEOUT_MS = 3000;
-const TOAST_MS = 3000;
 
 /** This UI's words for each end reason the engine documents (its
  *  error-codes.json); any other reason, a newer server's, gets
@@ -365,10 +364,6 @@ function buildPaneInto(
   acquire(() => {
     bus.clear();
   });
-  const announcer = createAnnouncer(root);
-  acquire(() => {
-    announcer.destroy();
-  });
   services.registerTablist(createPaneTablist(outputEl));
 
   // Narrow = compact in EITHER dimension: skinny (a portrait phone, a narrow
@@ -384,58 +379,35 @@ function buildPaneInto(
     narrowObserver.disconnect();
   });
 
-  const toastEl = doc.createElement("div");
-  toastEl.className = "wt-toast";
-  toastEl.setAttribute("role", "status");
-  regions.region("banner", "toast").appendChild(toastEl);
-  let toastTimer: number | null = null;
-  let pasteProgressShown = false;
-  function hideToast(): void {
-    toastEl.classList.remove("visible");
-    toastEl.textContent = "";
+  function speak(message: string, politeness?: "polite" | "assertive"): void {
+    opts.announce?.(message, politeness);
   }
-  function showToast(message: string): void {
-    if (toastTimer !== null) {
-      win.clearTimeout(toastTimer);
-      toastTimer = null;
-    }
-    toastEl.textContent = message;
-    toastEl.classList.add("visible");
-  }
-  function toast(message: string, ms = TOAST_MS): void {
-    pasteProgressShown = false;
-    toastEl.removeAttribute("aria-live");
-    showToast(message);
-    toastTimer = win.setTimeout(() => {
-      toastTimer = null;
-      hideToast();
-    }, ms);
+  function toast(message: string, ms?: number): void {
+    opts.toast?.(ms === undefined ? { message } : { message, ms });
   }
   // Stays up while the active session has paste bytes the engine has not sent.
   // Spoken once: a count changing every 250 ms in a live region would talk over
   // the program.
+  let pasteProgress: ReturnType<NonNullable<CreateTerminalOptions["toast"]>> | undefined;
+  let pasteProgressShown = false;
   function showPasteProgress(bytes: number): void {
     if (bytes === 0) {
-      if (pasteProgressShown) {
-        pasteProgressShown = false;
-        toastEl.removeAttribute("aria-live");
-        hideToast();
-      }
+      pasteProgressShown = false;
+      pasteProgress?.dismiss();
+      pasteProgress = undefined;
       return;
     }
     const message = `Pasting: ${String(Math.ceil(bytes / 1024))} KB left. Ctrl+C or Escape cancels`;
-    if (!pasteProgressShown) {
-      pasteProgressShown = true;
-      toastEl.setAttribute("aria-live", "off");
-      announcer.announce(message, "polite");
+    if (pasteProgressShown) {
+      pasteProgress?.update(message);
+      return;
     }
-    showToast(message);
+    pasteProgressShown = true;
+    speak(message, "polite");
+    pasteProgress = opts.toast?.({ message, sticky: true });
   }
   acquire(() => {
-    if (toastTimer !== null) {
-      win.clearTimeout(toastTimer);
-      toastTimer = null;
-    }
+    showPasteProgress(0);
   });
 
   const reportError = (feature: string, err: unknown): void => {
@@ -1598,9 +1570,7 @@ function buildPaneInto(
         return host.use(feature) as A | undefined;
       },
       toast,
-      announce: (message, politeness) => {
-        announcer.announce(message, politeness);
-      },
+      announce: speak,
       loadingReason: (message) => {
         services.loading.reason(message);
       },
@@ -1703,9 +1673,7 @@ function buildPaneInto(
     connectionInitiated: () => connectionInitiated,
     isDestroyed: () => destroyed,
     toast,
-    announce: (message, politeness) => {
-      announcer.announce(message, politeness);
-    },
+    announce: speak,
     paste,
     addInputTransform(fn) {
       inputTransforms.push(fn);

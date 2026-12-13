@@ -26,7 +26,7 @@ import { clampRatio, isNarrow, isPaneSide, MIN_SPLIT_AREA_PX } from "./layout-po
 import { fadeOutOverlay, renderFatalStartupInto } from "./fatal.js";
 import { browserAttentionSinks, createAttention, type AttentionSurface } from "./attention.js";
 import { createRegions, type Regions } from "./regions.js";
-import { createAnnouncer, createTablist, type Announcer, type PaneTablist } from "./a11y.js";
+import { createTablist, type PaneTablist } from "./a11y.js";
 import { createSplitHandle, type SplitHandle } from "./split-handle.js";
 import { windowOf } from "./realm.js";
 import { createKeyboardInsets } from "../viewport.js";
@@ -235,7 +235,6 @@ function createShellInto(
 
   const shellRoot = root;
   let shellRegions: Regions | null = null;
-  let announcer: Announcer | null = null;
   if (splitEnabled) {
     // Written here AND by each kernel on its pane root: `.wt-root` redeclares
     // every token, so a theme written only here would be reset at the pane.
@@ -261,11 +260,6 @@ function createShellInto(
     shellRegions = regions;
     held.push(() => {
       regions.destroy();
-    });
-    const shellAnnouncer = createAnnouncer(shellRoot);
-    announcer = shellAnnouncer;
-    held.push(() => {
-      shellAnnouncer.destroy();
     });
   }
   const paneOpts: CreateTerminalOptions = splitEnabled ? { ...opts, layout: "container" } : opts;
@@ -668,7 +662,7 @@ function createShellInto(
     selectedSide = side;
     paintTitle();
     syncSelection();
-    announcer?.announce(side === "left" ? "Left terminal selected" : "Right terminal selected");
+    opts.announce?.(side === "left" ? "Left terminal selected" : "Right terminal selected");
     for (const cb of [...selectionListeners]) {
       cb(side);
     }
@@ -1205,7 +1199,7 @@ function createShellInto(
     if (slideMs > 0) {
       beginOpening(slideMs);
     }
-    announcer?.announce("Split open");
+    opts.announce?.("Split open");
     firePanesChange();
     fireSplitChange();
     return true;
@@ -1253,7 +1247,7 @@ function createShellInto(
     if (!animated) {
       tail();
     }
-    announcer?.announce("Split closed");
+    opts.announce?.("Split closed");
     firePanesChange();
     fireSplitChange();
   }

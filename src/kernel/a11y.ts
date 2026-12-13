@@ -1,10 +1,7 @@
-// Kernel-owned accessibility primitives: one polite and one assertive live
-// region so features never spawn competing aria-live regions, and one
-// tablist/tabpanel controller wired on the kernel's output surface so `tabs`
-// gets the ARIA seam without crossing into kernel-owned DOM.
+// Kernel-owned tablist/tabpanel controller wired on the kernel's output surface
+// so `tabs` gets the ARIA seam without crossing into kernel-owned DOM.
 
 import type { PaneSide, TablistController, TabHandle } from "./types.js";
-import { windowOf } from "./realm.js";
 
 /** Visually-hidden style applied inline so it holds without external CSS
  *  (tests run without the stylesheet). Standard sr-only clip technique. */
@@ -19,74 +16,6 @@ function hideVisually(el: HTMLElement): void {
   s.clipPath = "inset(50%)";
   s.whiteSpace = "nowrap";
   s.border = "0";
-}
-
-export interface Announcer {
-  announce(message: string, politeness?: "polite" | "assertive"): void;
-  destroy(): void;
-}
-
-/** Delay before a cleared live region is re-set with the new message (ms).
- *  Long enough for assistive tech to register the clear and the set as two
- *  distinct mutations (a sub-frame gap is not). */
-let REANNOUNCE_DELAY_MS = 100;
-
-/** @internal Test seam: re-set every later announcement after `ms`; returns the
- *  previous value so the caller can restore it. */
-// deadset:ignore DS1102 -- the browser tests shorten the re-announce delay so they need not wait out the real one
-export function setReannounceDelayMs(ms: number): number {
-  const previous = REANNOUNCE_DELAY_MS;
-  REANNOUNCE_DELAY_MS = ms;
-  return previous;
-}
-
-/** Build the single pair of live regions inside root. */
-export function createAnnouncer(root: HTMLElement): Announcer {
-  const doc = root.ownerDocument;
-  const win = windowOf(doc);
-  const polite = doc.createElement("div");
-  polite.setAttribute("aria-live", "polite");
-  polite.setAttribute("aria-atomic", "true");
-  hideVisually(polite);
-  const assertive = doc.createElement("div");
-  assertive.setAttribute("aria-live", "assertive");
-  assertive.setAttribute("aria-atomic", "true");
-  hideVisually(assertive);
-  root.append(polite, assertive);
-
-  // Pending re-set timers, one per region, so a rapid follow-up announcement
-  // replaces the pending one instead of interleaving with it.
-  const timers = new Map<HTMLElement, number>();
-
-  function announce(message: string, politeness: "polite" | "assertive" = "polite"): void {
-    const el = politeness === "assertive" ? assertive : polite;
-    // Clear then re-set after a short (~100ms) TIMER so a repeat of the same
-    // message is re-announced: screen readers ignore an unchanged live-region
-    // value, and a sub-frame gap (the previous requestAnimationFrame
-    // approach, ~16ms) is too fast for some assistive tech to register two
-    // distinct mutations — the same rationale ui-primitives' announce()
-    // documents for its shared region.
-    el.textContent = "";
-    win.clearTimeout(timers.get(el));
-    timers.set(
-      el,
-      win.setTimeout(() => {
-        timers.delete(el);
-        el.textContent = message;
-      }, REANNOUNCE_DELAY_MS),
-    );
-  }
-
-  function destroy(): void {
-    for (const t of timers.values()) {
-      win.clearTimeout(t);
-    }
-    timers.clear();
-    polite.remove();
-    assertive.remove();
-  }
-
-  return { announce, destroy };
 }
 
 let panelSeq = 0;

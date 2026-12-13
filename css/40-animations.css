@@ -10,23 +10,6 @@
    kill-switch in 01-scope.css. Keeping the chrome-surface motion in one file is the
    design-system seam for "does this chrome animate, and how". */
 
-/* Fade the toast OUT on hide (display allow-discrete holds display:block for
-   the fade, then flips to display:none). It appears INSTANTLY on show: a
-   transition out of display:none does not animate without a matching
-   @starting-style rule (none is defined in css/), so opacity snaps 0->1 on
-   show. Only the toast sets opacity in its base and
-   .visible rules, so only it can interpolate. The other transient surfaces
-   (connection banner, scroll-to-bottom, context menu, tab menu) toggle `display`
-   only and never set opacity, so they are intentionally not listed here: a
-   shared opacity transition would be inert while the `display allow-discrete`
-   half held them fully visible for --dur-standard before popping out on hide.
-   They show and hide instantly. */
-:where(.wt-root.wt-animate) .wt-toast {
-  transition:
-    opacity var(--dur-standard) var(--ease-standard),
-    display var(--dur-standard) allow-discrete;
-}
-
 /* Tab chrome micro-transitions (hover/active colour shifts, and a chip's hand-off
    into the reorder drop slot). border-color rides along because the slot IS a
    border-colour change plus a dashed style (30-tabs.css): without it the chip

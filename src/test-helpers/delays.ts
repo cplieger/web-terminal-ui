@@ -5,8 +5,6 @@
 import { onTestFinished } from "vitest";
 
 const SHORT_SETTLE_MS = 20;
-/** Long enough that the clear and the set stay two mutations a frame apart. */
-const SHORT_REANNOUNCE_MS = 10;
 
 function restoreOnce(apply: () => void): () => void {
   let done = false;
@@ -39,18 +37,4 @@ export function shortSettled(): Promise<void> {
       requestAnimationFrame(() => setTimeout(r, 3 * SHORT_SETTLE_MS));
     });
   });
-}
-
-/** Re-set every announcement after SHORT_REANNOUNCE_MS until the test ends. */
-export async function shortenReannounce(): Promise<void> {
-  const { setReannounceDelayMs } = await import("../kernel/a11y.js");
-  const previous = setReannounceDelayMs(SHORT_REANNOUNCE_MS);
-  restoreOnce(() => {
-    setReannounceDelayMs(previous);
-  });
-}
-
-/** Past every announcement queued under shortenReannounce. */
-export function shortAnnounced(): Promise<void> {
-  return new Promise((r) => setTimeout(r, 3 * SHORT_REANNOUNCE_MS));
 }

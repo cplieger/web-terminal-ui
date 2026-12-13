@@ -1,7 +1,7 @@
 /* ===== Connection banner (connectionBanner feature) =====
-   Top-centre on every form factor (same rationale as the toast: a bottom bar is
-   always docked now). Absolute against .wt-root, like all chrome (identical
-   geometry in wt-viewport mode; see 01-scope.css). */
+   Top-centre on every form factor (a bottom bar is always docked). Absolute
+   against .wt-root, like all chrome (identical geometry in wt-viewport mode;
+   see 01-scope.css). */
 :where(.wt-root) .wt-conn-banner {
   position: absolute;
   top: calc(var(--safe-top, 0px) + var(--vv-top, 0px) + var(--sp-3));

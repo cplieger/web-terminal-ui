@@ -120,7 +120,7 @@
     var(--touch-target) + 2 * var(--sp-1) + 2px
   ); /* touch-target + 2×padding + 2×border */
   /* Mobile bottom bar height (a 44px control + the bar's 2×sp-2 padding + its
-     1px top border). Bottom-anchored chrome (banner, toast, scroll-to-bottom,
+     1px top border). Bottom-anchored chrome (banner, scroll-to-bottom,
      key grid) lifts by this so it clears the bar. */
   --wt-switcher-h: calc(var(--touch-target) + 2 * var(--sp-2) + 1px);
   --icon: 1.125rem; /* 18px */
