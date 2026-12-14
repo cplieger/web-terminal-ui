@@ -242,3 +242,82 @@ describe("a11y: tablist", () => {
     expect(wrap.querySelector("span")).toBeNull();
   });
 });
+
+describe("a11y: a repeated paint writes nothing", () => {
+  function attributeRecords(el: HTMLElement, run: () => void): string[] {
+    const observer = new MutationObserver(() => undefined);
+    observer.observe(el, { attributes: true });
+    run();
+    const names = observer.takeRecords().map((r) => r.attributeName ?? "");
+    observer.disconnect();
+    return names;
+  }
+
+  it("re-selecting, re-labelling and re-expanding a tab with the same values queues no record", () => {
+    const panel = document.createElement("div");
+    const ctl = oneRow(panel);
+    const tab = document.createElement("div");
+    const handle = ctl.registerTab(tab);
+    handle.setSelected(true);
+    handle.setPanel("left");
+    handle.setExpanded(true);
+    handle.setLabel("one");
+
+    const names = attributeRecords(tab, () => {
+      handle.setSelected(true);
+      handle.setPanel("left");
+      handle.setExpanded(true);
+      handle.setLabel("one");
+      handle.setEditing(false, true);
+    });
+
+    expect(names).toEqual([]);
+  });
+
+  it("still writes the attributes a real change moves", () => {
+    const panel = document.createElement("div");
+    const ctl = oneRow(panel);
+    const tab = document.createElement("div");
+    const handle = ctl.registerTab(tab);
+    handle.setSelected(true);
+
+    const names = attributeRecords(tab, () => {
+      handle.setSelected(false);
+    });
+
+    expect(names).toEqual(expect.arrayContaining(["aria-selected", "tabindex"]));
+    expect(tab.getAttribute("aria-selected")).toBe("false");
+    expect(tab.tabIndex).toBe(-1);
+  });
+
+  it("re-describing a panel with the same text leaves its description untouched", () => {
+    const wrap = document.createElement("div");
+    const panel = document.createElement("div");
+    wrap.appendChild(panel);
+    const pane = createPaneTablist(panel);
+    pane.setDescription("Left terminal, selected");
+    const observer = new MutationObserver(() => undefined);
+    observer.observe(wrap, {
+      attributes: true,
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+
+    pane.setDescription("Left terminal, selected");
+    const repeated = observer.takeRecords();
+    pane.setDescription("Left terminal");
+    const changed = observer.takeRecords();
+    observer.disconnect();
+
+    expect(repeated).toEqual([]);
+    expect(changed.map((r) => r.type)).toContain("childList");
+  });
+
+  it("gives a registered chip an explicit tabindex, so a div is focusable from its first paint", () => {
+    const ctl = oneRow(document.createElement("div"));
+    const tab = document.createElement("div");
+    ctl.registerTab(tab);
+    expect(tab.getAttribute("tabindex")).toBe("-1");
+  });
+});

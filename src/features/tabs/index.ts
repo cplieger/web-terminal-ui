@@ -12,6 +12,7 @@ import type {
   Unsubscribe,
 } from "../../kernel/types.js";
 import { isPaneSide, MIN_SPLIT_AREA_PX, SPLIT_GUTTER_PX } from "../../kernel/layout-policy.js";
+import { setAttr } from "../../kernel/attr.js";
 import { windowOf } from "../../kernel/realm.js";
 import { browserSoundEnv, createSoundPlayer } from "../../kernel/sound.js";
 import type { ActivityMonitorApi } from "../activity-monitor.js";
@@ -543,14 +544,16 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             return;
           }
           kb.toggle();
-          const open = kb.isOpen();
-          for (const b of kbButtons) {
-            b.setAttribute("aria-expanded", String(open));
-            b.classList.toggle("wt-active", open);
-          }
+          paintKeyGrid(kb.isOpen());
         });
         kbButtons.push(btn);
         return btn;
+      }
+      function paintKeyGrid(open: boolean): void {
+        for (const b of kbButtons) {
+          setAttr(b, "aria-expanded", String(open));
+          b.classList.toggle("wt-active", open);
+        }
       }
       // Both split buttons (the strip's and the switcher's) toggle the split and
       // reflect its state; a terminal built without the split option has none.
@@ -574,12 +577,14 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         const open = ctx.shell.split.isOpen();
         const hidden = !rowFitsSplit();
         for (const b of splitButtons) {
-          b.hidden = hidden;
-          b.setAttribute("aria-expanded", String(open));
+          if (b.hidden !== hidden) {
+            b.hidden = hidden;
+          }
+          setAttr(b, "aria-expanded", String(open));
         }
         // Two selected tabs are a valid state exactly while two panes are shown.
         if (open) {
-          scroller.setAttribute("aria-multiselectable", "true");
+          setAttr(scroller, "aria-multiselectable", "true");
         } else {
           scroller.removeAttribute("aria-multiselectable");
         }
@@ -647,7 +652,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // .term would not reach it and it would overlap the strip.
       const markSurfaces = (): void => {
         for (const p of ctx.shell.panes()) {
-          p.surface().classList.add("wt-with-tabbar");
+          p.surface().classList.toggle("wt-with-tabbar", true);
         }
       };
       markSurfaces();
@@ -833,8 +838,8 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           delete swSwitchDot.dataset["status"];
           swSwitchDot.removeAttribute("title");
         } else {
-          swSwitchDot.dataset["status"] = cue;
-          swSwitchDot.title = statusPhrase(cue);
+          setAttr(swSwitchDot, "data-status", cue);
+          setAttr(swSwitchDot, "title", statusPhrase(cue));
         }
       }
       ctx.region("bottom-switcher", "switcher").appendChild(switcher);
@@ -1094,7 +1099,9 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         for (const t of tabList) {
           const display = labels.get(t.id) ?? baseLabel(labelOf(t)).text;
           t.display = display;
-          t.label.textContent = display;
+          if (t.label.textContent !== display) {
+            t.label.textContent = display;
+          }
           // The accessible name carries the state and the percentage as well as
           // the label: the dots are aria-hidden decoration and the progress bar
           // is a 2px line with no text.
@@ -1231,7 +1238,10 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         const current = selectedId();
         const active = tabList.find((t) => t.id === current);
         const f = current === null ? undefined : factOf(current);
-        swLabel.textContent = active ? active.display : "";
+        const label = active ? active.display : "";
+        if (swLabel.textContent !== label) {
+          swLabel.textContent = label;
+        }
         paintStatusDot(swDot, f === undefined ? "idle" : statusOf(f.id), f?.reports ?? false);
         paintProgress(swProgress, f === undefined ? PROGRESS_ABSENT : shownProgress(f.id));
         paintActivityMark(swActivity, f?.activity ?? "", f?.activityCount ?? 0);
@@ -1264,7 +1274,10 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         paintStatusDot(pick(row, ".wt-switcher-row-dot"), f?.status ?? "", f?.reports ?? false);
         paintProgress(pick(row, ".wt-progress-bar"), shownProgress(t.id));
         paintActivityMark(pick(row, ".wt-activity-mark"), f?.activity ?? "", f?.activityCount ?? 0);
-        pick(row, ".wt-switcher-row-label").textContent = t.display;
+        const label = pick(row, ".wt-switcher-row-label");
+        if (label.textContent !== t.display) {
+          label.textContent = t.display;
+        }
       }
       // Rows are REUSED, never rebuilt, so their identity is stable for the swipe
       // FLIP; the order is circular from the tab after the active one, so a swipe
@@ -1297,18 +1310,30 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             }
           }
         }
-        // Append in desired order: appendChild moves an existing node, so this
-        // both inserts new rows and reorders reused ones into the new sequence.
+        const rows: HTMLElement[] = [];
+        const added: HTMLElement[] = [];
         for (const t of desired) {
           let row = rowEls.get(t.id);
-          const isNew = row === undefined;
           if (!row) {
             row = buildRow(t);
             rowEls.set(t.id, row);
+            added.push(row);
           }
           updateRow(row, t);
-          swList.appendChild(row);
-          if (isNew && anim) {
+          rows.push(row);
+        }
+        // The rows end the list in desired order, placed back to front. A row
+        // already in place is left alone: insertBefore re-seats a node even onto
+        // its own spot, which queues a childList record and blurs focus inside it.
+        let next: ChildNode | null = null;
+        for (const row of rows.reverse()) {
+          if (row.parentNode !== swList || row.nextSibling !== next) {
+            swList.insertBefore(row, next);
+          }
+          next = row;
+        }
+        if (anim) {
+          for (const row of added) {
             animateRowIn(row, lifetime.signal); // grow + fade in (the tray height follows)
           }
         }
@@ -1442,8 +1467,8 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         // collapsed button out of the a11y tree and the tab order.
         const multiTab = tabList.length >= 2;
         switcher.classList.toggle("wt-switcher-multi", multiTab);
-        swSwitch.setAttribute("aria-hidden", multiTab ? "false" : "true");
-        swSwitch.tabIndex = multiTab ? 0 : -1;
+        setAttr(swSwitch, "aria-hidden", multiTab ? "false" : "true");
+        setAttr(swSwitch, "tabindex", multiTab ? "0" : "-1");
         if (expanded) {
           renderSwitcherList();
         }
@@ -1464,10 +1489,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         if (kb?.isOpen()) {
           kb.toggle();
         }
-        for (const b of kbButtons) {
-          b.setAttribute("aria-expanded", "false");
-          b.classList.remove("wt-active");
-        }
+        paintKeyGrid(false);
       }
 
       // The RESTING state only: rows leave the a11y tree after the collapse
@@ -1480,16 +1502,16 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             collapseClearTimer = null;
           }
           expanded = true;
-          switcher.classList.add("wt-switcher-expanded");
-          swCurrent.setAttribute("aria-expanded", "true");
+          switcher.classList.toggle("wt-switcher-expanded", true);
+          setAttr(swCurrent, "aria-expanded", "true");
           // Simplify the crowded bar: close the key grid and hide the keyboard
           // button while the list is open (CSS collapses it and the active row
           // grows to fill). Avoids the grid opening behind the expanded list.
           closeKeyGrid();
         } else {
           expanded = false;
-          switcher.classList.remove("wt-switcher-expanded");
-          swCurrent.setAttribute("aria-expanded", "false");
+          switcher.classList.toggle("wt-switcher-expanded", false);
+          setAttr(swCurrent, "aria-expanded", "false");
           if (collapseClearTimer !== null) {
             win.clearTimeout(collapseClearTimer);
           }
@@ -1897,7 +1919,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           c.poll = null;
         }
         c.emptySince = 0;
-        c.el.classList.remove("visible");
+        c.el.classList.toggle("visible", false);
       }
       function dropCatchup(c: PaneCatchup): void {
         clearCatchup(c);
@@ -2780,7 +2802,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       );
       switcher.addEventListener("pointerup", reportGesture, { passive: true });
       function hideTabMenu(): void {
-        tabMenu.classList.remove("visible");
+        tabMenu.classList.toggle("visible", false);
         tabMenu.replaceChildren();
       }
       function tabMenuItem(label: string, disabled: boolean, run: () => void): void {
@@ -3829,7 +3851,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         // Apply the expanded styling (padding/border) so the reveal matches the
         // settled look, but drive the height with inline max-height (transition
         // off, clipping instead of auto-scroll) so it tracks the finger 1:1.
-        switcher.classList.add("wt-switcher-expanded");
+        switcher.classList.toggle("wt-switcher-expanded", true);
         swList.style.transition = "none";
         swList.style.overflowY = "hidden";
         // Bound the interactive drag against the VISUAL viewport (the region above the soft

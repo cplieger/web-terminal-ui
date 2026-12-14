@@ -1,5 +1,6 @@
 import { clampRatio, MIN_PANE_PX, SPLIT_GUTTER_PX } from "./layout-policy.js";
 import { windowOf } from "./realm.js";
+import { setAttr } from "./attr.js";
 import type { PaneSide, ShellContext, SplitState, Unsubscribe } from "./types.js";
 
 /** A press that travels less than this is a tap, not a drag. */
@@ -78,10 +79,10 @@ export function createSplitHandle(shell: SplitHandleShell): SplitHandle {
   const percent = (ratio: number): string => String(Math.round(ratio * 100));
   function paint(state: SplitState): void {
     const { min, max } = bounds();
-    el.setAttribute("aria-valuenow", percent(state.ratio));
-    el.setAttribute("aria-valuemin", percent(min));
-    el.setAttribute("aria-valuemax", percent(max));
-    el.dataset["faces"] = state.selected;
+    setAttr(el, "aria-valuenow", percent(state.ratio));
+    setAttr(el, "aria-valuemin", percent(min));
+    setAttr(el, "aria-valuemax", percent(max));
+    setAttr(el, "data-faces", state.selected);
     if (drag !== null && (!state.open || state.collapsed)) {
       abandonDrag();
     }

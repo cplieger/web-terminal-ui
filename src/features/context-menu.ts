@@ -108,7 +108,7 @@ export function contextMenu(opts: ContextMenuOptions = {}): TerminalFeature {
 
       function hide(refocus = true): void {
         const shouldRefocus = refocus && menu.contains(doc.activeElement);
-        menu.classList.remove("visible");
+        menu.classList.toggle("visible", false);
         menu.replaceChildren();
         if (shouldRefocus) {
           focusInput();

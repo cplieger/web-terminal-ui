@@ -4,6 +4,7 @@
 // The status vocabulary itself (which statuses reveal a dot, and how each one is
 // worded for a human) lives in the DOM-free model, so the painters here and the
 // accessible names index.ts builds read one definition.
+import { setAttr } from "../../kernel/attr.js";
 import { activityPhrase, normalizeActivity, statusPhrase, statusRevealsDot } from "./model.js";
 
 // Every chip in this strip is the same width (see .wt-tab in 30-tabs.css: a
@@ -233,9 +234,9 @@ export const TAB_HTML = `
  *  own, since a plain shell that crashes never reported activity in its life. */
 export function paintStatusDot(el: HTMLElement, status: string, reports: boolean): void {
   const value = status || "idle";
-  el.dataset["status"] = value;
+  setAttr(el, "data-status", value);
   el.classList.toggle("wt-reports", reports || statusRevealsDot(value));
-  el.title = statusPhrase(value);
+  setAttr(el, "title", statusPhrase(value));
 }
 
 /** The secondary mark's two bits: data-activity drives its appearance and `title`
@@ -250,8 +251,8 @@ export function paintActivityMark(el: HTMLElement, state: string, count: number)
     el.removeAttribute("title");
     return;
   }
-  el.dataset["activity"] = normalizeActivity(state);
-  el.title = phrase;
+  setAttr(el, "data-activity", normalizeActivity(state));
+  setAttr(el, "title", phrase);
 }
 
 /** paintProgress renders one chip's determinate progress bar from a percentage.
@@ -263,10 +264,14 @@ export function paintActivityMark(el: HTMLElement, state: string, count: number)
  *  looks stays in .wt-progress-bar. */
 export function paintProgress(el: HTMLElement, progress: number): void {
   if (progress < 0) {
-    el.hidden = true;
+    if (!el.hidden) {
+      el.hidden = true;
+    }
     el.style.removeProperty("width");
     return;
   }
+  // Only `hidden = true` needs the compare: false removes the attribute, and
+  // removing an absent attribute queues nothing.
   el.hidden = false;
   el.style.width = `${String(progress)}%`;
 }

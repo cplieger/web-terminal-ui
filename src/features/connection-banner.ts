@@ -2,6 +2,7 @@
 // this feature only renders connection:state, and announces through ctx.announce
 // rather than an aria-live region of its own.
 
+import { setAttr } from "../kernel/attr.js";
 import type { ConnState, TerminalFeature } from "../kernel/types.js";
 
 const TEXT: Partial<Record<ConnState, string>> = {
@@ -34,16 +35,18 @@ export function connectionBanner(): TerminalFeature {
       const off = ctx.on("connection:state", (s) => {
         const text = TEXT[s];
         if (text !== undefined) {
-          banner.textContent = text;
-          banner.dataset["state"] = s;
-          banner.classList.add("visible");
+          if (banner.textContent !== text) {
+            banner.textContent = text;
+          }
+          setAttr(banner, "data-state", s);
+          banner.classList.toggle("visible", true);
           // Announce only on a real change, so a flaky link does not spam the
           // screen reader with repeated "Reconnecting" for the same state.
           if (s !== last) {
             ctx.announce(text);
           }
         } else {
-          banner.classList.remove("visible");
+          banner.classList.toggle("visible", false);
           banner.textContent = "";
         }
         last = s;

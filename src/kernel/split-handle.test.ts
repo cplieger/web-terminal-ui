@@ -1234,3 +1234,59 @@ describe("construction is transactional", () => {
     expect(setRatio).not.toHaveBeenCalled();
   });
 });
+
+describe("a repeated paint writes nothing", () => {
+  // Each record as `<index in els>:<attribute>`, so a write lands on a named element.
+  function attributeRecords(els: readonly Element[], run: () => void): string[] {
+    const observer = new MutationObserver(() => undefined);
+    for (const el of els) {
+      observer.observe(el, { attributes: true });
+    }
+    run();
+    const keys = observer
+      .takeRecords()
+      .map((r) => `${String(els.indexOf(r.target as Element))}:${r.attributeName ?? ""}`);
+    observer.disconnect();
+    return keys;
+  }
+  const inputs = (root: HTMLElement): HTMLTextAreaElement[] =>
+    paneRoots(root).flatMap((r) => [...r.querySelectorAll<HTMLTextAreaElement>(".term-input")]);
+
+  it("a share change rewrites only the handle's value, and the same share again writes nothing", async () => {
+    const { split, handle } = await openWithTwoTabs(1000);
+
+    expect(attributeRecords([handle], () => split.setRatio(0.4, true))).toEqual([
+      "0:aria-valuenow",
+    ]);
+    expect(attributeRecords([handle], () => split.setRatio(0.4, true))).toEqual([]);
+  });
+
+  it("moving the selection moves only each pane root's selected class", async () => {
+    const { root, ctx } = await openWithTwoTabs(1000);
+    const watched = [...inputs(root), ...paneRoots(root)];
+    expect(inputs(root).map((i) => i.getAttribute("tabindex"))).toEqual(["0", "0"]);
+
+    const keys = attributeRecords(watched, () => ctx.shell.select("right"));
+
+    expect(ctx.shell.selected()).toBe("right");
+    // watched is [left input, right input, left root, right root].
+    expect(keys.sort()).toEqual(["2:class", "3:class"]);
+    expect(paneRoots(root).map((r) => r.classList.contains("wt-pane-selected"))).toEqual([
+      false,
+      true,
+    ]);
+  });
+
+  it("still writes a Tab stop the split's close takes away", async () => {
+    const { root, split } = await openWithTwoTabs(1000);
+    const [left] = inputs(root);
+    if (left === undefined) {
+      throw new Error("no left input");
+    }
+
+    const keys = attributeRecords([left], () => split.closeSide("right"));
+
+    expect(keys).toEqual(["0:tabindex"]);
+    expect(left.getAttribute("tabindex")).toBe("-1");
+  });
+});
