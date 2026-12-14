@@ -1310,18 +1310,30 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             }
           }
         }
-        // Append in desired order: appendChild moves an existing node, so this
-        // both inserts new rows and reorders reused ones into the new sequence.
+        const rows: HTMLElement[] = [];
+        const added: HTMLElement[] = [];
         for (const t of desired) {
           let row = rowEls.get(t.id);
-          const isNew = row === undefined;
           if (!row) {
             row = buildRow(t);
             rowEls.set(t.id, row);
+            added.push(row);
           }
           updateRow(row, t);
-          swList.appendChild(row);
-          if (isNew && anim) {
+          rows.push(row);
+        }
+        // The rows end the list in desired order, placed back to front. A row
+        // already in place is left alone: insertBefore re-seats a node even onto
+        // its own spot, which queues a childList record and blurs focus inside it.
+        let next: ChildNode | null = null;
+        for (const row of rows.reverse()) {
+          if (row.parentNode !== swList || row.nextSibling !== next) {
+            swList.insertBefore(row, next);
+          }
+          next = row;
+        }
+        if (anim) {
+          for (const row of added) {
             animateRowIn(row, lifetime.signal); // grow + fade in (the tray height follows)
           }
         }

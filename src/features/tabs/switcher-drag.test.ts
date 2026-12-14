@@ -601,6 +601,31 @@ describe("tabs: the switcher's vertical drag", () => {
 
     expect(h.list.style.maxHeight).toBe(`${String(half)}px`);
   });
+
+  it("writes no expanded state when a drag on the open list releases it open", async () => {
+    const kb = fakeKeyboardToggle();
+    const h = await mountBar(3, { listHeight: LIST_H, keyboard: kb.feature });
+    h.openList();
+    const watched = [
+      h.switcher,
+      ...h.root.querySelectorAll(".wt-switcher-current, .wt-tab-kb, .wt-switcher-kb"),
+    ];
+    const observer = new MutationObserver(() => undefined);
+    for (const el of watched) {
+      observer.observe(el, { attributes: true, attributeFilter: ["class", "aria-expanded"] });
+    }
+
+    h.down(100, 300, 1000);
+    h.move(100, 240, 1200);
+    h.up(100, 240, 1210);
+    const records = observer.takeRecords();
+    observer.disconnect();
+
+    expect(h.expanded()).toBe(true);
+    expect(
+      records.map((r) => `${(r.target as Element).className}:${String(r.attributeName)}`),
+    ).toEqual([]);
+  });
 });
 
 describe("tabs: the switcher's horizontal drag", () => {

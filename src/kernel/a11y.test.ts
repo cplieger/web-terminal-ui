@@ -290,6 +290,30 @@ describe("a11y: a repeated paint writes nothing", () => {
     expect(tab.tabIndex).toBe(-1);
   });
 
+  it("re-describing a panel with the same text leaves its description untouched", () => {
+    const wrap = document.createElement("div");
+    const panel = document.createElement("div");
+    wrap.appendChild(panel);
+    const pane = createPaneTablist(panel);
+    pane.setDescription("Left terminal, selected");
+    const observer = new MutationObserver(() => undefined);
+    observer.observe(wrap, {
+      attributes: true,
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+
+    pane.setDescription("Left terminal, selected");
+    const repeated = observer.takeRecords();
+    pane.setDescription("Left terminal");
+    const changed = observer.takeRecords();
+    observer.disconnect();
+
+    expect(repeated).toEqual([]);
+    expect(changed.map((r) => r.type)).toContain("childList");
+  });
+
   it("gives a registered chip an explicit tabindex, so a div is focusable from its first paint", () => {
     const ctl = oneRow(document.createElement("div"));
     const tab = document.createElement("div");

@@ -1656,26 +1656,48 @@ function fakeDataTransfer(): FakeDataTransfer {
 
 describe("tabs: a repaint with nothing changed writes nothing", () => {
   // Records reach the callback at every microtask checkpoint the awaits pass, so
-  // they are gathered there as well as from takeRecords.
-  async function attributeRecords(root: HTMLElement, run: () => Promise<void>): Promise<string[]> {
+  // they are gathered there as well as from takeRecords. Text writes are watched
+  // too: a label's textContent assignment shows up as childList.
+  async function mutationRecords(root: HTMLElement, run: () => Promise<void>): Promise<string[]> {
     const seen: MutationRecord[] = [];
     const observer = new MutationObserver((records) => {
       seen.push(...records);
     });
-    observer.observe(root, { attributes: true, subtree: true });
+    observer.observe(root, {
+      attributes: true,
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
     await run();
     seen.push(...observer.takeRecords());
     observer.disconnect();
-    return seen.map((r) => `${(r.target as Element).classList[0] ?? ""}:${r.attributeName ?? ""}`);
+    return seen.map((r) => {
+      const target = r.target instanceof Element ? r.target : r.target.parentElement;
+      return `${target?.classList[0] ?? ""}:${r.attributeName ?? r.type}`;
+    });
+  }
+  // The same, synchronous and limited to `els`, for a write made inside one handler.
+  function attributeRecordsOn(els: readonly Element[], run: () => void): string[] {
+    const observer = new MutationObserver(() => undefined);
+    for (const el of els) {
+      observer.observe(el, { attributes: true });
+    }
+    run();
+    const keys = observer
+      .takeRecords()
+      .map((r) => `${(r.target as Element).classList[0] ?? ""}:${r.attributeName ?? ""}`);
+    observer.disconnect();
+    return keys;
   }
 
-  it("queues no attribute record for a status event that repeats what the chips show", async () => {
+  it("queues no record for a status event that repeats what the chips show", async () => {
     const monitor = fakeMonitor();
     const m = await mount([monitor.feature, tabs({ activityMonitor: monitor.feature })]);
     m.current.click();
     await nextCommit();
 
-    const names = await attributeRecords(m.root, async () => {
+    const names = await mutationRecords(m.root, async () => {
       monitor.emit({ id: "s2", status: "idle", title: "two", createdAt: "2" });
       await nextCommit();
     });
@@ -1683,17 +1705,65 @@ describe("tabs: a repaint with nothing changed writes nothing", () => {
     expect(names).toEqual([]);
   });
 
+  it("keeps focus on an expanded-list row across a repaint", async () => {
+    const monitor = fakeMonitor();
+    const m = await mount([monitor.feature, tabs({ activityMonitor: monitor.feature })]);
+    m.current.click();
+    const select = pick(m.root, ".wt-switcher-row-select");
+    select.focus();
+    expect(document.activeElement).toBe(select);
+
+    monitor.emit({ id: "s2", status: "idle", title: "two", createdAt: "2" });
+    await nextCommit();
+
+    expect(document.activeElement).toBe(select);
+  });
+
+  it("queues no record for a repeated status event while the split is open", async () => {
+    const monitor = fakeMonitor();
+    const m = await mount([monitor.feature, tabs({ activityMonitor: monitor.feature })], {
+      split: true,
+    });
+    pick(m.root, ".wt-tab-bar > .wt-tab-split").click();
+    m.chips()[1]?.click();
+    await nextCommit();
+    expect(term?.split?.isOpen()).toBe(true);
+    expect(pick(m.root, ".wt-tab-scroll").getAttribute("aria-multiselectable")).toBe("true");
+
+    const names = await mutationRecords(m.root, async () => {
+      monitor.emit({ id: "s2", status: "idle", title: "two", createdAt: "2" });
+      await nextCommit();
+    });
+
+    expect(names).toEqual([]);
+  });
+
+  it("leaves the closed key grid's buttons unwritten when the list expands", async () => {
+    const kbt = fakeKeyboardToggle();
+    const m = await mount([kbt.feature, tabs({ keyboardToggle: kbt.feature })]);
+    const kbButtons = [pick(m.root, ".wt-tab-kb"), pick(m.root, ".wt-switcher-kb")];
+
+    const names = attributeRecordsOn(kbButtons, () => {
+      m.current.click();
+    });
+
+    expect(m.current.getAttribute("aria-expanded")).toBe("true");
+    expect(names).toEqual([]);
+  });
+
   it("still rewrites the accessible name and selection a real change moves", async () => {
     const monitor = fakeMonitor();
     const m = await mount([monitor.feature, tabs({ activityMonitor: monitor.feature })]);
 
-    const renamed = await attributeRecords(m.root, async () => {
+    const renamed = await mutationRecords(m.root, async () => {
       monitor.emit({ id: "s2", status: "idle", title: "two renamed", createdAt: "2" });
       await nextCommit();
     });
-    expect(renamed).toContain("wt-tab:aria-label");
+    expect(renamed).toEqual(
+      expect.arrayContaining(["wt-tab:aria-label", "wt-tab-label:childList"]),
+    );
 
-    const switched = await attributeRecords(m.root, async () => {
+    const switched = await mutationRecords(m.root, async () => {
       m.chips()[1]?.click();
       await nextCommit();
     });

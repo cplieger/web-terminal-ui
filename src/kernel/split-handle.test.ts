@@ -1236,15 +1236,18 @@ describe("construction is transactional", () => {
 });
 
 describe("a repeated paint writes nothing", () => {
+  // Each record as `<index in els>:<attribute>`, so a write lands on a named element.
   function attributeRecords(els: readonly Element[], run: () => void): string[] {
     const observer = new MutationObserver(() => undefined);
     for (const el of els) {
       observer.observe(el, { attributes: true });
     }
     run();
-    const names = observer.takeRecords().map((r) => r.attributeName ?? "");
+    const keys = observer
+      .takeRecords()
+      .map((r) => `${String(els.indexOf(r.target as Element))}:${r.attributeName ?? ""}`);
     observer.disconnect();
-    return names;
+    return keys;
   }
   const inputs = (root: HTMLElement): HTMLTextAreaElement[] =>
     paneRoots(root).flatMap((r) => [...r.querySelectorAll<HTMLTextAreaElement>(".term-input")]);
@@ -1252,19 +1255,26 @@ describe("a repeated paint writes nothing", () => {
   it("a share change rewrites only the handle's value, and the same share again writes nothing", async () => {
     const { split, handle } = await openWithTwoTabs(1000);
 
-    expect(attributeRecords([handle], () => split.setRatio(0.4, true))).toEqual(["aria-valuenow"]);
+    expect(attributeRecords([handle], () => split.setRatio(0.4, true))).toEqual([
+      "0:aria-valuenow",
+    ]);
     expect(attributeRecords([handle], () => split.setRatio(0.4, true))).toEqual([]);
   });
 
-  it("moving the selection leaves both inputs' Tab stops and the pane roots unwritten", async () => {
+  it("moving the selection moves only each pane root's selected class", async () => {
     const { root, ctx } = await openWithTwoTabs(1000);
     const watched = [...inputs(root), ...paneRoots(root)];
     expect(inputs(root).map((i) => i.getAttribute("tabindex"))).toEqual(["0", "0"]);
 
-    const names = attributeRecords(watched, () => ctx.shell.select("right"));
+    const keys = attributeRecords(watched, () => ctx.shell.select("right"));
 
     expect(ctx.shell.selected()).toBe("right");
-    expect(names.filter((n) => n !== "class")).toEqual([]);
+    // watched is [left input, right input, left root, right root].
+    expect(keys.sort()).toEqual(["2:class", "3:class"]);
+    expect(paneRoots(root).map((r) => r.classList.contains("wt-pane-selected"))).toEqual([
+      false,
+      true,
+    ]);
   });
 
   it("still writes a Tab stop the split's close takes away", async () => {
@@ -1274,9 +1284,9 @@ describe("a repeated paint writes nothing", () => {
       throw new Error("no left input");
     }
 
-    const names = attributeRecords([left], () => split.closeSide("right"));
+    const keys = attributeRecords([left], () => split.closeSide("right"));
 
-    expect(names).toContain("tabindex");
+    expect(keys).toEqual(["0:tabindex"]);
     expect(left.getAttribute("tabindex")).toBe("-1");
   });
 });
