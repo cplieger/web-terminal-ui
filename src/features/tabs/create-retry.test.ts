@@ -215,6 +215,7 @@ describe("session-create retry: the elapsed-time bound", () => {
     expect(posts).toBe(2);
     // Still the waiting line, never the give-up line: the budget was not spent.
     expect(toastText(root)).toBe("Server is not ready yet, waiting…");
+    expect(surfacesOf(root).severityOf("Server is not ready yet, waiting…")).toBe("warning");
   });
 
   it("does not retry a refusal the server never called temporary", async () => {
@@ -227,6 +228,7 @@ describe("session-create retry: the elapsed-time bound", () => {
     await settle();
     expect(posts).toBe(1);
     expect(toastText(root)).toBe("Could not open a terminal");
+    expect(surfacesOf(root).severityOf("Could not open a terminal")).toBe("danger");
   });
 
   it("does not wait out a server that is shutting down", async () => {

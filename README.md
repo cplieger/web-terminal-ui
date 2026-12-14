@@ -43,7 +43,13 @@ Pass `announce`, or the terminal's announcements (tab moves, renames, split open
 
 ```ts
 announce?: (message: string, politeness?: "polite" | "assertive") => void;
-toast?: (t: { message: string; ms?: number; sticky?: boolean }) => {
+toast?: (t: {
+  message: string;
+  ms?: number;
+  sticky?: boolean;
+  busy?: boolean;
+  severity?: "info" | "success" | "warning" | "danger";
+}) => {
   update(message: string): void;
   dismiss(): void;
 };

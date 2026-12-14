@@ -321,6 +321,7 @@ describe("process exit (the engine's definitive 4001 close)", () => {
 
       expect(seen).toContain("ended");
       expect(surfaces.shownToast()).toBe(words);
+      expect(surfaces.severityOf(words)).toBe("danger");
     },
   );
 
@@ -3231,7 +3232,28 @@ describe("toast and announce (forwarded to the consumer's options)", () => {
     ctx.toast("Copied");
 
     expect(surfaces.toasts).toEqual([
-      { message: "Copied", ms: undefined, sticky: undefined, updates: [], dismissed: false },
+      {
+        message: "Copied",
+        ms: undefined,
+        sticky: undefined,
+        busy: undefined,
+        severity: undefined,
+        updates: [],
+        dismissed: false,
+      },
+    ]);
+  });
+
+  it("passes a caller's severity through", async () => {
+    const surfaces = recordingSurfaces();
+    const { ctx } = await withProbe(surfaces.options);
+
+    ctx.toast("Saved", undefined, "success");
+    ctx.toast("Lost", 500, "danger");
+
+    expect(surfaces.toasts.map((t) => [t.message, t.ms, t.severity])).toEqual([
+      ["Saved", undefined, "success"],
+      ["Lost", 500, "danger"],
     ]);
   });
 
@@ -3274,16 +3296,21 @@ describe("toast and announce (forwarded to the consumer's options)", () => {
   });
 
   it("with neither option, raises nothing and builds no toast or live region", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { root, ctx } = await withProbe({});
 
-    ctx.toast("Copied");
+    ctx.toast("Copied", undefined, "success");
     ctx.announce("Renamed", "assertive");
+    fake.callbacks().onPendingInput?.(2 * 1024 * 1024, true);
+    fake.callbacks().onPendingInput?.(0, false);
     fake.callbacks().onProcessExit?.({ code: 4001, reason: "start_failed" });
 
+    expect(logged).not.toHaveBeenCalled();
     expect(
       root.querySelector("[aria-live]:not([aria-live=off]), [role=status], [role=alert]"),
     ).toBeNull();
     expect(root.textContent).not.toContain("Copied");
+    expect(root.textContent).not.toContain("Pasting");
     expect(root.textContent).not.toContain("Could not start the terminal");
   });
 });

@@ -297,7 +297,7 @@ async function waitOutRefusal(
     elapsed - wait.lastAnnouncedAt >= CREATE_RETRY_REANNOUNCE_MS
   ) {
     wait.lastAnnouncedAt = elapsed;
-    ctx.toast(reason, 8000);
+    ctx.toast(reason, 8000, "warning");
     ctx.announce(reason);
   }
   // Unthrottled: the overlay is the only surface visible before the first
@@ -812,7 +812,11 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
               warnedSeen = true;
               console.warn("web-terminal-ui: marking a session read failed", err);
               if (errorWording(err) !== undefined) {
-                ctx.toast(failureText("Could not mark the terminal read", err));
+                ctx.toast(
+                  failureText("Could not mark the terminal read", err),
+                  undefined,
+                  "warning",
+                );
               }
             }
             serverInput((m) => ackFailed(m, id, seq, notFound));
@@ -2338,7 +2342,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           if (refusedWith(err, "session_order_stale", 409)) {
             void reconcileOnce();
           } else if (!tornDown() && errorWording(err) !== undefined) {
-            ctx.toast(failureText("Could not save the tab order", err));
+            ctx.toast(failureText("Could not save the tab order", err), undefined, "danger");
           }
         });
       }
@@ -2485,6 +2489,8 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
                     : "Could not close a terminal on the server",
                   err,
                 ),
+                undefined,
+                "danger",
               );
             }
           }
@@ -2601,7 +2607,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             return; // gone, reused, or superseded: the newer state stands
           }
           userInput((m) => renamed(m, id, before));
-          ctx.toast(failureText("Could not save the terminal name", err));
+          ctx.toast(failureText("Could not save the terminal name", err), undefined, "danger");
         });
         return true;
       }
@@ -3012,7 +3018,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             return;
           }
           if (!warnedLayout && errorWording(err) !== undefined) {
-            ctx.toast(failureText("Could not save the pane layout", err));
+            ctx.toast(failureText("Could not save the pane layout", err), undefined, "warning");
           }
           warnLayoutOnce("could not write the pane layout", err);
         }
@@ -4077,7 +4083,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // The give-up path (a refusal was already retried on the server's
       // schedule): toast and leave the chrome up so "+" can retry.
       function toastCreateFailure(err: unknown): void {
-        ctx.toast(failureText("Could not open a terminal", err));
+        ctx.toast(failureText("Could not open a terminal", err), undefined, "danger");
       }
 
       // A chip the strip lost: its edit, banners, drag and connection go with it.

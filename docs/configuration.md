@@ -49,7 +49,13 @@ The terminal draws no toast and no live region of its own. It hands both to your
 
 ```ts
 announce?: (message: string, politeness?: "polite" | "assertive") => void;
-toast?: (t: { message: string; ms?: number; sticky?: boolean }) => {
+toast?: (t: {
+  message: string;
+  ms?: number;
+  sticky?: boolean;
+  busy?: boolean;
+  severity?: "info" | "success" | "warning" | "danger";
+}) => {
   update(message: string): void;
   dismiss(): void;
 };
@@ -59,9 +65,11 @@ Pass `announce`, or the terminal's announcements are silent for screen readers. 
 
 Pass `toast` for the terminal to raise toasts: "Copied", a failed create or close, a session that could not start and paste progress, among others. Without it the terminal raises none. Your toast surface decides how a toast looks and whether a screen reader hears it. `ms` is how long the toast stays, and your default applies when it is omitted.
 
-Paste progress raises one `sticky` toast, calls `update` with each new count at most every 250 ms while the paste is sent, and takes it down through `dismiss` when the paste ends, is cancelled or the terminal is destroyed. The terminal speaks the first count once through `announce` and never speaks the later ones. Whether `update` is read out is your toast surface's choice; a count read every 250 ms talks over the program. The terminal calls `update` and `dismiss` on no other toast.
+`severity` says what kind of outcome a toast reports. It is `"success"` on "Copied", `"danger"` when something the person asked for failed (a session that could not start, a failed create, close, rename or tab move), and `"warning"` when the terminal was refused or is still waiting but nothing was lost (a refused clipboard read or write, a server that is not ready yet, a failed pane-layout write or read mark). It is absent on every other toast, which is info. [Failure toasts](host-page.md#failure-toasts) lists the failure toasts with theirs.
 
-`announce` matches `announce` from `@cplieger/ui/announce`, so a page built on `@cplieger/ui` passes it as it is. That `announce` does nothing until `installAnnouncer()` has made the page's live regions, so the page calls it once at startup. Its `toast` takes a `title` and a `life`, and its handle's `update` takes the whole options again, so wrap it:
+Paste progress raises one `sticky` toast with `busy: true`, calls `update` with each new count at most every 250 ms while the paste is sent, and takes it down through `dismiss` when the paste ends, is cancelled or the terminal is destroyed. `update` changes only the words, so the toast stays `sticky` and `busy` until it is dismissed. A cancel then raises "Paste cancelled", which is not `busy`. No other toast is `busy`. The terminal speaks the first count once through `announce` and never speaks the later ones. Whether `update` is read out is your toast surface's choice; a count read every 250 ms talks over the program, so a surface that can rewrite a working toast silently does so for a `busy` one. The terminal calls `update` and `dismiss` on no other toast.
+
+`announce` matches `announce` from `@cplieger/ui/announce`, so a page built on `@cplieger/ui` passes it as it is. That `announce` does nothing until `installAnnouncer()` has made the page's live regions, so the page calls it once at startup. Its `toast` takes a `title`, a `life` and a `kind`, and its handle's `update` takes the whole options again, so wrap it:
 
 ```ts
 import { announce, installAnnouncer } from "@cplieger/ui/announce";
@@ -72,8 +80,13 @@ installAnnouncer({ signal: page.signal });
 createTerminal("#terminal", {
   features: presetTabbed,
   announce,
-  toast: ({ message, ms, sticky }) => {
-    const base = { ...(ms === undefined ? {} : { life: ms }), ...(sticky ? { sticky } : {}) };
+  toast: ({ message, ms, sticky, busy, severity }) => {
+    const base = {
+      ...(ms === undefined ? {} : { life: ms }),
+      ...(sticky ? { sticky } : {}),
+      ...(busy ? { busy } : {}),
+      ...(severity === undefined ? {} : { kind: severity }),
+    };
     const handle = toast({ ...base, title: message });
     return {
       update: (next) => handle.update({ ...base, title: next }),
@@ -83,7 +96,7 @@ createTerminal("#terminal", {
 });
 ```
 
-`page.signal` is the `AbortSignal` that ends your page's lifetime; omit it for a page that lives as long as the tab. `@cplieger/ui`'s toast reads out each changed title, so with this wrapper a screen reader hears every paste count until `@cplieger/ui` ships an update that rewrites a toast without speaking it.
+`page.signal` is the `AbortSignal` that ends your page's lifetime; omit it for a page that lives as long as the tab. The wrapper passes `busy` on as `@cplieger/ui`'s `busy`, which shows a loader on the paste-progress toast, and `severity` as its `kind`, so a `danger` toast is said assertively. A screen reader still hears each paste count that `@cplieger/ui`'s toast reads out on `update`.
 
 ## Waiting for the font
 

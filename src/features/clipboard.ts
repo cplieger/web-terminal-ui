@@ -36,19 +36,19 @@ export function clipboard(): TerminalFeature<ClipboardApi> {
         // A property access on navigator.clipboard throws outside a secure context.
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- undefined outside secure contexts
         if (!win.navigator.clipboard) {
-          ctx.toast("Clipboard unavailable");
+          ctx.toast("Clipboard unavailable", undefined, "warning");
           return;
         }
         win.navigator.clipboard
           .writeText(text)
           .then(() => {
             if (current()) {
-              ctx.toast("Copied");
+              ctx.toast("Copied", undefined, "success");
             }
           })
           .catch(() => {
             if (current()) {
-              ctx.toast("Copy failed");
+              ctx.toast("Copy failed", undefined, "warning");
             }
           });
       }
@@ -60,7 +60,7 @@ export function clipboard(): TerminalFeature<ClipboardApi> {
       function paste(): void {
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- undefined outside secure contexts
         if (!win.navigator.clipboard) {
-          ctx.toast("Clipboard unavailable");
+          ctx.toast("Clipboard unavailable", undefined, "warning");
           return;
         }
         win.navigator.clipboard
@@ -69,7 +69,7 @@ export function clipboard(): TerminalFeature<ClipboardApi> {
             ctx.paste(text);
           })
           .catch(() => {
-            ctx.toast("Paste blocked");
+            ctx.toast("Paste blocked", undefined, "warning");
           });
       }
 
@@ -116,13 +116,13 @@ export function clipboard(): TerminalFeature<ClipboardApi> {
         const quiet = now < (refusalQuietUntil.get(session) ?? 0);
         refusalQuietUntil.set(session, now + REFUSAL_QUIET_MS);
         if (!quiet) {
-          ctx.toast("Copy too large, clipboard unchanged");
+          ctx.toast("Copy too large, clipboard unchanged", undefined, "warning");
         }
       });
 
       const onCopy = (): void => {
         if (selectionTextWithin(surface) !== "") {
-          ctx.toast("Copied");
+          ctx.toast("Copied", undefined, "success");
         }
       };
       doc.addEventListener("copy", onCopy);

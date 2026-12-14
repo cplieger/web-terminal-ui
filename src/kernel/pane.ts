@@ -234,7 +234,7 @@ export interface PaneKernel extends PaneHandle {
   ): Unsubscribe;
   connectionInitiated(): boolean;
   isDestroyed(): boolean;
-  toast(message: string, ms?: number): void;
+  toast: TerminalContext["toast"];
   announce(message: string, politeness?: "polite" | "assertive"): void;
   paste(text: string): void;
   addInputTransform(fn: (input: AcceptedInput) => AcceptedInput | null): Unsubscribe;
@@ -392,9 +392,13 @@ function buildPaneInto(
   ): ToastHandle | undefined {
     return destroyed ? undefined : consumerCall("toast", () => opts.toast?.(t));
   }
-  function toast(message: string, ms?: number): void {
-    raise(ms === undefined ? { message } : { message, ms });
-  }
+  const toast: TerminalContext["toast"] = (message, ms, severity) => {
+    raise({
+      message,
+      ...(ms === undefined ? {} : { ms }),
+      ...(severity === undefined ? {} : { severity }),
+    });
+  };
   // Stays up while the active session has paste bytes the engine has not sent.
   // Spoken once: a count changing every 250 ms in a live region would talk over
   // the program.
@@ -415,7 +419,7 @@ function buildPaneInto(
     }
     pasteProgressShown = true;
     speak(message, "polite");
-    pasteProgress = raise({ message, sticky: true });
+    pasteProgress = raise({ message, sticky: true, busy: true });
   }
   acquire(() => {
     showPasteProgress(0);
@@ -709,7 +713,7 @@ function buildPaneInto(
         markReady();
         connState.ended();
         if (code === PROCESS_EXITED_CLOSE_CODE && reason !== "") {
-          toast(startFailedWording(reason));
+          toast(startFailedWording(reason), undefined, "danger");
           bus.emit("session:startFailed", { session, reason });
         }
         services.onSessionEnded();

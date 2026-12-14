@@ -475,6 +475,7 @@ describe("the writes", () => {
     expect(toasts()).toEqual([
       "Could not save the pane layout. Server does not accept changes from this page's address",
     ]);
+    expect(surfacesOf(root).severityOf(toasts()[0] ?? "")).toBe("warning");
 
     term.split?.open();
     await until(() => server.writes.length === 2);

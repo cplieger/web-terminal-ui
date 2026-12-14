@@ -367,6 +367,7 @@ describe("tabs: the shared tab order", () => {
     expect(toastText(root)).toBe(
       "Could not save the tab order. Server does not accept changes from this page's address",
     );
+    expect(surfacesOf(root).severityOf(toastText(root))).toBe("danger");
   });
 
   it("publishes the arrangement a finished drag left behind", async () => {
@@ -569,6 +570,7 @@ describe("tabs: closing one tab", () => {
 
     expect(chips(root)).toHaveLength(1);
     expect(toastText(root)).toBe("Could not close the terminal on the server");
+    expect(surfacesOf(root).severityOf(toastText(root))).toBe("danger");
     // The chrome reflects the drop straight away: with one tab left there is
     // nothing to switch to, so the switch button stands down.
     expect(switchButtonHidden(root)).toBe("true");
@@ -793,6 +795,7 @@ describe("tabs: closing many tabs", () => {
     await until(() => toastText(root) !== "");
 
     expect(toastText(root)).toBe("Could not close a terminal on the server");
+    expect(surfacesOf(root).severityOf(toastText(root))).toBe("danger");
     expect(labels(root)).toEqual(["one"]);
     // The first toast is not the end of the bulk close: closeMany still has one
     // DELETE to await and a final "did the strip empty?" check after it. Left
@@ -1134,6 +1137,7 @@ describe("tabs: a remote pinned name", () => {
 
     await until(() => toastText(root) !== "", 80);
     expect(toastText(root)).toBe("Could not save the terminal name");
+    expect(surfacesOf(root).severityOf(toastText(root))).toBe("danger");
     expect(labels(root)[0]).toBe("old");
   });
 
