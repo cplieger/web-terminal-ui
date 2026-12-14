@@ -1,6 +1,7 @@
 // Kernel-owned tablist/tabpanel controller wired on the kernel's output surface
 // so `tabs` gets the ARIA seam without crossing into kernel-owned DOM.
 
+import { setAttr } from "./attr.js";
 import type { PaneSide, TablistController, TabHandle } from "./types.js";
 
 /** Visually-hidden style applied inline so it holds without external CSS
@@ -64,7 +65,9 @@ export function createPaneTablist(panel: HTMLElement): PaneTablist {
         panel.parentElement?.appendChild(description);
         panel.setAttribute("aria-describedby", description.id);
       }
-      description.textContent = text;
+      if (description.textContent !== text) {
+        description.textContent = text;
+      }
     },
   };
 }
@@ -83,7 +86,7 @@ export function createTablist(
     tab.setAttribute("aria-selected", "false");
     // Roving tabindex (WAI-ARIA APG Tabs pattern): only the selected tab is in
     // the Tab sequence; the others are focusable programmatically (arrow keys).
-    tab.tabIndex = -1;
+    setAttr(tab, "tabindex", "-1");
     let side: PaneSide | null = null;
     let selected = false;
     let labelled: PaneTablist | null = null;
@@ -92,7 +95,7 @@ export function createTablist(
       if (panel === null) {
         tab.removeAttribute("aria-controls");
       } else {
-        tab.setAttribute("aria-controls", panel.panelId());
+        setAttr(tab, "aria-controls", panel.panelId());
       }
       // A panel is labelled by the selected tab that controls it, and by nothing else.
       const labelling = selected ? panel : null;
@@ -107,8 +110,8 @@ export function createTablist(
     return {
       setSelected(on: boolean): void {
         selected = on;
-        tab.setAttribute("aria-selected", on ? "true" : "false");
-        tab.tabIndex = on ? 0 : -1;
+        setAttr(tab, "aria-selected", on ? "true" : "false");
+        setAttr(tab, "tabindex", on ? "0" : "-1");
         paintPanel();
       },
       setPanel(next: PaneSide | null): void {
@@ -119,11 +122,11 @@ export function createTablist(
         if (state === null) {
           tab.removeAttribute("aria-expanded");
         } else {
-          tab.setAttribute("aria-expanded", state ? "true" : "false");
+          setAttr(tab, "aria-expanded", state ? "true" : "false");
         }
       },
       setLabel(text: string): void {
-        tab.setAttribute("aria-label", text);
+        setAttr(tab, "aria-label", text);
       },
       setEditing(editing: boolean, on: boolean): void {
         if (editing) {
@@ -134,13 +137,13 @@ export function createTablist(
           // and clearing them would flap the panel's accessible name mid-edit.
           tab.removeAttribute("role");
           tab.removeAttribute("aria-selected");
-          tab.tabIndex = -1;
+          setAttr(tab, "tabindex", "-1");
           return;
         }
         selected = on;
-        tab.setAttribute("role", "tab");
-        tab.setAttribute("aria-selected", on ? "true" : "false");
-        tab.tabIndex = on ? 0 : -1;
+        setAttr(tab, "role", "tab");
+        setAttr(tab, "aria-selected", on ? "true" : "false");
+        setAttr(tab, "tabindex", on ? "0" : "-1");
         paintPanel();
       },
       remove(): void {

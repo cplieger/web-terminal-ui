@@ -1653,3 +1653,50 @@ function fakeDataTransfer(): FakeDataTransfer {
     },
   };
 }
+
+describe("tabs: a repaint with nothing changed writes nothing", () => {
+  // Records reach the callback at every microtask checkpoint the awaits pass, so
+  // they are gathered there as well as from takeRecords.
+  async function attributeRecords(root: HTMLElement, run: () => Promise<void>): Promise<string[]> {
+    const seen: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => {
+      seen.push(...records);
+    });
+    observer.observe(root, { attributes: true, subtree: true });
+    await run();
+    seen.push(...observer.takeRecords());
+    observer.disconnect();
+    return seen.map((r) => `${(r.target as Element).classList[0] ?? ""}:${r.attributeName ?? ""}`);
+  }
+
+  it("queues no attribute record for a status event that repeats what the chips show", async () => {
+    const monitor = fakeMonitor();
+    const m = await mount([monitor.feature, tabs({ activityMonitor: monitor.feature })]);
+    m.current.click();
+    await nextCommit();
+
+    const names = await attributeRecords(m.root, async () => {
+      monitor.emit({ id: "s2", status: "idle", title: "two", createdAt: "2" });
+      await nextCommit();
+    });
+
+    expect(names).toEqual([]);
+  });
+
+  it("still rewrites the accessible name and selection a real change moves", async () => {
+    const monitor = fakeMonitor();
+    const m = await mount([monitor.feature, tabs({ activityMonitor: monitor.feature })]);
+
+    const renamed = await attributeRecords(m.root, async () => {
+      monitor.emit({ id: "s2", status: "idle", title: "two renamed", createdAt: "2" });
+      await nextCommit();
+    });
+    expect(renamed).toContain("wt-tab:aria-label");
+
+    const switched = await attributeRecords(m.root, async () => {
+      m.chips()[1]?.click();
+      await nextCommit();
+    });
+    expect(switched).toEqual(expect.arrayContaining(["wt-tab:aria-selected", "wt-tab:tabindex"]));
+  });
+});

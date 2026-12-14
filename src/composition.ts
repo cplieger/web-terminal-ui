@@ -63,7 +63,7 @@ export function createComposition(opts: CompositionOptions): Composition {
     composing = false;
     lastCompositionActivity = 0;
     compositionView.textContent = "";
-    compositionView.classList.remove("active");
+    compositionView.classList.toggle("active", false);
   }
 
   function isComposing(): boolean {
@@ -92,7 +92,7 @@ export function createComposition(opts: CompositionOptions): Composition {
     clearPendingSend();
     lastCompositionActivity = 0;
     compositionView.textContent = "";
-    compositionView.classList.remove("active");
+    compositionView.classList.toggle("active", false);
     resetToPlaceholder(textarea);
   }
 
@@ -132,7 +132,7 @@ export function createComposition(opts: CompositionOptions): Composition {
   }
 
   function onEnd(): void {
-    compositionView.classList.remove("active");
+    compositionView.classList.toggle("active", false);
     composing = false;
     lastCompositionActivity = 0;
     clearPendingSend();

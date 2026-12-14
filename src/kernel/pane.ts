@@ -21,6 +21,7 @@ import { selectionTextWithin } from "./selection.js";
 import { isShortcutLetter } from "./shortcut-letter.js";
 import { primaryPointerFine } from "./keyboard-presence.js";
 import { windowOf } from "./realm.js";
+import { setAttr } from "./attr.js";
 import { consumerCall } from "./consumer-call.js";
 import {
   createCleanupScope,
@@ -1730,7 +1731,7 @@ function buildPaneInto(
       return viewport.hold();
     },
     setTabStop(value) {
-      input.tabIndex = value ? 0 : -1;
+      setAttr(input, "tabindex", value ? "0" : "-1");
     },
     destroy() {
       if (rootReleased) {

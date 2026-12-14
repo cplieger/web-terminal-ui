@@ -183,3 +183,26 @@ describe("connectionBanner: teardown gives the subscription back", () => {
     expect(b.classList.contains("visible")).toBe(false);
   });
 });
+
+describe("connectionBanner: a repeated state writes nothing", () => {
+  it("leaves the banner untouched when a state repeats, shown or hidden", () => {
+    const { ctx, emit, slot } = fakeCtx();
+    connectionBanner().setup(ctx);
+    const b = banner(slot);
+    if (b === null) {
+      throw new Error("no banner");
+    }
+    const observer = new MutationObserver(() => undefined);
+    observer.observe(b, { attributes: true, childList: true, characterData: true, subtree: true });
+
+    emit("open");
+    emit("open");
+    expect(observer.takeRecords()).toEqual([]);
+
+    emit("offline");
+    expect(observer.takeRecords().length).toBeGreaterThan(0);
+    emit("offline");
+    expect(observer.takeRecords()).toEqual([]);
+    observer.disconnect();
+  });
+});

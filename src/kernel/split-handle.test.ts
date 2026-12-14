@@ -1234,3 +1234,49 @@ describe("construction is transactional", () => {
     expect(setRatio).not.toHaveBeenCalled();
   });
 });
+
+describe("a repeated paint writes nothing", () => {
+  function attributeRecords(els: readonly Element[], run: () => void): string[] {
+    const observer = new MutationObserver(() => undefined);
+    for (const el of els) {
+      observer.observe(el, { attributes: true });
+    }
+    run();
+    const names = observer.takeRecords().map((r) => r.attributeName ?? "");
+    observer.disconnect();
+    return names;
+  }
+  const inputs = (root: HTMLElement): HTMLTextAreaElement[] =>
+    paneRoots(root).flatMap((r) => [...r.querySelectorAll<HTMLTextAreaElement>(".term-input")]);
+
+  it("a share change rewrites only the handle's value, and the same share again writes nothing", async () => {
+    const { split, handle } = await openWithTwoTabs(1000);
+
+    expect(attributeRecords([handle], () => split.setRatio(0.4, true))).toEqual(["aria-valuenow"]);
+    expect(attributeRecords([handle], () => split.setRatio(0.4, true))).toEqual([]);
+  });
+
+  it("moving the selection leaves both inputs' Tab stops and the pane roots unwritten", async () => {
+    const { root, ctx } = await openWithTwoTabs(1000);
+    const watched = [...inputs(root), ...paneRoots(root)];
+    expect(inputs(root).map((i) => i.getAttribute("tabindex"))).toEqual(["0", "0"]);
+
+    const names = attributeRecords(watched, () => ctx.shell.select("right"));
+
+    expect(ctx.shell.selected()).toBe("right");
+    expect(names.filter((n) => n !== "class")).toEqual([]);
+  });
+
+  it("still writes a Tab stop the split's close takes away", async () => {
+    const { root, split } = await openWithTwoTabs(1000);
+    const [left] = inputs(root);
+    if (left === undefined) {
+      throw new Error("no left input");
+    }
+
+    const names = attributeRecords([left], () => split.closeSide("right"));
+
+    expect(names).toContain("tabindex");
+    expect(left.getAttribute("tabindex")).toBe("-1");
+  });
+});
