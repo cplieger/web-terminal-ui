@@ -1443,9 +1443,7 @@ function createShellInto(
       use<A>(feature: TerminalFeature<A>): A | undefined {
         return shellHost.use(feature) as A | undefined;
       },
-      toast: (message, ms, severity) => {
-        selectedPane().toast(message, ms, severity);
-      },
+      toast: (message, ms, severity) => selectedPane().toast(message, ms, severity),
       announce: (message, politeness) => {
         selectedPane().announce(message, politeness);
       },

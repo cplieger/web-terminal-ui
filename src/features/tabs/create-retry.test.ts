@@ -161,15 +161,17 @@ async function settle(): Promise<void> {
   }
 }
 
-async function mount(loading?: HTMLElement): Promise<HTMLElement> {
+async function mount(loading?: HTMLElement, withToast = true): Promise<HTMLElement> {
   const root = document.createElement("div");
   document.body.appendChild(root);
+  const { toast, announce } = recordingSurfacesFor(root).options;
   // Spread rather than pass `loading: undefined`: the kernel's options are
   // exactOptionalPropertyTypes, so an absent overlay is an ABSENT key.
   term = await mountTerminal(root, {
     features: () => [tabs()],
     ...(loading ? { loading } : {}),
-    ...recordingSurfacesFor(root).options,
+    ...(withToast ? { toast } : {}),
+    announce,
   });
   return root;
 }
@@ -306,14 +308,24 @@ describe("session-create retry: what the user is told", () => {
     expect(toastText(root)).toBe("Restoring sessions, waiting…");
   });
 
-  it("announces the wait to a screen reader as well as to the toast layer", async () => {
-    // The toast is decoration to a screen-reader user; the live region is the
-    // channel that reaches them, and it carries the same sentence.
+  it("leaves speaking the wait to the toast when the page passes one", async () => {
     script = [
       { status: 503, code: "session_restoring", retryAfter: "0", at: 10 },
       { status: 201, at: 20 },
     ];
     const root = await mount();
+
+    await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
+    expect(surfacesOf(root).toastMessages()).toContain("Restoring sessions, waiting…");
+    expect(surfacesOf(root).spokenAt()).not.toContain("Restoring sessions, waiting…");
+  });
+
+  it("announces the wait when the page passes no toast", async () => {
+    script = [
+      { status: 503, code: "session_restoring", retryAfter: "0", at: 10 },
+      { status: 201, at: 20 },
+    ];
+    const root = await mount(undefined, false);
 
     await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
     expect(surfacesOf(root).spokenAt()).toContain("Restoring sessions, waiting…");

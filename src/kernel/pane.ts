@@ -392,13 +392,12 @@ function buildPaneInto(
   ): ToastHandle | undefined {
     return destroyed ? undefined : consumerCall("toast", () => opts.toast?.(t));
   }
-  const toast: TerminalContext["toast"] = (message, ms, severity) => {
+  const toast: TerminalContext["toast"] = (message, ms, severity) =>
     raise({
       message,
       ...(ms === undefined ? {} : { ms }),
       ...(severity === undefined ? {} : { severity }),
-    });
-  };
+    }) !== undefined;
   // Stays up while the active session has paste bytes the engine has not sent.
   // Spoken once: a count changing every 250 ms in a live region would talk over
   // the program.
@@ -418,8 +417,10 @@ function buildPaneInto(
       return;
     }
     pasteProgressShown = true;
-    speak(message, "polite");
     pasteProgress = raise({ message, sticky: true, busy: true });
+    if (pasteProgress === undefined) {
+      speak(message, "polite");
+    }
   }
   acquire(() => {
     showPasteProgress(0);

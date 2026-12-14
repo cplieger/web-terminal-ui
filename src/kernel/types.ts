@@ -552,9 +552,12 @@ export interface TerminalContext {
    *  time) so ordering within the feature list does not matter at runtime. */
   use<A>(feature: TerminalFeature<A>): A | undefined;
 
-  /** Raise a toast through `CreateTerminalOptions.toast`, which owns `ms`; a
-   *  no-op when the consumer passed none. `severity` is omitted for info. */
-  toast(message: string, ms?: number, severity?: ToastSeverity): void;
+  /** Raise a toast through `CreateTerminalOptions.toast`, which owns `ms` and
+   *  whether a screen reader hears it. Returns false when none was raised (the
+   *  consumer passed none, its handler threw, or the terminal is destroyed), so
+   *  a message that must be heard goes through `announce` only then.
+   *  `severity` is omitted for info. */
+  toast(message: string, ms?: number, severity?: ToastSeverity): boolean;
   /** Speak a message through `CreateTerminalOptions.announce`; a no-op when the
    *  consumer passed none. */
   announce(message: string, politeness?: "polite" | "assertive"): void;
@@ -831,7 +834,8 @@ export interface CreateTerminalOptions {
    *  paste is all sent or cancelled. A paste all sent raises no outcome toast;
    *  a cancel raises "Paste cancelled" without `busy`. No other toast is `busy`
    *  or ever updated. `ms` is how long it stays, the consumer's default when
-   *  omitted. `severity` is omitted for info. */
+   *  omitted. `severity` is omitted for info. The terminal does not also
+   *  announce a toast, so this surface decides whether a screen reader hears it. */
   toast?: (t: {
     message: string;
     ms?: number;

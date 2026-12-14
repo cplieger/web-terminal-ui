@@ -297,8 +297,9 @@ async function waitOutRefusal(
     elapsed - wait.lastAnnouncedAt >= CREATE_RETRY_REANNOUNCE_MS
   ) {
     wait.lastAnnouncedAt = elapsed;
-    ctx.toast(reason, 8000, "warning");
-    ctx.announce(reason);
+    if (!ctx.toast(reason, 8000, "warning")) {
+      ctx.announce(reason);
+    }
   }
   // Unthrottled: the overlay is the only surface visible before the first
   // frame, and it replaces text in place.
