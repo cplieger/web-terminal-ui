@@ -270,9 +270,9 @@ export function paintProgress(el: HTMLElement, progress: number): void {
     el.style.removeProperty("width");
     return;
   }
-  if (el.hidden) {
-    el.hidden = false;
-  }
+  // Only `hidden = true` needs the compare: false removes the attribute, and
+  // removing an absent attribute queues nothing.
+  el.hidden = false;
   el.style.width = `${String(progress)}%`;
 }
 
