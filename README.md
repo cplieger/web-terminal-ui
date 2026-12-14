@@ -6,7 +6,7 @@ web-terminal-ui builds a browser terminal on [web-terminal-engine](https://githu
 
 ![The terminal UI with six tabs carrying progress, working and error indicators, the split view open with a git log on the left and a build and fuzz run on the right, and the tab menu open on Snap to left](docs/images/header.png)
 
-It replaces the tabs, key bar, paste menu, IME handling and soft-keyboard resizing you would otherwise build around the engine's renderer. It ships as TypeScript source on npm and JSR, with CSS bundles and a reference page. Its one dependency is the peer `@cplieger/web-terminal-engine` 6.6.0 or later, and it is licensed under MPL-2.0.
+It replaces the tabs, key bar, paste menu, IME handling and soft-keyboard resizing you would otherwise build around the engine's renderer. It ships as TypeScript source on npm and JSR, with CSS bundles and a reference page. It has two peer dependencies, `@cplieger/web-terminal-engine` 6.6.0 or later and `@cplieger/ui` 1.3, and it is licensed under MPL-2.0.
 
 ## Why use it
 
@@ -22,11 +22,11 @@ Consider [xterm.js](https://github.com/xtermjs/xterm.js) if you want a terminal 
 ## Install
 
 ```sh
-npm install @cplieger/web-terminal-ui @cplieger/web-terminal-engine
+npm install @cplieger/web-terminal-ui @cplieger/web-terminal-engine @cplieger/ui@~1.3.0-dev.106
 npx jsr add @cplieger/web-terminal-ui @cplieger/web-terminal-engine
 ```
 
-The engine is a peer dependency, so install both.
+With npm, the engine and `@cplieger/ui` are peer dependencies, so install all three; on JSR the engine brings `@cplieger/ui` itself. `@cplieger/ui` is required at 1.3.0-dev.106 or later in 1.3, since its minor releases may remove or rename exports. The engine's renderer imports `@cplieger/ui/link`, so your bundler or import map must resolve that specifier.
 
 ## Usage
 

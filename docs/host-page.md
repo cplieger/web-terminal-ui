@@ -12,6 +12,8 @@ The core shows terminal output in a display-only element, so native text selecti
 
 `@cplieger/web-terminal-engine` is a peer dependency, so your page pins the engine version itself. The page needs engine 6.6.0 or later, whose client API this UI calls. The server needs engine 6.4.0 or later: unread cues need the server's seen route and the two status-stream fields that number each status, which no wire floor checks. A server older than 6.6.0 drops a program's copy that is too large without telling the page, so the user sees no "Copy too large" notice. Whether an engine and this UI can talk is decided by the engine's [wire contract](https://github.com/cplieger/web-terminal-engine#wire-protocol), not by matching package versions. When the two cannot talk, the connection banner stays up and asks the user to update the server or reload the page.
 
+`@cplieger/ui` is a peer dependency too, at 1.3.0-dev.106 or later in 1.3. The engine's renderer imports `@cplieger/ui/link`, so the import map below resolves it.
+
 ## Choose the CSS bundle
 
 The CSS ships as separate files plus manifests that list them. Concatenate the files a manifest names, in the order it names them, because that order is the cascade.
@@ -55,6 +57,7 @@ The package ships TypeScript source. Your build compiles it with the rest of you
 <script type="importmap">
   {
     "imports": {
+      "@cplieger/ui/link": "/vendor/cplieger-ui/link.js",
       "@cplieger/web-terminal-engine": "/vendor/cplieger-web-terminal-engine/index.js",
       "@cplieger/web-terminal-ui": "/vendor/cplieger-web-terminal-ui/index.js",
       "@cplieger/web-terminal-ui/presets": "/vendor/cplieger-web-terminal-ui/presets.js"
@@ -104,7 +107,7 @@ Keep the loading overlay in your served HTML so it paints before the module load
 
 Pass the element as the `loading` option. The terminal fades it out and removes it once the first frame renders. On a slow start it writes a status line into the overlay after 5 seconds, then rotates four messages every 20 seconds from the 60-second mark. The `loadingMessages` option rewords those messages. A screen reader hears only the changes that mean something, not every rotation.
 
-A server that is not ready answers 503 with a `Retry-After` header. While the terminal waits, the overlay says so in the terminal's own words. It reads "Restoring sessions, waiting…" for the engine's `session_restoring` code, and "Server is not ready yet, waiting…" for a 503 without an engine code, such as a host's own. The terminal never shows the text of a refusal, so neither the engine's `message` and `remediation` nor a host's own wording reaches the page.
+A server that is not ready answers 503 with a `Retry-After` header. While the terminal waits, the overlay says so in the terminal's own words. It reads "Restoring sessions, waiting…" for the engine's `session_restoring` code, and "Server is not ready yet, waiting…" for a 503 without an engine code, such as a host's own. A screen reader hears it from the overlay, so the terminal raises no toast and no `announce` for a message the overlay has just said. With the overlay gone, or for a wait that repeats the same message after a minute, it goes through the toast, or through `announce` when the page passes no `toast`. The terminal never shows the text of a refusal, so neither the engine's `message` and `remediation` nor a host's own wording reaches the page.
 
 The tabbed presets treat such a 503 on the session list, on the layout read or on session creation the same way. They wait on `Retry-After`, then read the layout and list again, for up to 20 minutes before booting on the last list they got. A server that is shutting down (`session_shutting_down`) is not waited out.
 

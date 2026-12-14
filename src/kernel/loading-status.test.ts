@@ -176,7 +176,7 @@ describe("loading overlay status text", () => {
     status = attachLoadingStatus(o);
     vi.advanceTimersByTime(INITIAL_DELAY_MS);
 
-    status.reason("service starting");
+    expect(status.reason("service starting")).toBe(true);
     settleSwap();
     const live = o.querySelector(".wt-loading-live") as HTMLElement;
     const spy = vi.spyOn(live, "textContent", "set");
@@ -185,12 +185,12 @@ describe("loading overlay status text", () => {
     // announced line each time would re-read the same sentence to a screen
     // reader every few seconds, so an unchanged string must do nothing at all.
     for (let i = 0; i < 20; i++) {
-      status.reason("service starting");
+      expect(status.reason("service starting")).toBe(false);
     }
     expect(spy).not.toHaveBeenCalled();
 
     // A genuinely NEW reason still gets through.
-    status.reason("starting session");
+    expect(status.reason("starting session")).toBe(true);
     settleSwap();
     expect(visibleText(o)).toBe("starting session");
     spy.mockRestore();
@@ -223,7 +223,7 @@ describe("loading overlay status text", () => {
 
     expect(o.querySelector(".wt-loading-text")).toBeNull();
     expect(o.querySelector(".wt-loading-live")).toBeNull();
-    status.reason("too late");
+    expect(status.reason("too late")).toBe(false);
     expect(o.querySelector(".wt-loading-text")).toBeNull();
     expect(() => {
       status?.stop();
@@ -235,6 +235,7 @@ describe("loading overlay status text", () => {
     // kernel attaches unconditionally, so the no-overlay case must be a working
     // controller rather than something every caller has to null-check.
     status = attachLoadingStatus(undefined);
+    expect(status.reason("anything")).toBe(false);
     expect(() => {
       status?.reason("anything");
       vi.advanceTimersByTime(WAITING_AFTER_MS * 2);
@@ -297,7 +298,7 @@ describe("loading overlay status text", () => {
     status.reason("service starting");
     settleSwap();
 
-    status.reason("");
+    expect(status.reason("")).toBe(false);
     settleSwap();
 
     expect(visibleText(o)).toBe("service starting");

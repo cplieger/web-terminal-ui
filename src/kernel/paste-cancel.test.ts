@@ -336,14 +336,14 @@ describe("the pending-paste toast", () => {
     ]);
   });
 
-  it("rewrites that one busy toast at every count, and is spoken once", async () => {
+  it("rewrites that one busy toast at every count, and leaves speaking it to the toast", async () => {
     const m = await reported([
       [2 * MiB, true],
       [MiB, true],
     ]);
     expect(m.surfaces.toasts.map((t) => [t.message, t.busy])).toEqual([[PASTING_2048, true]]);
     expect(m.surfaces.shownToast()).toBe(PASTING_1024);
-    expect(m.surfaces.spoken).toEqual([{ message: PASTING_2048, politeness: "polite" }]);
+    expect(m.surfaces.spoken).toEqual([]);
   });
 
   it("ends busy on a cancel: the busy toast goes and a toast that is not busy says so", async () => {
@@ -405,6 +405,28 @@ describe("the pending-paste toast", () => {
     cbs.onPendingInput?.(2 * MiB, true);
     cbs.onPendingInput?.(MiB, true);
     cbs.onPendingInput?.(0, false);
+
+    expect(spoken).toEqual([PASTING_2048]);
+  });
+
+  it("with a toast handler that throws, is spoken once", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const spoken: string[] = [];
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    await mountTerminal(root, {
+      toast: () => {
+        throw new Error("handler broke");
+      },
+      announce: (message) => {
+        spoken.push(message);
+      },
+    });
+    fake.announceModes();
+    const cbs = fake.callbacks();
+
+    cbs.onPendingInput?.(2 * MiB, true);
+    cbs.onPendingInput?.(MiB, true);
 
     expect(spoken).toEqual([PASTING_2048]);
   });

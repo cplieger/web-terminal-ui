@@ -139,7 +139,7 @@ function pick(root: ParentNode, selector: string): HTMLElement {
 
 /** The overlay service the shell gives each pane. */
 interface PaneLoading {
-  reason(message: string): void;
+  reason(message: string): boolean;
   /** The first frame from ANY pane dismisses the overlay. */
   firstFrame(): void;
   /** Dismisses the overlay once every built pane has failed. */
@@ -392,13 +392,12 @@ function buildPaneInto(
   ): ToastHandle | undefined {
     return destroyed ? undefined : consumerCall("toast", () => opts.toast?.(t));
   }
-  const toast: TerminalContext["toast"] = (message, ms, severity) => {
+  const toast: TerminalContext["toast"] = (message, ms, severity) =>
     raise({
       message,
       ...(ms === undefined ? {} : { ms }),
       ...(severity === undefined ? {} : { severity }),
-    });
-  };
+    }) !== undefined;
   // Stays up while the active session has paste bytes the engine has not sent.
   // Spoken once: a count changing every 250 ms in a live region would talk over
   // the program.
@@ -418,8 +417,10 @@ function buildPaneInto(
       return;
     }
     pasteProgressShown = true;
-    speak(message, "polite");
     pasteProgress = raise({ message, sticky: true, busy: true });
+    if (pasteProgress === undefined) {
+      speak(message, "polite");
+    }
   }
   acquire(() => {
     showPasteProgress(0);
@@ -1586,9 +1587,7 @@ function buildPaneInto(
       },
       toast,
       announce: speak,
-      loadingReason: (message) => {
-        services.loading.reason(message);
-      },
+      loadingReason: (message) => services.loading.reason(message),
       tablist: () => services.tablist(),
       newLineStore: (sessionId) => services.stores.newLineStore(sessionId),
       layout,
