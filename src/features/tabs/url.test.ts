@@ -146,6 +146,7 @@ describe("boot", () => {
 
     expect(shown(ctx, "left")).toBe("s1");
     expect(toastText(root)).toBe(STALE);
+    expect(surfacesOf(root).severityOf(STALE)).toBeUndefined();
     expect(location.hash).toBe(`#${A}`);
     expect(pushed()).toBe(0);
   });
@@ -449,6 +450,7 @@ describe("navigating the address", () => {
     expect(term.split?.isOpen()).toBe(false);
     expect(shown(ctx, "left")).toBe("s2");
     expect(toastText(root)).toBe("Split view needs a wider window");
+    expect(surfacesOf(root).severityOf("Split view needs a wider window")).toBeUndefined();
     expect(location.hash).toBe(`#${B}`);
   });
 

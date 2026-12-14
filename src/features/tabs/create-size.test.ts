@@ -561,6 +561,7 @@ describe("a resync and a + create at once", () => {
     expect(toasts()).toEqual([
       "Could not mark the terminal read. Server does not accept changes from this page's address",
     ]);
+    expect(surfacesOf(root).severityOf(toasts()[0] ?? "")).toBe("warning");
   });
 
   it("a teardown while a + create waits on a resync closes both new sessions", async () => {

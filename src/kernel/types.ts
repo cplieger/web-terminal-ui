@@ -478,6 +478,8 @@ export interface TabHandle {
   remove(): void;
 }
 
+type ToastSeverity = "info" | "success" | "warning" | "danger";
+
 /** Everything a feature is given at setup: the only surface a feature uses to
  *  affect the terminal. */
 export interface TerminalContext {
@@ -551,8 +553,8 @@ export interface TerminalContext {
   use<A>(feature: TerminalFeature<A>): A | undefined;
 
   /** Raise a toast through `CreateTerminalOptions.toast`, which owns `ms`; a
-   *  no-op when the consumer passed none. */
-  toast(message: string, ms?: number): void;
+   *  no-op when the consumer passed none. `severity` is omitted for info. */
+  toast(message: string, ms?: number, severity?: ToastSeverity): void;
   /** Speak a message through `CreateTerminalOptions.announce`; a no-op when the
    *  consumer passed none. */
   announce(message: string, politeness?: "polite" | "assertive"): void;
@@ -824,10 +826,19 @@ export interface CreateTerminalOptions {
    *  DOM of a terminal built without it is unchanged. */
   split?: boolean;
   /** Raise a toast; nothing passed means the terminal raises none. Paste
-   *  progress keeps one `sticky` toast up, rewrites it through `update` and
-   *  takes it down through `dismiss`; any other toast is never updated. `ms`
-   *  is how long it stays, the consumer's default when omitted. */
-  toast?: (t: { message: string; ms?: number; sticky?: boolean }) => {
+   *  progress keeps one `sticky`, `busy` toast up, rewrites its words through
+   *  `update`, which keeps both, and takes it down through `dismiss` when the
+   *  paste is all sent or cancelled. A paste all sent raises no outcome toast;
+   *  a cancel raises "Paste cancelled" without `busy`. No other toast is `busy`
+   *  or ever updated. `ms` is how long it stays, the consumer's default when
+   *  omitted. `severity` is omitted for info. */
+  toast?: (t: {
+    message: string;
+    ms?: number;
+    sticky?: boolean;
+    busy?: boolean;
+    severity?: ToastSeverity;
+  }) => {
     update(message: string): void;
     dismiss(): void;
   };

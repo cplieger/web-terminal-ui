@@ -5460,6 +5460,7 @@ describe("tabs: in a second document", () => {
     await until(() => second.root.querySelectorAll(".wt-tab").length === 2);
 
     expect(surfaces.toastMessages()).toEqual(["Swipe to switch terminals"]);
+    expect(surfaces.severityOf("Swipe to switch terminals")).toBeUndefined();
     expect(store.get(SWIPE_HINT_KEY)).toBe("1");
   });
 

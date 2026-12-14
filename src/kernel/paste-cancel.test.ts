@@ -321,21 +321,45 @@ describe("the pending-paste toast", () => {
     return m;
   }
 
-  it("shows the paste bytes left and how to cancel, as one toast that stays up", async () => {
+  it("shows the paste bytes left and how to cancel, as one busy toast that stays up", async () => {
     const m = await reported([[2 * MiB, true]]);
     expect(m.surfaces.toasts).toEqual([
-      { message: PASTING_2048, ms: undefined, sticky: true, updates: [], dismissed: false },
+      {
+        message: PASTING_2048,
+        ms: undefined,
+        sticky: true,
+        busy: true,
+        severity: undefined,
+        updates: [],
+        dismissed: false,
+      },
     ]);
   });
 
-  it("rewrites that one toast at every count, and is spoken once", async () => {
+  it("rewrites that one busy toast at every count, and is spoken once", async () => {
     const m = await reported([
       [2 * MiB, true],
       [MiB, true],
     ]);
-    expect(m.surfaces.toastMessages()).toEqual([PASTING_2048]);
+    expect(m.surfaces.toasts.map((t) => [t.message, t.busy])).toEqual([[PASTING_2048, true]]);
     expect(m.surfaces.shownToast()).toBe(PASTING_1024);
     expect(m.surfaces.spoken).toEqual([{ message: PASTING_2048, politeness: "polite" }]);
+  });
+
+  it("ends busy on a cancel: the busy toast goes and a toast that is not busy says so", async () => {
+    const m = await reported([[2 * MiB, true]]);
+    cancelPendingInput.mockImplementationOnce(() => {
+      fake.callbacks().onPendingInput?.(0, false);
+      return true;
+    });
+
+    press(m.textarea, escape);
+
+    expect(m.surfaces.toasts.map((t) => [t.message, t.busy, t.dismissed])).toEqual([
+      [PASTING_2048, true, true],
+      ["Paste cancelled", undefined, false],
+    ]);
+    expect(m.surfaces.severityOf("Paste cancelled")).toBeUndefined();
   });
 
   it("goes away when the paste is all sent, and the next paste raises it again", async () => {
@@ -347,7 +371,10 @@ describe("the pending-paste toast", () => {
 
     fake.callbacks().onPendingInput?.(MiB, true);
 
-    expect(m.surfaces.toastMessages()).toEqual([PASTING_2048, PASTING_1024]);
+    expect(m.surfaces.toasts.map((t) => [t.message, t.busy])).toEqual([
+      [PASTING_2048, true],
+      [PASTING_1024, true],
+    ]);
     expect(m.surfaces.shownToast()).toBe(PASTING_1024);
   });
 

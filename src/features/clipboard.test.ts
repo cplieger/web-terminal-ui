@@ -3,6 +3,8 @@ import { clipboard } from "./clipboard.js";
 import type { ClipboardApi } from "./clipboard.js";
 import type { TerminalContext, FeatureInstance, Unsubscribe } from "../kernel/types.js";
 
+const COPIED = ["Copied", undefined, "success"] as const;
+
 /** Everything the fakes below mounted into the document, removed after each case
  *  so a later case cannot find an earlier one's surface or selection. */
 const mounted: HTMLElement[] = [];
@@ -315,7 +317,7 @@ describe("clipboard: each clipboard outcome surfaces its own toast", () => {
     const { api, toast } = setup();
     api.copy("text");
     await vi.waitFor(() => {
-      expect(toast).toHaveBeenCalledWith("Copied");
+      expect(toast).toHaveBeenCalledWith(...COPIED);
     });
   });
 
@@ -325,7 +327,7 @@ describe("clipboard: each clipboard outcome surfaces its own toast", () => {
     const { api, toast } = setup();
     api.copy("text");
     await vi.waitFor(() => {
-      expect(toast).toHaveBeenCalledWith("Copy failed");
+      expect(toast).toHaveBeenCalledWith("Copy failed", undefined, "warning");
     });
   });
 
@@ -335,7 +337,7 @@ describe("clipboard: each clipboard outcome surfaces its own toast", () => {
     const { api, toast, paste } = setup();
     api.paste();
     await vi.waitFor(() => {
-      expect(toast).toHaveBeenCalledWith("Paste blocked");
+      expect(toast).toHaveBeenCalledWith("Paste blocked", undefined, "warning");
     });
     expect(paste).not.toHaveBeenCalled();
   });
@@ -355,6 +357,7 @@ describe("clipboard: inbound OSC 52 mirrors to the system clipboard", () => {
 
 describe("clipboard: an OSC 52 copy the server refused", () => {
   const REFUSED = "Copy too large, clipboard unchanged";
+  const REFUSAL = [REFUSED, undefined, "warning"] as const;
   const refusal = (session = "s1"): { session: string } => ({ session });
   afterEach(() => {
     vi.useRealTimers();
@@ -391,7 +394,7 @@ describe("clipboard: an OSC 52 copy the server refused", () => {
     const { emit, toast } = setup();
     emit("wire:clipboardRefused", refusal());
     expect(toast).toHaveBeenCalledTimes(1);
-    expect(toast).toHaveBeenCalledWith(REFUSED);
+    expect(toast).toHaveBeenCalledWith(...REFUSAL);
   });
 
   it("toasts once while a program keeps retrying, and again after it has gone quiet", () => {
@@ -417,7 +420,7 @@ describe("clipboard: an OSC 52 copy the server refused", () => {
     vi.advanceTimersByTime(2_000);
     emit("wire:clipboardRefused", refusal("s1"));
     emit("wire:clipboardRefused", refusal("s2"));
-    expect(toast.mock.calls).toEqual([[REFUSED], [REFUSED]]);
+    expect(toast.mock.calls).toEqual([REFUSAL, REFUSAL]);
   });
 
   it("shows the next refusal at once after a copy that went through", async () => {
@@ -427,10 +430,10 @@ describe("clipboard: an OSC 52 copy the server refused", () => {
     emit("wire:clipboardRefused", refusal());
     emit("wire:clipboard", "small");
     await vi.waitFor(() => {
-      expect(toast).toHaveBeenCalledWith("Copied");
+      expect(toast).toHaveBeenCalledWith(...COPIED);
     });
     emit("wire:clipboardRefused", refusal());
-    expect(toast.mock.calls).toEqual([[REFUSED], ["Copied"], [REFUSED]]);
+    expect(toast.mock.calls).toEqual([REFUSAL, COPIED, REFUSAL]);
   });
 
   it("a copy still being written when a later one is refused does not replace the refusal with 'Copied'", async () => {
@@ -440,7 +443,7 @@ describe("clipboard: an OSC 52 copy the server refused", () => {
     emit("wire:clipboardRefused", refusal());
     write.resolve();
     await new Promise((r) => setTimeout(r, 0));
-    expect(toast.mock.calls).toEqual([[REFUSED]]);
+    expect(toast.mock.calls).toEqual([REFUSAL]);
   });
 
   it("a copy still being written when a later one is refused does not replace the refusal with 'Copy failed'", async () => {
@@ -450,7 +453,7 @@ describe("clipboard: an OSC 52 copy the server refused", () => {
     emit("wire:clipboardRefused", refusal());
     write.reject();
     await new Promise((r) => setTimeout(r, 0));
-    expect(toast.mock.calls).toEqual([[REFUSED]]);
+    expect(toast.mock.calls).toEqual([REFUSAL]);
   });
 
   it("a gesture copy still toasts 'Copied' after a refusal", async () => {
@@ -460,7 +463,7 @@ describe("clipboard: an OSC 52 copy the server refused", () => {
     emit("wire:clipboardRefused", refusal());
     write.resolve();
     await vi.waitFor(() => {
-      expect(toast.mock.calls).toEqual([[REFUSED], ["Copied"]]);
+      expect(toast.mock.calls).toEqual([REFUSAL, COPIED]);
     });
   });
 
@@ -470,9 +473,9 @@ describe("clipboard: an OSC 52 copy the server refused", () => {
     const { emit, toast } = setup();
     emit("wire:clipboard", "small");
     await vi.waitFor(() => {
-      expect(toast).toHaveBeenCalledWith("Copied");
+      expect(toast).toHaveBeenCalledWith(...COPIED);
     });
-    expect(toast).not.toHaveBeenCalledWith(REFUSED);
+    expect(toast).not.toHaveBeenCalledWith(...REFUSAL);
   });
 });
 
@@ -481,14 +484,14 @@ describe("clipboard: feature-detection when navigator.clipboard is absent", () =
     vi.stubGlobal("navigator", { clipboard: undefined });
     const { api, toast } = setup();
     api.copy("x");
-    expect(toast).toHaveBeenCalledWith("Clipboard unavailable");
+    expect(toast).toHaveBeenCalledWith("Clipboard unavailable", undefined, "warning");
   });
 
   it("paste() toasts 'Clipboard unavailable' rather than throwing", () => {
     vi.stubGlobal("navigator", { clipboard: undefined });
     const { api, toast } = setup();
     api.paste();
-    expect(toast).toHaveBeenCalledWith("Clipboard unavailable");
+    expect(toast).toHaveBeenCalledWith("Clipboard unavailable", undefined, "warning");
   });
 });
 
@@ -497,7 +500,7 @@ describe("clipboard: native-copy feedback toast is scoped to the terminal surfac
     const { surface, toast } = setup();
     selectInside(surface, "hello");
     document.dispatchEvent(new Event("copy"));
-    expect(toast).toHaveBeenCalledWith("Copied");
+    expect(toast).toHaveBeenCalledWith(...COPIED);
   });
 
   it("does NOT toast when the copied selection lies outside the terminal surface", () => {
@@ -586,6 +589,6 @@ describe("clipboard: the terminal releases both kernel seams after teardown", ()
     // Two "Copied" toasts for the two mirrors and none for the third: a mirror
     // after the drain would surface one over a terminal the host has taken down.
     expect(toast).toHaveBeenCalledTimes(2);
-    expect(toast).toHaveBeenCalledWith("Copied");
+    expect(toast).toHaveBeenCalledWith(...COPIED);
   });
 });

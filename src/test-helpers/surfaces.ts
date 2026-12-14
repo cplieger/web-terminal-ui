@@ -4,11 +4,14 @@
 import type { CreateTerminalOptions } from "../kernel/types.js";
 
 type Politeness = "polite" | "assertive";
+type ToastRequest = Parameters<NonNullable<CreateTerminalOptions["toast"]>>[0];
 
 interface RaisedToast {
   readonly message: string;
   readonly ms: number | undefined;
   readonly sticky: boolean | undefined;
+  readonly busy: boolean | undefined;
+  readonly severity: ToastRequest["severity"];
   /** Every `update` the terminal made, in order. */
   readonly updates: string[];
   dismissed: boolean;
@@ -25,6 +28,8 @@ export interface Surfaces {
   readonly spoken: Spoken[];
   /** Every toast message raised, in order (updates excluded). */
   toastMessages(): string[];
+  /** The severity of the last toast raised with `message`; throws when none was. */
+  severityOf(message: string): ToastRequest["severity"];
   /** The latest toast's current text, "" once it is dismissed or when none was
    *  raised: a newer toast replaces an older one, as a single toast surface does. */
   shownToast(): string;
@@ -48,6 +53,8 @@ export function recordingSurfaces(): Surfaces {
           message: t.message,
           ms: t.ms,
           sticky: t.sticky,
+          busy: t.busy,
+          severity: t.severity,
           updates: [],
           dismissed: false,
         };
@@ -66,6 +73,13 @@ export function recordingSurfaces(): Surfaces {
       },
     },
     toastMessages: () => toasts.map((t) => t.message),
+    severityOf(message) {
+      const raised = toasts.findLast((t) => t.message === message);
+      if (raised === undefined) {
+        throw new Error(`no toast "${message}" was raised`);
+      }
+      return raised.severity;
+    },
     shownToast() {
       const last = toasts.at(-1);
       if (last === undefined || last.dismissed) {
