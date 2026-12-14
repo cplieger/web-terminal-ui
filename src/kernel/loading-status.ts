@@ -47,8 +47,10 @@ export interface LoadingStatus {
    *  reason CHANGES. Cancels the rotation: a real reason outranks reassurance,
    *  and alternating between them would be incoherent. Safe to call on every
    *  tick of a retry loop -- an identical string is a no-op, so the announced
-   *  line is not re-read to a screen reader every few seconds. */
-  reason(text: string): void;
+   *  line is not re-read to a screen reader every few seconds. Returns true only
+   *  when this call wrote the announced line, so a caller speaks the reason
+   *  through another surface only when it returns false. */
+  reason(text: string): boolean;
   /** Cancel every timer and remove the text nodes. Idempotent. */
   stop(): void;
 }
@@ -64,7 +66,7 @@ export function attachLoadingStatus(
   messages: LoadingMessages = DEFAULT_LOADING_MESSAGES,
 ): LoadingStatus {
   if (!overlay) {
-    return { reason: () => undefined, stop: () => undefined };
+    return { reason: () => false, stop: () => undefined };
   }
   const doc = overlay.ownerDocument;
   const win = windowOf(doc);
@@ -156,17 +158,18 @@ export function attachLoadingStatus(
   }, WAITING_AFTER_MS);
 
   return {
-    reason(text: string): void {
+    reason(text: string): boolean {
       // Idempotent by text: the caller is a retry loop that knows the reason on
       // every tick, and a re-written live line is re-announced to a screen reader.
       if (stopped || text === "" || text === current) {
-        return;
+        return false;
       }
       current = text;
       pinned = true;
       win.clearInterval(rotation);
       show(text);
       announce(text);
+      return true;
     },
     stop(): void {
       // The one owner of "nothing further happens": every callback is armed

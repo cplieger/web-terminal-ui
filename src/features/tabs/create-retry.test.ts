@@ -320,6 +320,47 @@ describe("session-create retry: what the user is told", () => {
     expect(surfacesOf(root).spokenAt()).not.toContain("Restoring sessions, waiting…");
   });
 
+  it("leaves speaking the wait to the overlay while it is up", async () => {
+    // The overlay is a live region of its own, so a toast or announce for the
+    // same words would make a screen reader hear them twice.
+    script = [
+      { status: 503, code: "session_restoring", retryAfter: "0", at: 10 },
+      { status: 201, at: 20 },
+    ];
+    const loading = document.createElement("div");
+    document.body.appendChild(loading);
+    const root = await mount(loading);
+
+    await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
+    expect(loading.querySelector(".wt-loading-live")?.textContent).toBe(
+      "Restoring sessions, waiting…",
+    );
+    expect(surfacesOf(root).toastMessages()).not.toContain("Restoring sessions, waiting…");
+    expect(surfacesOf(root).spokenAt()).not.toContain("Restoring sessions, waiting…");
+  });
+
+  it("toasts a re-announce the overlay does not repeat", async () => {
+    // The overlay's live line ignores an unchanged reason, so once the window
+    // has passed the toast is what says the wait is still on.
+    script = [
+      { status: 503, code: "session_restoring", retryAfter: "0", at: 10 },
+      { status: 503, code: "session_restoring", retryAfter: "0", at: 10 + REANNOUNCE_MS },
+      { status: 201, at: 20 + REANNOUNCE_MS },
+    ];
+    const loading = document.createElement("div");
+    document.body.appendChild(loading);
+    const root = await mount(loading);
+
+    await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
+    expect(posts).toBe(3);
+    expect(
+      surfacesOf(root)
+        .toastMessages()
+        .filter((m) => m === "Restoring sessions, waiting…"),
+    ).toHaveLength(1);
+    expect(surfacesOf(root).spokenAt()).not.toContain("Restoring sessions, waiting…");
+  });
+
   it("announces the wait when the page passes no toast", async () => {
     script = [
       { status: 503, code: "session_restoring", retryAfter: "0", at: 10 },
@@ -447,7 +488,6 @@ describe("session-create retry: text the server chose", () => {
 
     await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
     expect(posts).toBe(2);
-    expect(toastText(root)).toBe("Server is not ready yet, waiting…");
     expect(loading.querySelector(".wt-loading-text")?.textContent).toBe(
       "Server is not ready yet, waiting…",
     );

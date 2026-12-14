@@ -139,7 +139,7 @@ function pick(root: ParentNode, selector: string): HTMLElement {
 
 /** The overlay service the shell gives each pane. */
 interface PaneLoading {
-  reason(message: string): void;
+  reason(message: string): boolean;
   /** The first frame from ANY pane dismisses the overlay. */
   firstFrame(): void;
   /** Dismisses the overlay once every built pane has failed. */
@@ -1587,9 +1587,7 @@ function buildPaneInto(
       },
       toast,
       announce: speak,
-      loadingReason: (message) => {
-        services.loading.reason(message);
-      },
+      loadingReason: (message) => services.loading.reason(message),
       tablist: () => services.tablist(),
       newLineStore: (sessionId) => services.stores.newLineStore(sessionId),
       layout,

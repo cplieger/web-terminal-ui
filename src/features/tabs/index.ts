@@ -290,6 +290,10 @@ async function waitOutRefusal(
     return false;
   }
   const reason = `${errorWording(err) ?? "Server is not ready yet"}, waiting…`;
+  // Unthrottled: the overlay is the only surface visible before the first
+  // frame, and it replaces text in place. When its live line spoke the reason,
+  // a toast or announce would make a screen reader hear it twice.
+  const heard = ctx.loadingReason(reason);
   // "waiting", not "retrying": the server only said "not yet", and the first
   // announcement fires before any retry has happened.
   if (
@@ -297,13 +301,10 @@ async function waitOutRefusal(
     elapsed - wait.lastAnnouncedAt >= CREATE_RETRY_REANNOUNCE_MS
   ) {
     wait.lastAnnouncedAt = elapsed;
-    if (!ctx.toast(reason, 8000, "warning")) {
+    if (!heard && !ctx.toast(reason, 8000, "warning")) {
       ctx.announce(reason);
     }
   }
-  // Unthrottled: the overlay is the only surface visible before the first
-  // frame, and it replaces text in place.
-  ctx.loadingReason(reason);
   await retryWait(win, err.retryAfterMs ?? CREATE_RETRY_FALLBACK_MS, signal);
   return true;
 }

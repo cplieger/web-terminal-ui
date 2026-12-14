@@ -941,9 +941,7 @@ function createShellInto(
         paintTitle();
       },
       loading: {
-        reason: (message) => {
-          loadingStatus.reason(message);
-        },
+        reason: (message) => loadingStatus.reason(message),
         firstFrame: dismissLoadingOverlay,
         failed() {
           slot.loadingFailed = true;
@@ -1447,9 +1445,7 @@ function createShellInto(
       announce: (message, politeness) => {
         selectedPane().announce(message, politeness);
       },
-      loadingReason: (message) => {
-        loadingStatus.reason(message);
-      },
+      loadingReason: (message) => loadingStatus.reason(message),
       tablist: () => rowTablist,
       newLineStore: (sessionId) => stores.newLineStore(sessionId),
       layout: shellLayout,

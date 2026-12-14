@@ -61,7 +61,7 @@ toast?: (t: {
 };
 ```
 
-Pass `announce`, or the terminal's announcements are silent for screen readers. They cover tab moves, renames, the split opening and closing, the selected pane, connection changes, a tab catching up on its backlog, and, when no `toast` is passed, paste progress and the wait for a server that is not ready yet. `politeness` is `"polite"` when omitted.
+Pass `announce`, or the terminal's announcements are silent for screen readers. They cover tab moves, renames, the split opening and closing, the selected pane, connection changes, a tab catching up on its backlog, paste progress when no `toast` is passed, and the wait for a server that is not ready yet when neither the loading overlay nor a toast says it. `politeness` is `"polite"` when omitted.
 
 Pass `toast` for the terminal to raise toasts: "Copied", a failed create or close, a session that could not start and paste progress, among others. Without it the terminal raises none. Your toast surface decides how a toast looks and whether a screen reader hears it, since the terminal does not also announce a toast's words. `ms` is how long the toast stays, and your default applies when it is omitted.
 

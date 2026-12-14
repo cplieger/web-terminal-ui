@@ -566,8 +566,10 @@ export interface TerminalContext {
    *  first frame. Supersedes the kernel's scripted wording; pass the server's own
    *  message where there is one. An unchanged message is a no-op, so a screen
    *  reader is not re-read the same sentence every tick, and so is a call after
-   *  the overlay has been dismissed. */
-  loadingReason(message: string): void;
+   *  the overlay has been dismissed or when the consumer passed none. Returns
+   *  true only when this call wrote `message` onto the overlay's announced line,
+   *  so a feature raises a toast or `announce` for the same words only on false. */
+  loadingReason(message: string): boolean;
   /** The kernel's tablist/tabpanel ARIA controller (used by tabs). */
   tablist(): TablistController;
 

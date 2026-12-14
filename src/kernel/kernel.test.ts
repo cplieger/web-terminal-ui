@@ -5052,7 +5052,7 @@ describe("ctx.loadingReason (progressive status on the consumer's overlay)", () 
     await mountTerminal(rootIn(), { features: () => [probe], loading });
     await tick();
 
-    captured?.loadingReason("Waiting for the session list");
+    expect(captured?.loadingReason("Waiting for the session list")).toBe(true);
 
     // The status lines are built by the kernel's own overlay attachment, so a
     // consumer supplies a bare overlay element and gets both the visible and the
@@ -5082,7 +5082,7 @@ describe("ctx.loadingReason (progressive status on the consumer's overlay)", () 
     const cbs = fake.callbacks();
     cbs.onProcessExit?.({ code: 4001, reason: "" }); // lowers the overlay, which stops the status
 
-    captured?.loadingReason("too late");
+    expect(captured?.loadingReason("too late")).toBe(false);
 
     // stop() detaches both lines, so a late reason has nowhere to land and cannot
     // put text back over a terminal that is already usable.
