@@ -478,6 +478,8 @@ export interface TabHandle {
   remove(): void;
 }
 
+type ToastSeverity = "info" | "success" | "warning" | "danger";
+
 /** Everything a feature is given at setup: the only surface a feature uses to
  *  affect the terminal. */
 export interface TerminalContext {
@@ -552,7 +554,7 @@ export interface TerminalContext {
 
   /** Raise a toast through `CreateTerminalOptions.toast`, which owns `ms`; a
    *  no-op when the consumer passed none. `severity` is omitted for info. */
-  toast(message: string, ms?: number, severity?: "info" | "success" | "warning" | "danger"): void;
+  toast(message: string, ms?: number, severity?: ToastSeverity): void;
   /** Speak a message through `CreateTerminalOptions.announce`; a no-op when the
    *  consumer passed none. */
   announce(message: string, politeness?: "polite" | "assertive"): void;
@@ -826,16 +828,16 @@ export interface CreateTerminalOptions {
   /** Raise a toast; nothing passed means the terminal raises none. Paste
    *  progress keeps one `sticky`, `busy` toast up, rewrites its words through
    *  `update`, which keeps both, and takes it down through `dismiss` when the
-   *  paste is all sent or cancelled; a cancel then raises "Paste cancelled"
-   *  without `busy`. No other toast is `busy` or ever updated. `ms` is how long
-   *  it stays, the consumer's default when omitted. `severity` is set at the
-   *  terminal's failure and success toasts and omitted for info. */
+   *  paste is all sent or cancelled. A paste all sent raises no outcome toast;
+   *  a cancel raises "Paste cancelled" without `busy`. No other toast is `busy`
+   *  or ever updated. `ms` is how long it stays, the consumer's default when
+   *  omitted. `severity` is omitted for info. */
   toast?: (t: {
     message: string;
     ms?: number;
     sticky?: boolean;
     busy?: boolean;
-    severity?: "info" | "success" | "warning" | "danger";
+    severity?: ToastSeverity;
   }) => {
     update(message: string): void;
     dismiss(): void;
