@@ -593,6 +593,51 @@ describe("the writes", () => {
     expect(server.lists()).toBe(listsBefore);
   });
 
+  it("the divider writes the share a drag or an arrow key commits, and nothing for a move still under way, Enter or a double-click", async () => {
+    const root = rootIn();
+    const { term } = await mountTabbed(root, server);
+    menuItem(openTabMenu(root, "two"), "Snap to right").click();
+    await until(() => server.writes.length === 1);
+    await tick();
+    const handle = root.querySelector<HTMLElement>(":scope > .wt-split-handle");
+    if (!handle) {
+      throw new Error("the shell built no handle");
+    }
+    const pointer = { pointerId: 7, clientY: 100, bubbles: true, buttons: 1 };
+
+    // The press at 500 grips the divider at 495 of the 990 px the panes share.
+    handle.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        ...pointer,
+        clientX: 500,
+        cancelable: true,
+        isPrimary: true,
+      }),
+    );
+    window.dispatchEvent(new PointerEvent("pointermove", { ...pointer, clientX: 401 }));
+    await new Promise((r) => requestAnimationFrame(r));
+    await tick();
+    expect(term.split?.state().ratio).toBe(0.4);
+    expect(server.writes).toHaveLength(1);
+    window.dispatchEvent(new PointerEvent("pointerup", { ...pointer, clientX: 401 }));
+    await until(() => server.writes.length === 2);
+    expect(server.writes[1]).toMatchObject({ open: true, handle: 0.4 });
+
+    handle.focus();
+    handle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+    handle.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowLeft", bubbles: true }));
+    await until(() => server.writes.length === 3);
+    expect(server.writes[2]).toMatchObject({ open: true, handle: 380 / 990 });
+
+    handle.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    handle.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", bubbles: true }));
+    handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await tick();
+    await tick();
+    expect(term.split?.isOpen()).toBe(true);
+    expect(server.writes).toHaveLength(3);
+  });
+
   it("a collapse under the width two panes need, and the restore above it, write nothing", async () => {
     const root = rootIn();
     const { term } = await mountTabbed(root, server);

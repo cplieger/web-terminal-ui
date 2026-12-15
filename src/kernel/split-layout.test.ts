@@ -1027,9 +1027,11 @@ function pressAt(handle: HTMLElement, x: number): void {
       bubbles: true,
       cancelable: true,
       isPrimary: true,
+      buttons: 1,
     }),
   );
 }
+/** A move with the main button held; the panes show it on the next frame. */
 function moveTo(x: number): void {
   window.dispatchEvent(
     new PointerEvent("pointermove", {
@@ -1037,8 +1039,14 @@ function moveTo(x: number): void {
       clientX: x,
       clientY: 100,
       bubbles: true,
+      buttons: 1,
     }),
   );
+}
+/** A move, and the frame that shows it. */
+async function dragTo(x: number): Promise<void> {
+  moveTo(x);
+  await new Promise((r) => requestAnimationFrame(r));
 }
 function releaseAt(x: number): void {
   window.dispatchEvent(
@@ -1098,10 +1106,14 @@ describe("the grip handle under the stylesheet", () => {
     // Against the right inner edge: 9 + 4 + 2 = 15, the bar's 16 less its edge.
     expect(getComputedStyle(handle, "::after").translate).toBe("4px");
     expect(getComputedStyle(handle, "::before").borderRightWidth).toBe("1px");
+    // The bar darkens once the pointer has travelled far enough to drag.
     const rest = bar.backgroundColor;
     pressAt(handle, 500);
+    moveTo(507);
+    expect(getComputedStyle(handle, "::before").backgroundColor).toBe(rest);
+    moveTo(508);
     expect(getComputedStyle(handle, "::before").backgroundColor).not.toBe(rest);
-    releaseAt(500);
+    releaseAt(508);
     expect(getComputedStyle(handle, "::before").backgroundColor).toBe(rest);
 
     host.style.width = "720px";
@@ -1239,7 +1251,7 @@ describe("the grip handle under the stylesheet", () => {
 
     // The divider starts at 635, so the pointer at x puts it at x + 135.
     pressAt(handle, 500);
-    moveTo(165);
+    await dragTo(165);
     expect(left?.getBoundingClientRect().width).toBe(360);
     releaseAt(165);
 
@@ -1247,7 +1259,33 @@ describe("the grip handle under the stylesheet", () => {
     expect(split.state().committedRatio).toBe(360 / 1270);
     expect(left?.getBoundingClientRect().width).toBe(360);
     expect(right?.getBoundingClientRect().width).toBe(910);
-    expect(left?.classList.contains("wt-pane-closing")).toBe(false);
+    expect(getComputedStyle(left ?? handle).opacity).toBe("1");
+  });
+
+  it("dims only the pane a release would close, and undims it when the pointer comes back", async () => {
+    const { root } = hostOf(1000);
+    const { ctx, split } = await mountSplit(root, false);
+    ctx.notifySwitch({ id: "a" });
+    split.open();
+    ctx.notifySwitch({ id: "b" });
+    const handle = handleOf(root);
+    const [left, right] = paneRoots(root);
+    const opacities = (): string[] =>
+      [left, right].map((p) => getComputedStyle(p ?? handle).opacity);
+
+    // The divider starts at 495, so the pointer at x puts it at x - 5; each
+    // pane's grace ends 120 px past its 360 px minimum.
+    pressAt(handle, 500);
+    await dragTo(245);
+    expect(opacities()).toEqual(["1", "1"]);
+    await dragTo(244);
+    expect(opacities()).toEqual(["0.4", "1"]);
+    await dragTo(756);
+    expect(opacities()).toEqual(["1", "0.4"]);
+    await dragTo(500);
+    expect(opacities()).toEqual(["1", "1"]);
+    releaseAt(500);
+    expect(split.isOpen()).toBe(true);
   });
 
   it("Home on the divider leaves the left pane exactly 360 px wide", async () => {
@@ -1285,7 +1323,7 @@ describe("the grip handle under the stylesheet", () => {
     const [left, right] = paneRoots(root);
 
     pressAt(handle, 500);
-    moveTo(450);
+    await dragTo(450);
     expect(columnsOf(root)).toEqual([445, 10, 545]);
     expect(widthOf(left)).toBe(445);
     expect(widthOf(right)).toBe(545);
@@ -1295,7 +1333,7 @@ describe("the grip handle under the stylesheet", () => {
     // viewport controllers are mid-transition for 350 ms; the drag still sends.
     await settle();
     await wait(110);
-    moveTo(420);
+    await dragTo(420);
     expect(columnsOf(root)).toEqual([415, 10, 575]);
     expect(resizesPerPane()).toEqual([2, 2]);
 

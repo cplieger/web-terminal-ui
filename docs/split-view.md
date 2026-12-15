@@ -56,11 +56,11 @@ While the split is open, each shown pane's input is a stop in the Tab order. Tab
 
 ## Resizing
 
-The divider handle is a focusable `role="separator"` whose `aria-valuenow`, `aria-valuemin` and `aria-valuemax` are percentages of the left share. Drag it with a mouse or by touch. Its hit area is 24 px wide for a fine pointer and 44 px for a coarse one, overlapping the pane edges. Both panes resize as the pointer moves. The terminals are told their new size at most every 100 ms, and once on release.
+The divider handle is a focusable `role="separator"`, built on `@cplieger/ui/splitter`. Its `aria-valuenow`, `aria-valuemin` and `aria-valuemax` are the left pane's width and range in whole px, from 0, where the left pane closes, to the width that leaves the right pane its minimum, `aria-valuetext` is the left pane's share in whole percent, and `aria-controls` names the left pane. Drag it with a mouse or by touch, with the primary pointer. The drag starts after 8 px of travel, and the bar darkens while it runs. A cancelled drag, such as the system taking the pointer, puts the divider back where the drag started. Its hit area is 24 px wide for a fine pointer and 44 px for a coarse one, overlapping the pane edges. Both panes resize as the pointer moves. The terminals are told their new size at most every 100 ms, and once on release.
 
 A pane has a 360 px minimum. Past it, the pane holds at exactly 360 px for 120 px of further pointer travel, and a release there leaves it at 360 px. Beyond that, the pane follows the pointer again and dims, and a release there closes it. Coming back above 360 px after such a trip and releasing snaps the handle back to where the drag started.
 
-From the keyboard, ArrowLeft and ArrowRight move the divider by 16 px, and Home and End take it to the bounds. Every key stops at the 360 px minimum rather than closing a pane. The layout is saved when the key is released. The default split is 50/50.
+From the keyboard, ArrowLeft and ArrowRight move the divider by 16 px, and Home and End take it to the bounds. Every key stops at the 360 px minimum rather than closing a pane, and Enter closes nothing, though the divider takes the key. A key with Alt, Ctrl, Meta or Shift held is left to the page. The layout is saved when an arrow key is released, and at once for Home and End. The default split is 50/50.
 
 ## Narrow screens
 

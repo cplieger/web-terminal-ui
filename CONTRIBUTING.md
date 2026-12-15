@@ -4,7 +4,7 @@ The [shared rules](https://github.com/cplieger/.github/blob/main/CONTRIBUTING.md
 
 ## Rules
 
-- `package.json` declares the `exports` map and the engine version range in `peerDependencies`, and `jsr.json` repeats both, the range in its `imports` map. Change them together, or npm and JSR publish packages that resolve differently. The `@cplieger/ui` peer has no `jsr.json` entry, because no module here imports it: the engine imports it, and the engine's own `jsr.json` maps it. Move the peer range whenever the engine's own `@cplieger/ui` range moves.
+- `package.json` declares the `exports` map and the engine and `@cplieger/ui` version ranges in `peerDependencies`, and `jsr.json` repeats them, the ranges in its `imports` map. Change them together, or npm and JSR publish packages that resolve differently. The `@cplieger/ui` range is the higher of the floor this package's own imports need and the engine's own `@cplieger/ui` range, so move it when either moves.
 - A new stylesheet goes in `css/MANIFEST` and in each per-preset manifest whose preset includes the feature it styles. A file no manifest lists ships in the package and reaches no host's stylesheet.
 - To test without a browser capability such as `document.fonts`, shadow it with an own `undefined` property and restore the saved descriptor afterwards. A plain `delete` cannot remove a prototype property, so the test runs against the real API.
 

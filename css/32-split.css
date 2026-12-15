@@ -46,7 +46,12 @@
   display: none;
 }
 
-:where(.wt-root.wt-split) > .wt-split-pane.wt-pane-closing {
+/* The splitter marks the handle with the pane a release would close; its
+   primary pane is the left one (split-handle.ts `primary: "before"`). */
+:where(.wt-root.wt-split:has(> .wt-split-handle[data-cp-collapsing="primary"]))
+  > .wt-split-pane.wt-side-left,
+:where(.wt-root.wt-split:has(> .wt-split-handle[data-cp-collapsing="secondary"]))
+  > .wt-split-pane.wt-side-right {
   opacity: 0.4;
 }
 
@@ -159,7 +164,7 @@
   transition: translate var(--dur-standard) var(--ease-standard);
 }
 
-:where(.wt-root.wt-split) .wt-split-handle.wt-handle-held::before {
+:where(.wt-root.wt-split) .wt-split-handle[data-cp-dragging]::before {
   background: color-mix(in oklch, var(--tab-bg), var(--text) 25%);
 }
 
