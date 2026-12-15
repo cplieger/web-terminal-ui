@@ -108,6 +108,7 @@ Scrollback persistence is off by default, because turning it on writes terminal 
 - [Keeping scrollback across a reload](docs/scrollback-persistence.md) covers the `persistScrollback` option.
 - [Startup failures and ended sessions](docs/failure-handling.md) covers the Reload panel and `reattach()`.
 - [Keyboard, mouse and touch input](docs/input.md) covers focus, paste and mouse reporting.
+- [Migrating](docs/migrating.md) lists, newest first, each edit a consumer makes when it raises this package.
 
 ## Credits
 

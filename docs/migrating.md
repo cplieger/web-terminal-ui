@@ -1,0 +1,122 @@
+# Migrating
+
+To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/migrating.md`; the lines it adds are the sections to apply.
+
+Each section below names one change a consumer has to act on, newest first, and lists the edits in the order to make them. The sections cover every such change since the last stable release, v9.0.0. The engine's own changes, for code that calls `@cplieger/web-terminal-engine` directly and for the server's Go module, are in the engine's [migrating guide](https://github.com/cplieger/web-terminal-engine/blob/dev/docs/migrating.md).
+
+## `@cplieger/ui` is a required peer, and import maps map `@cplieger/ui/link`
+
+`peerDependencies` gains `@cplieger/ui` at `~1.3.0-dev.106`, and the engine peer is `^6.6.0-dev.69`, up from `^6.5.0` in v9.0.0. The engine's renderer imports `@cplieger/ui/link` from that release, so a page that loads its modules through an import map fails to load without an entry for it. The [scaffold](../scaffold/index.html) and [Setting up the host page](host-page.md) carry the entry.
+
+1. In `package.json`, raise this package and the engine and add the peer in the same change:
+
+   ```json
+   "@cplieger/web-terminal-ui": "^9.1.0-dev.20",
+   "@cplieger/web-terminal-engine": "^6.6.0-dev.69",
+   "@cplieger/ui": "~1.3.0-dev.106"
+   ```
+
+   A JSR install raises the engine to `^6.6.0-dev.69` and adds no `@cplieger/ui` entry, because the engine's `jsr.json` maps it.
+
+2. A page on an import map adds an entry for the link module, pointing at wherever the page serves the compiled `./link` export of `@cplieger/ui`:
+
+   ```json
+   "@cplieger/ui/link": "/vendor/cplieger-ui/link.js"
+   ```
+
+   A bundler resolves the specifier from the dependency and needs no entry.
+
+3. A page that reaches the engine only through `createTerminal` has no further engine edit: this package handles the engine's `supersede` frame, its JSON refusals and their codes, the `ended` status and its end reasons, the `clipboardRefused` frame, the focus-move gesture interrupt and the terminal element's `touch-action`. Code or tests of the page's own that call the engine, and the server, follow the engine's migrating guide.
+
+## The terminal stops announcing what a toast says, and feature toasts report whether they were raised
+
+With `toast` passed, the terminal no longer also speaks the first paste count, or the message about a server that is not ready yet, through `announce`; the toast surface says it. While the loading overlay is up, the overlay's status line alone says the waiting message. `TerminalContext.toast(message, ms?, severity?)` now returns `true` when a toast was raised, and `TerminalContext.loadingReason(message)` returns `true` when the overlay's status line took the message. Both returned `void` in v9.0.0.
+
+1. Make sure the surface behind `toast` speaks a new toast to a screen reader, as `@cplieger/ui`'s toast does.
+
+2. A feature of the page's own whose toast must be heard falls back to `announce` when no toast was raised:
+
+   ```ts
+   if (!ctx.toast(message)) ctx.announce(message);
+   ```
+
+   and speaks a loading reason elsewhere only when the overlay did not take it:
+
+   ```ts
+   if (!ctx.loadingReason(message) && !ctx.toast(message)) ctx.announce(message);
+   ```
+
+3. A test fake of `TerminalContext` returns a boolean from `toast` and from `loadingReason`.
+
+## Toast requests carry `busy` and `severity`
+
+The request the `toast` option receives gains `busy?: boolean`, set on the paste-progress toast and kept through `update`, and `severity?: "info" | "success" | "warning" | "danger"`, absent for info ([Toasts and announcements](configuration.md#toasts-and-announcements)). `TerminalContext.toast` takes `severity` as a third argument. Both are optional, so a handler that ignores them still compiles.
+
+1. Pass both on to the toast surface. With `@cplieger/ui`'s toast, the wrapper becomes:
+
+   ```ts
+   toast: ({ message, ms, sticky, busy, severity }) => {
+     const base = {
+       ...(ms === undefined ? {} : { life: ms }),
+       ...(sticky ? { sticky } : {}),
+       ...(busy ? { busy } : {}),
+       ...(severity === undefined ? {} : { kind: severity }),
+     };
+     const handle = toast({ ...base, title: message });
+     return {
+       update: (next) => handle.update({ ...base, title: next }),
+       dismiss: () => handle.dismiss(),
+     };
+   },
+   ```
+
+   Keeping `busy` through `update` lets `@cplieger/ui` change the paste counts, sent at most every 250 ms, without reading each one out.
+
+## The page raises the terminal's toasts and announcements
+
+The terminal no longer draws its own `.wt-toast` element or its own `aria-live` regions, and the stylesheet drops the `.wt-toast` rules. `CreateTerminalOptions` gains `announce?: (message, politeness?) => void` and `toast?: (t: { message; ms?; sticky? }) => { update(message); dismiss() }`, and `ctx.announce` and `ctx.toast` go through them. Without them the terminal is silent to a screen reader and raises no toast.
+
+1. Pass `announce`. With `@cplieger/ui`, call `installAnnouncer()` once at startup and pass its `announce` as it is.
+
+2. Pass `toast`. `@cplieger/ui`'s toast takes a `title`, a `life` and `sticky`, and its handle's `update` takes the whole options again, so wrap it:
+
+   ```ts
+   import { announce, installAnnouncer } from "@cplieger/ui/announce";
+   import { toast } from "@cplieger/ui/toast";
+
+   installAnnouncer({ signal: page.signal });
+
+   createTerminal("#terminal", {
+     features: presetTabbed,
+     announce,
+     toast: ({ message, ms, sticky }) => {
+       const base = { ...(ms === undefined ? {} : { life: ms }), ...(sticky ? { sticky } : {}) };
+       const handle = toast({ ...base, title: message });
+       return {
+         update: (next) => handle.update({ ...base, title: next }),
+         dismiss: () => handle.dismiss(),
+       };
+     },
+   });
+   ```
+
+   `page.signal` is the `AbortSignal` that ends the page's lifetime; omit it for a page that lives as long as the tab.
+
+3. A page on an import map adds entries for the two modules it now imports, pointing at wherever it serves them:
+
+   ```json
+   "@cplieger/ui/announce": "/vendor/cplieger-ui/announce.js",
+   "@cplieger/ui/toast": "/vendor/cplieger-ui/toast.js"
+   ```
+
+4. Remove page CSS and tests that target `.wt-toast` or the terminal's own `aria-live` regions. A test reads a toast's words from the `toast` handler and an announcement's from `announce`.
+
+## A feature asks whether the terminal took a touch
+
+`TerminalContext` gains an optional `touchOwned?(e: Event): boolean`, which reports whether the terminal took the touch behind `e`: a swipe or a fling-stopping tap under mouse tracking, or a touch that went down across a session or mode switch. With the engine peer raised, a touch under mouse tracking becomes wheel reports, so a feature that acts on every touch release would also act on the terminal's swipes.
+
+1. A feature of the page's own that acts when a touch on the terminal ends asks first:
+
+   ```ts
+   if (ctx.touchOwned?.(e)) return;
+   ```
