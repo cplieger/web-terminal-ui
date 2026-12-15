@@ -286,6 +286,8 @@ export interface Effects {
   readonly toasts: readonly Toast[];
   /** A folded removal left no session present. */
   readonly settle: boolean;
+  /** The record a settle read and showed exactly, or null. */
+  readonly restored: PaneLayout | null;
   /** A restart is pending while no resync is held; a level. */
   readonly resync: { readonly ids: readonly string[] } | null;
   /** How the address follows a pane move this call folded: replace for a settle, push otherwise. */
@@ -1157,7 +1159,17 @@ export function commitStep(m: TabsModel, prev: Layout): CommitStep {
   if (resync !== null) {
     next = resyncRequested(next);
   }
-  const owed = recordWrite(next, prev, layout, effects);
+  // A layout still the record a settle restored has nothing to write, and an owed
+  // write would land after a later settle, which may read a newer record.
+  const shown = layoutRecord(layout, next.page.ratio);
+  const restored =
+    next.writeOwed !== "rewrite" &&
+    sameShown(shown, effects.restored) &&
+    shown?.handle === effects.restored?.handle;
+  if (restored && next.writeOwed === "write") {
+    next = layoutWritten(next);
+  }
+  const owed = restored ? null : recordWrite(next, prev, layout, effects);
   const rewrite = next.writeOwed === "rewrite";
   let write: PaneLayout | null = null;
   if (owed === "owe") {
@@ -1245,6 +1257,7 @@ interface Edge {
   keyboardHeld: boolean;
   /** A removal left no session present. */
   settle: boolean;
+  restored: PaneLayout | null;
 }
 
 const noEdge = (): Edge => ({
@@ -1253,13 +1266,15 @@ const noEdge = (): Edge => ({
   typing: false,
   keyboardHeld: false,
   settle: false,
+  restored: null,
 });
 
 const SIDES = ["left", "right"] as const;
 const otherSide = (side: PaneSide): PaneSide => (side === "left" ? "right" : "left");
 
-function sameShown(a: PaneLayout, b: PaneLayout | null): boolean {
+function sameShown(a: PaneLayout | null, b: PaneLayout | null): boolean {
   return (
+    a !== null &&
     b !== null &&
     a.left === b.left &&
     a.right === b.right &&
@@ -1463,6 +1478,7 @@ class Folder {
     this.edge.typing ||= e.typing;
     this.edge.keyboardHeld ||= e.keyboardHeld;
     this.edge.settle ||= e.settle;
+    this.edge.restored = e.restored ?? this.edge.restored;
   }
 
   // A start failure of a session an arrival in the segment covered: the
@@ -1877,6 +1893,7 @@ class Folder {
       selected: this.s.selected,
       open: this.s.open,
     };
+    edge.restored = sameShown(now, record) ? record : null;
     // Only the address rewrites the shared record: a settle from the record, or
     // from the oldest tab with no record, has nothing newer to say.
     return {
@@ -1896,8 +1913,8 @@ class Folder {
         this.uncover(side);
       }
     }
-    // A begin queued behind an earlier resync's settle meets the panes that
-    // settle restored from the record, and dropping nothing shown keeps them.
+    // A begin that drops no shown tab keeps the panes: a split a settle restored
+    // or the user made stays.
     if (!SIDES.some((side) => this.s[side] !== null && dropped.has(this.s[side]))) {
       return NOOP;
     }
@@ -2090,6 +2107,7 @@ export function stepFor(m: TabsModel, prev: Layout): { layout: Layout; effects: 
     focus,
     toasts: fold.edge.toasts,
     settle: fold.edge.settle,
+    restored: fold.edge.restored,
     resync: m.restartPending !== null ? { ids: m.restartPending.ids } : null,
     address: moved === "none" ? null : moved === "settle" ? "replace" : "push",
   };

@@ -427,9 +427,63 @@ describe("restarts and resyncs", () => {
         resyncSettled(m, { sessions: rows, record, route: null, toastStale: false, now: 0 }),
       ).commit();
       expect([p.panes, p.lay.split]).toEqual([["S4", "S5"], { open: true, selected: "right" }]);
-      expect(p.writes.map((w) => w.record)).toEqual([record]);
+      expect(p.writes).toEqual([]);
     },
   );
+
+  it.each([
+    ["in its own frame", true],
+    ["with the first settle", false],
+  ])(
+    "writes nothing over a newer record a resync a removal queued reads, the removal %s",
+    (_name, frame) => {
+      const p = bootPage(["S1"], singleRecord("S1"));
+      p.gone("S1").commit();
+      const first = p.resyncs.shift() ?? [];
+      p.apply((m) => resyncBegan(m, first, false, 0)).commit();
+      p.stream(rec("S3"))
+        .apply((m) => show(m, "S3"))
+        .commit();
+      expect(p.panes).toEqual(["S3", null]);
+      p.gone("S3");
+      if (frame) {
+        p.commit();
+      }
+      const rows = [rec("S4"), rec("S5")];
+      const record = splitRecord("S4", "S5", "right", 0.4);
+      p.apply((m) =>
+        resyncSettled(m, { sessions: rows, record, route: null, toastStale: false, now: 0 }),
+      ).commit();
+      p.apply(ownReleased).commit();
+      const second = p.resyncs.shift() ?? [];
+      p.apply((m) => resyncBegan(m, second, false, 0)).commit();
+      const newer = splitRecord("S5", "S4", "left", 0.7);
+      p.apply((m) =>
+        resyncSettled(m, { sessions: rows, record: newer, route: null, toastStale: false, now: 0 }),
+      ).commit();
+      expect(p.writes).toEqual([]);
+    },
+  );
+
+  it("writes a handle dragged after a settle that restored its record", () => {
+    const p = bootPage(["S1"], singleRecord("S1"));
+    p.gone("S1").commit();
+    const first = p.resyncs.shift() ?? [];
+    p.apply((m) => resyncBegan(m, first, false, 0)).commit();
+    const record = splitRecord("S4", "S5", "right", 0.4);
+    p.apply((m) =>
+      resyncSettled(m, {
+        sessions: [rec("S4"), rec("S5")],
+        record,
+        route: null,
+        toastStale: false,
+        now: 0,
+      }),
+    )
+      .apply((m) => splitRatio(m, 0.6, true))
+      .commit();
+    expect(p.writes.map((w) => w.record)).toEqual([{ ...record, handle: 0.6 }]);
+  });
 
   it("keeps a split the user made during a restart when its resync drops no shown tab", () => {
     const p = splitXY();
