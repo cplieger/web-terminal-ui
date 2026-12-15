@@ -58,7 +58,6 @@ import {
   createModel,
   dragChanged,
   layoutFor,
-  reopens,
   layoutStale,
   mergeList,
   mergeRecord,
@@ -69,6 +68,7 @@ import {
   paneStartFailed,
   removed as sessionsRemoved,
   renamed,
+  reopens,
   reorder,
   resyncBegan,
   resyncSettled,
@@ -4181,8 +4181,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // close relabels the surviving slot to the left), then the selection.
       function applyPanes(next: Layout, boot: boolean): (() => void)[] {
         const split = ctx.shell.split;
-        const reopen = split.isOpen() && !boot && reopens(committed, next);
-        if (split.isOpen() && (!next.split.open || reopen)) {
+        if (split.isOpen() && (!next.split.open || reopens(committed, next))) {
           // closeSide, never close(): close() keeps the kernel's selected slot,
           // not the one the layout keeps. A failed pane never survives a close.
           const failed = (["left", "right"] as const).find(
