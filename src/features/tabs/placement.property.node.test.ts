@@ -1010,7 +1010,13 @@ function run(
   const observe = opts.observe ?? ((x: World) => snapOf(x.page));
   const commit = (): void => {
     if (opts.reducersOnly !== true) {
+      const was = w.page.lay;
       const fx = w.page.commit();
+      // index.ts `applyPanes`: a split close, one undone within the commit
+      // included, discards the failed pane.
+      if (w.page.lay.closes !== was.closes) {
+        w.down.clear();
+      }
       if (opts.unchecked !== true) {
         checkCommit(w.page);
         checkEdges(w, fx);
@@ -1088,6 +1094,15 @@ describe("placement over generated input orders", () => {
                 { cmd: { k: "openAns", fail: false }, commit: false },
                 { cmd: { k: "status", who: 0, status: "failed" }, commit: false },
                 { cmd: { k: "resyncRun" }, commit: false },
+              ],
+            ],
+            [
+              [
+                { cmd: { k: "remove", who: 4 }, commit: false },
+                { cmd: { k: "ownBegin", button: true }, commit: false },
+                { cmd: { k: "paneFail", side: "left" }, commit: false },
+                { cmd: { k: "deliver", n: 1 }, commit: false },
+                { cmd: { k: "ownAns" }, commit: false },
               ],
             ],
           ],

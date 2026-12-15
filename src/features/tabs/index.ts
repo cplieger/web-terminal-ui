@@ -58,6 +58,7 @@ import {
   createModel,
   dragChanged,
   layoutFor,
+  reopens,
   layoutStale,
   mergeList,
   mergeRecord,
@@ -4180,16 +4181,25 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // close relabels the surviving slot to the left), then the selection.
       function applyPanes(next: Layout, boot: boolean): (() => void)[] {
         const split = ctx.shell.split;
-        if (next.split.open !== split.isOpen()) {
-          if (!next.split.open) {
-            // closeSide, never close(): close() keeps the kernel's selected slot,
-            // not the one the layout keeps.
-            const keep =
-              next.panes.left !== null && shownIn("right") === next.panes.left ? "right" : "left";
-            const leaving = otherSide(keep);
-            ctx.shell.pane(leaving)?.clearActiveSession();
-            split.closeSide(leaving);
-          } else if (boot) {
+        const reopen = split.isOpen() && !boot && reopens(committed, next);
+        if (split.isOpen() && (!next.split.open || reopen)) {
+          // closeSide, never close(): close() keeps the kernel's selected slot,
+          // not the one the layout keeps. A failed pane never survives a close.
+          const failed = (["left", "right"] as const).find(
+            (side) => ctx.shell.pane(side)?.state() === "failed",
+          );
+          const keep =
+            failed !== undefined
+              ? otherSide(failed)
+              : next.panes.left !== null && shownIn("right") === next.panes.left
+                ? "right"
+                : "left";
+          const leaving = otherSide(keep);
+          ctx.shell.pane(leaving)?.clearActiveSession();
+          split.closeSide(leaving);
+        }
+        if (next.split.open && !split.isOpen()) {
+          if (boot) {
             ctx.shell.restoreSplit(model.page.ratio, next.split.selected);
           } else {
             split.open();
