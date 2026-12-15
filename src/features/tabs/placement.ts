@@ -748,8 +748,8 @@ function resyncRequested(m: TabsModel): TabsModel {
   return finish(d);
 }
 
-/** A resync starts in its slot: `ids` leave the model, their panes empty and the
- *  split closes, unpersisted. */
+/** A resync starts in its slot: `ids` leave the model, and when a pane showed
+ *  one, it empties and the split closes, unpersisted. */
 export function resyncBegan(
   m: TabsModel,
   ids: readonly string[],
@@ -1890,6 +1890,17 @@ class Folder {
     const dropped = new Set(ev.ids);
     edge.typing ||= ev.typing;
     this.s.recent = this.s.recent.filter((id) => !dropped.has(id));
+    for (const side of SIDES) {
+      const c = this.s.covered[side];
+      if (c !== undefined && dropped.has(c.id)) {
+        this.uncover(side);
+      }
+    }
+    // A begin queued behind an earlier resync's settle meets the panes that
+    // settle restored from the record, and dropping nothing shown keeps them.
+    if (!SIDES.some((side) => this.s[side] !== null && dropped.has(this.s[side]))) {
+      return NOOP;
+    }
     for (const side of SIDES) {
       const id = this.s[side];
       if (id !== null && dropped.has(id)) {

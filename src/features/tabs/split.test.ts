@@ -2739,6 +2739,10 @@ describe("a failed second pane", () => {
       expect(bound).toHaveLength(1);
       expect(fake.createTerminalEngine).toHaveBeenCalledTimes(3);
       expect(root.querySelector("dialog.wt-fatal")).toBeNull();
+      // The removal's own resync begins after the settle and drops no shown tab.
+      expect(term.split?.isOpen()).toBe(true);
+      expect([shown(ctx, "left"), shown(ctx, "right")]).toEqual(["s4", "s5"]);
+      expect(server.writes.filter((w) => !w.open)).toEqual([]);
     },
   );
 
