@@ -11,10 +11,15 @@
 
 import baseConfig from "./eslint.config.base.mjs";
 
+// By the maintainer's ruling, web-terminal is exempt from the fleet's web UI
+// rules until the web-terminal refactor, so the @cplieger/ui/eslint blocks
+// the synced base adds are dropped here.
+const base = baseConfig.filter((c) => c.name !== "cplieger/ui-recommended");
+
 const LOCAL_MJS = ["*.mjs", "scripts/*.mjs"];
 
 export default [
-  ...baseConfig.map((block) => {
+  ...base.map((block) => {
     // Project-setup block: add the local *.mjs globs to allowDefaultProject.
     // Kept as the single projectService block — a second global projectService
     // entry breaks tsconfig discovery for the test files.
