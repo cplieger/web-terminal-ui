@@ -1,10 +1,9 @@
-import { clampRatio, MIN_PANE_PX, SPLIT_GUTTER_PX } from "./layout-policy.js";
+import { enhanceSplitter, type Splitter } from "@cplieger/ui/splitter";
+import { clampRatio, SPLIT_GUTTER_PX } from "./layout-policy.js";
 import { windowOf } from "./realm.js";
 import { setAttr } from "./attr.js";
 import type { PaneSide, ShellContext, SplitState, Unsubscribe } from "./types.js";
 
-/** A press that travels less than this is a tap, not a drag. */
-const DRAG_START_PX = 8;
 /** At most one resize pair per this interval while a drag or a held key moves
  *  the divider; the engine drops a size equal to the last sent. */
 const RESIZE_INTERVAL_MS = 100;
@@ -13,8 +12,6 @@ const KEY_STEP_PX = 16;
 /** Pointer travel past a pane's minimum width that holds the pane AT the
  *  minimum, so a drag can set it; only past this does a release close. */
 const GRACE_PX = 120;
-
-const NUDGE_KEYS: ReadonlySet<string> = new Set(["ArrowLeft", "ArrowRight", "Home", "End"]);
 
 /** The handle as the shell holds it. */
 export interface SplitHandle {
@@ -27,38 +24,17 @@ export interface SplitHandle {
  *  drives, and the panes it resizes. */
 export type SplitHandleShell = Pick<ShellContext, "root" | "split" | "panes">;
 
-interface Drag {
-  readonly pointerId: number;
-  readonly startX: number;
-  readonly startLeftPx: number;
-  /** The pane row minus the gutter: the width the ratio is a share of. */
-  readonly span: number;
-  /** Whether the pointer has travelled DRAG_START_PX yet. */
-  moving: boolean;
-  /** The pane past the grace zone right now: dimmed, and closed on release. */
-  squeezed: PaneSide | null;
-  /** Whether the divider is held at a pane's minimum right now. */
-  held: boolean;
-  /** Whether any move of this drag went past the grace zone. */
-  dipped: boolean;
-}
-
-interface Placement {
-  readonly ratio: number;
-  readonly squeezed: PaneSide | null;
-  readonly held: boolean;
-}
-
 function clamp01(value: number): number {
   return Math.min(Math.max(value, 0), 1);
 }
 
-/** The grip handle between the two panes: a focusable separator a pointer drags
- *  and the arrow keys nudge. The caller places the element between the pane
- *  roots; the stylesheet shows it only while the split is open and not
- *  collapsed. Transactional: a throw during construction releases the
- *  subscription and the listeners taken before it. */
-export function createSplitHandle(shell: SplitHandleShell): SplitHandle {
+/** The grip handle between the two panes: `@cplieger/ui/splitter` over the left
+ *  pane's share, which a pointer drags and the arrow keys, Home and End move.
+ *  `leftPaneId` names the pane root on the left now. The caller places the
+ *  element between the pane roots; the stylesheet shows it only while the split
+ *  is open and not collapsed. Transactional: a throw during construction
+ *  releases the subscription and the listeners taken before it. */
+export function createSplitHandle(shell: SplitHandleShell, leftPaneId: () => string): SplitHandle {
   const root = shell.root;
   const doc = root.ownerDocument;
   const win = windowOf(doc);
@@ -68,25 +44,18 @@ export function createSplitHandle(shell: SplitHandleShell): SplitHandle {
   const el = doc.createElement("div");
   el.className = "wt-split-handle";
   el.setAttribute("role", "separator");
-  el.setAttribute("aria-orientation", "vertical");
   el.setAttribute("aria-label", "Pane divider");
-  el.tabIndex = 0;
+  el.setAttribute("aria-controls", leftPaneId());
 
-  const bounds = (): { min: number; max: number } => {
+  /** The pane row minus the gutter: the width the ratio is a share of. */
+  const span = (): number => Math.max(root.clientWidth - SPLIT_GUTTER_PX, 0);
+  const size = (): number => split.state().ratio * span();
+  const limits = (): { min: number; max: number } => {
     const width = root.clientWidth;
-    return { min: clampRatio(0, width), max: clampRatio(1, width) };
+    return { min: clampRatio(0, width) * span(), max: clampRatio(1, width) * span() };
   };
-  const percent = (ratio: number): string => String(Math.round(ratio * 100));
-  function paint(state: SplitState): void {
-    const { min, max } = bounds();
-    setAttr(el, "aria-valuenow", percent(state.ratio));
-    setAttr(el, "aria-valuemin", percent(min));
-    setAttr(el, "aria-valuemax", percent(max));
-    setAttr(el, "data-faces", state.selected);
-    if (drag !== null && (!state.open || state.collapsed)) {
-      abandonDrag();
-    }
-  }
+  const percent = (px: number): string =>
+    String(Math.round(clamp01(px / Math.max(span(), 1)) * 100));
 
   let lastSentAt = -Infinity;
   let trailing: number | null = null;
@@ -119,180 +88,99 @@ export function createSplitHandle(shell: SplitHandleShell): SplitHandle {
     announceNow();
   }
 
-  function placement(leftPx: number, span: number): Placement {
-    const leftPast = MIN_PANE_PX - leftPx;
-    const rightPast = MIN_PANE_PX - (span - leftPx);
-    if (leftPast > GRACE_PX) {
-      return { ratio: clamp01(leftPx / span), squeezed: "left", held: false };
+  // The size the splitter is reporting, whose values it has written already.
+  let reported: number | null = null;
+  // The splitter reports the press size back after a cancel, or after a drag past
+  // the grace that ends inside the range. That is the committed share, set as
+  // itself rather than rebuilt from px: a narrowed row keeps the share the person
+  // chose, and a cancel leaves no preview behind for a later resize to show.
+  function report(px: number, commit: boolean): void {
+    const state = split.state();
+    const committedPx = clampRatio(state.committedRatio, root.clientWidth) * span();
+    reported = px;
+    try {
+      if (px === committedPx) {
+        split.setRatio(state.committedRatio, true);
+      } else {
+        split.setRatio(clamp01(px / span()), commit);
+      }
+    } finally {
+      reported = null;
     }
-    if (rightPast > GRACE_PX) {
-      return { ratio: clamp01(leftPx / span), squeezed: "right", held: false };
-    }
-    if (leftPast > 0) {
-      return { ratio: MIN_PANE_PX / span, squeezed: null, held: true };
-    }
-    if (rightPast > 0) {
-      return { ratio: (span - MIN_PANE_PX) / span, squeezed: null, held: true };
-    }
-    return { ratio: leftPx / span, squeezed: null, held: false };
   }
-  function paintSqueezed(side: PaneSide | null): void {
-    for (const s of ["left", "right"] as const) {
-      root
-        .querySelector(`:scope > .wt-split-pane.wt-side-${s}`)
-        ?.classList.toggle("wt-pane-closing", s === side);
+  // Enter asks to close the left pane too, with it at its minimum or more; a
+  // close is only a drag released past the grace.
+  function onCollapse(pane: "primary" | "secondary"): boolean {
+    const px = size();
+    const { min, max } = limits();
+    if (pane === "primary" ? px >= min - GRACE_PX : px <= max + GRACE_PX) {
+      return false;
     }
+    const side: PaneSide = pane === "primary" ? "left" : "right";
+    return split.closeSide(side);
   }
 
-  let drag: Drag | null = null;
-  let gesture: AbortController | null = null;
-  function endDrag(): void {
-    gesture?.abort();
-    gesture = null;
-    drag = null;
-    el.classList.remove("wt-handle-held");
+  let splitter: Splitter | null = null;
+  let shown = "";
+  const values = (): string => {
+    const { min, max } = limits();
+    return `${String(size())} ${String(min)} ${String(max)}`;
+  };
+  function enhance(): void {
+    splitter = enhanceSplitter(el, {
+      orientation: "vertical",
+      primary: "before",
+      size,
+      limits,
+      onMove(px) {
+        report(px, false);
+        announceThrottled();
+      },
+      onCommit(px) {
+        report(px, true);
+        flushAnnounce();
+      },
+      step: KEY_STEP_PX,
+      valueText: percent,
+      collapse: { grace: GRACE_PX, onCollapse },
+      signal: own.signal,
+    });
+    shown = values();
   }
-  /** The split closed or collapsed under the pointer: the drag decides nothing. */
-  function abandonDrag(): void {
-    endDrag();
-    cancelTrailing();
-    paintSqueezed(null);
-  }
-  function onPointerDown(ev: PointerEvent): void {
-    const state = split.state();
-    if (drag !== null || ev.button !== 0 || !state.open || state.collapsed) {
-      return;
+
+  let usable = false;
+  function paint(state: SplitState): void {
+    setAttr(el, "data-faces", state.selected);
+    setAttr(el, "aria-controls", leftPaneId());
+    const live = state.open && !state.collapsed;
+    if (usable && !live) {
+      // The splitter has no cancel: a second enhance replaces the first, ending
+      // a press or a drag with no call, so the release decides nothing.
+      cancelTrailing();
+      enhance();
     }
-    // Keeps focus in the terminal and stops a text selection from starting.
-    ev.preventDefault();
-    try {
-      el.setPointerCapture(ev.pointerId);
-    } catch {
-      /* a pointer the browser no longer tracks; the window listeners follow it */
-    }
-    const span = root.clientWidth - SPLIT_GUTTER_PX;
-    drag = {
-      pointerId: ev.pointerId,
-      startX: ev.clientX,
-      startLeftPx: state.ratio * span,
-      span,
-      moving: false,
-      squeezed: null,
-      held: false,
-      dipped: false,
-    };
-    el.classList.add("wt-handle-held");
-    gesture = new AbortController();
-    const opts = { signal: gesture.signal };
-    win.addEventListener("pointermove", onPointerMove, opts);
-    win.addEventListener("pointerup", onPointerEnd, opts);
-    win.addEventListener("pointercancel", onPointerEnd, opts);
-  }
-  function onPointerMove(ev: PointerEvent): void {
-    const d = drag;
-    if (d?.pointerId !== ev.pointerId) {
-      return;
-    }
-    const dx = ev.clientX - d.startX;
-    if (!d.moving) {
-      if (Math.abs(dx) < DRAG_START_PX) {
-        return;
+    usable = live;
+    const now = values();
+    if (now !== shown) {
+      shown = now;
+      // A drag past the row's edge reports a size the pane cannot take.
+      if (reported === null || Math.round(size()) !== Math.round(reported)) {
+        splitter?.refresh();
       }
-      d.moving = true;
-    }
-    const { ratio, squeezed, held } = placement(d.startLeftPx + dx, d.span);
-    split.setRatio(ratio, false);
-    d.squeezed = squeezed;
-    d.held = held;
-    if (d.squeezed !== null) {
-      d.dipped = true;
-    }
-    paintSqueezed(d.squeezed);
-    announceThrottled();
-  }
-  function onPointerEnd(ev: PointerEvent): void {
-    const d = drag;
-    if (d?.pointerId !== ev.pointerId) {
-      return;
-    }
-    endDrag();
-    if (!d.moving) {
-      return;
-    }
-    cancelTrailing();
-    paintSqueezed(null);
-    if (d.squeezed !== null && split.closeSide(d.squeezed)) {
-      return;
-    }
-    // A drag that went past the grace zone was a close gesture, so releasing
-    // above the minimum, or a close the split refuses, cancels the drag rather
-    // than committing a share at or past the threshold. A release held at the
-    // minimum sets it.
-    const state = split.state();
-    split.setRatio(d.dipped && !d.held ? state.committedRatio : state.ratio, true);
-    announceNow();
-  }
-  let nudgePending = false;
-  function onKeydown(ev: KeyboardEvent): void {
-    if (!NUDGE_KEYS.has(ev.key)) {
-      return;
-    }
-    const state = split.state();
-    ev.preventDefault();
-    const span = root.clientWidth - SPLIT_GUTTER_PX;
-    const { min, max } = bounds();
-    let next: number;
-    if (ev.key === "ArrowLeft") {
-      next = (Math.round(state.ratio * span) - KEY_STEP_PX) / span;
-    } else if (ev.key === "ArrowRight") {
-      next = (Math.round(state.ratio * span) + KEY_STEP_PX) / span;
-    } else {
-      next = ev.key === "Home" ? min : max;
-    }
-    // The separator declares aria-valuemin and aria-valuemax as the values that
-    // exist, so a key never crosses them, and a held key has no release to
-    // confirm a close with; closing from the keyboard is the split button's.
-    next = Math.min(Math.max(next, min), max);
-    if (next === state.ratio) {
-      return;
-    }
-    split.setRatio(next, false);
-    nudgePending = true;
-    announceThrottled();
-  }
-  // A key's release edge is the analogue of the pointer's release, so a held key
-  // writes one record.
-  function commitNudge(): void {
-    if (!nudgePending) {
-      return;
-    }
-    nudgePending = false;
-    flushAnnounce();
-    split.setRatio(split.state().ratio, true);
-  }
-  function onKeyup(ev: KeyboardEvent): void {
-    if (NUDGE_KEYS.has(ev.key)) {
-      commitNudge();
     }
   }
 
   let offChange: Unsubscribe = () => undefined;
   function dispose(): void {
     own.abort();
-    endDrag();
     cancelTrailing();
-    nudgePending = false;
     offChange();
     el.remove();
   }
   try {
+    enhance();
     paint(split.state());
     offChange = split.onChange(paint);
-    const opts = { signal: own.signal };
-    el.addEventListener("pointerdown", onPointerDown, opts);
-    el.addEventListener("keydown", onKeydown, opts);
-    el.addEventListener("keyup", onKeyup, opts);
-    el.addEventListener("blur", commitNudge, opts);
   } catch (err) {
     dispose();
     throw err;

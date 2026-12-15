@@ -50,6 +50,8 @@ import type {
 // The title, the overlay, the status stream and the notification permission are
 // the DOCUMENT's, so their owner is one per document; the key IS the document.
 const liveShells = new WeakMap<Document, true>();
+/** Numbers split pane roots, for the divider's `aria-controls`. */
+let paneSeq = 0;
 
 /** Whether `doc` already holds a terminal that has not been destroyed. */
 export function hasLiveShell(doc: Document): boolean {
@@ -915,14 +917,6 @@ function createShellInto(
   const rowTablist = createTablist(
     (side) => slotAt(side ?? targetFor())?.tablist ?? slots[0]?.tablist ?? null,
   );
-  const handle: SplitHandle | null = splitEnabled ? createSplitHandle(shellContext) : null;
-  if (handle !== null) {
-    held.push(() => {
-      handle.dispose();
-    });
-  }
-  const isHandle = (el: Element): boolean => el === handle?.element;
-
   function servicesFor(slot: Slot): PaneServices {
     return {
       get side() {
@@ -1009,6 +1003,8 @@ function createShellInto(
       tablist: null,
     };
     if (splitEnabled) {
+      paneSeq += 1;
+      slotRoot.id = `wt-pane-${String(paneSeq)}`;
       slotRoot.classList.add("wt-split-pane");
       setSide(slot, side);
     }
@@ -1157,7 +1153,14 @@ function createShellInto(
 
   const primary = newSlot(0, "left", splitEnabled ? doc.createElement("div") : root);
   slots.push(primary);
+  const handle: SplitHandle | null = splitEnabled
+    ? createSplitHandle(shellContext, () => (slotAt("left") ?? primary).root.id)
+    : null;
+  const isHandle = (el: Element): boolean => el === handle?.element;
   if (handle !== null) {
+    held.push(() => {
+      handle.dispose();
+    });
     shellRoot.prepend(primary.root, handle.element);
   }
   const primaryKernel = buildKernel(primary);
@@ -1316,6 +1319,10 @@ function createShellInto(
     }
     const wasCollapsed = collapsed;
     collapsed = rowWidth() < MIN_SPLIT_AREA_PX;
+    if (collapsed) {
+      // A drag the collapse ends leaves no preview for the widened row to show.
+      previewRatio = null;
+    }
     shellRoot.classList.toggle("wt-split-collapsed", collapsed);
     applyRatioVar();
     if (collapsed !== wasCollapsed) {

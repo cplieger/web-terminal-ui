@@ -31,6 +31,13 @@ const settle = (): Promise<void> =>
       requestAnimationFrame(() => setTimeout(r, 0));
     });
   });
+/** One animation frame: the splitter shows a drag's position once per frame. */
+const frame = (win: Window = window): Promise<void> =>
+  new Promise((r) => {
+    win.requestAnimationFrame(() => {
+      r();
+    });
+  });
 
 let surfaces: Surfaces;
 beforeEach(() => {
@@ -147,6 +154,10 @@ const gridChildren = (root: HTMLElement): Element[] =>
 const ratioVar = (root: HTMLElement): string => root.style.getPropertyValue("--wt-split-ratio");
 const textarea = (pane: HTMLElement | undefined): Element | null | undefined =>
   pane?.querySelector(".term-input");
+/** The pane the splitter marks the handle as a release would close, if any. */
+const collapsing = (handle: HTMLElement): string | null =>
+  handle.getAttribute("data-cp-collapsing");
+const dragging = (handle: HTMLElement): boolean => handle.hasAttribute("data-cp-dragging");
 
 /** A `document.fonts` whose initial load stays pending until `settle()`. `fonts`
  *  is an accessor on Document.prototype, so the restore puts back the descriptor
@@ -177,7 +188,7 @@ function shadowPendingFonts(): { settle(): void; restore(): void } {
 }
 
 const POINTER = 7;
-function press(handle: HTMLElement, x: number): PointerEvent {
+function press(handle: HTMLElement, x: number, init: PointerEventInit = {}): PointerEvent {
   const ev = new PointerEvent("pointerdown", {
     pointerId: POINTER,
     clientX: x,
@@ -185,19 +196,29 @@ function press(handle: HTMLElement, x: number): PointerEvent {
     bubbles: true,
     cancelable: true,
     isPrimary: true,
+    buttons: 1,
+    ...init,
   });
   handle.dispatchEvent(ev);
   return ev;
 }
-function moveTo(x: number): void {
+/** A move with the main button held; the panes show it on the next frame. */
+function moveTo(x: number, init: PointerEventInit = {}): void {
   window.dispatchEvent(
     new PointerEvent("pointermove", {
       pointerId: POINTER,
       clientX: x,
       clientY: 100,
       bubbles: true,
+      buttons: 1,
+      ...init,
     }),
   );
+}
+/** A move, and the frame that shows it. */
+async function dragTo(x: number): Promise<void> {
+  moveTo(x);
+  await frame();
 }
 function release(x: number, type: "pointerup" | "pointercancel" = "pointerup"): void {
   window.dispatchEvent(
@@ -221,7 +242,7 @@ function tap(handle: HTMLElement, name: string): void {
 }
 
 describe("the separator", () => {
-  it("is a focusable vertical separator valued in whole percents of the effective share and its bounds", async () => {
+  it("is a focusable vertical separator valued in px of the left pane, from 0 (closed) to its maximum, and spoken as a whole percent", async () => {
     const { root, ctx, split, handle } = await mountSplit(rootIn(1000));
     expect(handle.getAttribute("role")).toBe("separator");
     expect(handle.getAttribute("aria-orientation")).toBe("vertical");
@@ -231,13 +252,37 @@ describe("the separator", () => {
     ctx.notifySwitch({ id: "a" });
     split.open();
 
-    expect(handle.getAttribute("aria-valuenow")).toBe("50");
-    expect(handle.getAttribute("aria-valuemin")).toBe("36");
-    expect(handle.getAttribute("aria-valuemax")).toBe("64");
+    // 1000 px less the 10 px gutter is 990; the right pane keeps its 360 px.
+    expect(handle.getAttribute("aria-valuenow")).toBe("495");
+    expect(handle.getAttribute("aria-valuemin")).toBe("0");
+    expect(handle.getAttribute("aria-valuemax")).toBe("630");
+    expect(handle.getAttribute("aria-valuetext")).toBe("50");
     expect(handle.dataset["faces"]).toBe("left");
     split.setRatio(0.4, true);
-    expect(handle.getAttribute("aria-valuenow")).toBe("40");
+    expect(handle.getAttribute("aria-valuenow")).toBe("396");
+    expect(handle.getAttribute("aria-valuetext")).toBe("40");
     expect(ratioVar(root)).toBe("0.4");
+  });
+
+  it("names the pane root on the left in aria-controls at the open, after the right pane survives a close, and at the next open", async () => {
+    const { root, ctx, split, handle } = await mountSplit(rootIn(1000));
+    ctx.notifySwitch({ id: "a" });
+    const first = paneRoots(root)[0];
+    split.open();
+    const second = paneRoots(root)[1];
+    expect(first?.id).not.toBe("");
+    expect(second?.id).not.toBe("");
+    expect(first?.id).not.toBe(second?.id);
+    expect(handle.getAttribute("aria-controls")).toBe(first?.id);
+
+    ctx.notifySwitch({ id: "b" });
+    split.close();
+    expect(ctx.shell.pane("left")?.root).toBe(second);
+    expect(handle.getAttribute("aria-controls")).toBe(second?.id);
+
+    split.open();
+    expect(ctx.shell.pane("left")?.root).toBe(second);
+    expect(handle.getAttribute("aria-controls")).toBe(second?.id);
   });
 
   it("sits between the left root and the right root at every open, and after a close the survivor still comes first", async () => {
@@ -299,17 +344,18 @@ describe("the separator", () => {
     root.style.width = "800px";
     await settle();
 
-    expect(handle.getAttribute("aria-valuemin")).toBe("46");
-    expect(handle.getAttribute("aria-valuemax")).toBe("54");
-    expect(handle.getAttribute("aria-valuenow")).toBe("46");
+    expect(handle.getAttribute("aria-valuemin")).toBe("0");
+    expect(handle.getAttribute("aria-valuemax")).toBe("430");
+    expect(handle.getAttribute("aria-valuenow")).toBe("360");
+    expect(handle.getAttribute("aria-valuetext")).toBe("46");
     expect(ratioVar(root)).toBe(String(360 / 790));
     expect(split.state().committedRatio).toBe(0.4);
 
     root.style.width = "730px";
     await settle();
-    expect(handle.getAttribute("aria-valuemin")).toBe("50");
-    expect(handle.getAttribute("aria-valuemax")).toBe("50");
-    expect(handle.getAttribute("aria-valuenow")).toBe("50");
+    expect(handle.getAttribute("aria-valuemax")).toBe("360");
+    expect(handle.getAttribute("aria-valuenow")).toBe("360");
+    expect(handle.getAttribute("aria-valuetext")).toBe("50");
   });
 });
 
@@ -319,15 +365,15 @@ describe("the drag", () => {
 
     const down = press(handle, 500);
     expect(down.defaultPrevented).toBe(true);
-    expect(handle.classList.contains("wt-handle-held")).toBe(true);
+    expect(dragging(handle)).toBe(false);
     release(500);
-    expect(handle.classList.contains("wt-handle-held")).toBe(false);
     expect(ratioVar(root)).toBe("0.5");
     expect(resizes()).toEqual([0, 0]);
     expect(split.state().committedRatio).toBe(0.5);
 
     press(handle, 500);
-    moveTo(507);
+    await dragTo(507);
+    expect(dragging(handle)).toBe(false);
     expect(ratioVar(root)).toBe("0.5");
     release(507);
     expect(resizes()).toEqual([0, 0]);
@@ -335,16 +381,20 @@ describe("the drag", () => {
 
     press(handle, 500);
     moveTo(508);
+    expect(dragging(handle)).toBe(true);
+    await frame();
     expect(ratioVar(root)).toBe(String(503 / 990));
     // One pair: both panes, at once.
     expect(resizes()).toEqual([1, 1]);
     release(508);
+    expect(dragging(handle)).toBe(false);
     expect(resizes()).toEqual([2, 2]);
     expect(split.state().committedRatio).toBe(503 / 990);
-    expect(handle.getAttribute("aria-valuenow")).toBe("51");
+    expect(handle.getAttribute("aria-valuenow")).toBe("503");
+    expect(handle.getAttribute("aria-valuetext")).toBe("51");
   });
 
-  it("the panes follow every move while the shells are resized at most once per 100 ms, and once more on release", async () => {
+  it("the panes follow every frame while the shells are resized at most once per 100 ms, and once more on release", async () => {
     const { root, handle } = await openWithTwoTabs(1000);
     vi.useFakeTimers();
 
@@ -352,31 +402,29 @@ describe("the drag", () => {
     const values = new Set<string>();
     for (let i = 0; i < 30; i++) {
       moveTo(508 + i * 4);
+      vi.advanceTimersToNextFrame();
       values.add(ratioVar(root));
-      vi.advanceTimersByTime(10);
     }
 
     expect(values.size).toBe(30);
-    // The first move, then the 100, 200 and 300 ms marks: four pairs.
-    expect(resizes()).toEqual([4, 4]);
+    // A frame every 16 ms for 480 ms: the first frame, then 100, 200, 300 and
+    // 400 ms after it, five pairs, with a trailing call due.
+    expect(resizes()).toEqual([5, 5]);
 
-    // One more move right at the 300 ms mark schedules a trailing call; the
-    // release cancels it and sends its own pair instead.
-    moveTo(508 + 30 * 4);
-    expect(resizes()).toEqual([4, 4]);
-    release(508 + 30 * 4);
-    expect(resizes()).toEqual([5, 5]);
+    // The release cancels the trailing call and sends its own pair instead.
+    release(508 + 29 * 4);
+    expect(resizes()).toEqual([6, 6]);
     vi.advanceTimersByTime(500);
-    expect(resizes()).toEqual([5, 5]);
+    expect(resizes()).toEqual([6, 6]);
   });
 
   it("throttles the resize on the frame's clock and timers when the shell is mounted in another document", async () => {
-    const frame = document.createElement("iframe");
-    frame.style.width = "1000px";
-    frame.style.height = "600px";
-    document.body.appendChild(frame);
-    const inner = frame.contentDocument;
-    const innerWin = frame.contentWindow as (Window & typeof globalThis) | null;
+    const iframe = document.createElement("iframe");
+    iframe.style.width = "1000px";
+    iframe.style.height = "600px";
+    document.body.appendChild(iframe);
+    const inner = iframe.contentDocument;
+    const innerWin = iframe.contentWindow as (Window & typeof globalThis) | null;
     if (!inner || !innerWin) {
       throw new Error("no frame document");
     }
@@ -397,15 +445,17 @@ describe("the drag", () => {
     let frameNow = 50_000;
     const frameClock = vi.spyOn(innerWin.Date, "now").mockImplementation(() => frameNow);
     const frameTimeouts = vi.spyOn(innerWin, "setTimeout");
-    const moveInFrame = (x: number): void => {
+    const moveInFrame = async (x: number): Promise<void> => {
       innerWin.dispatchEvent(
         new innerWin.PointerEvent("pointermove", {
           pointerId: POINTER,
           clientX: x,
           clientY: 100,
           bubbles: true,
+          buttons: 1,
         }),
       );
+      await frame(innerWin);
     };
     vi.useFakeTimers();
     try {
@@ -417,41 +467,43 @@ describe("the drag", () => {
           bubbles: true,
           cancelable: true,
           isPrimary: true,
+          buttons: 1,
         }),
       );
-      moveInFrame(510);
+      await moveInFrame(510);
       expect(resizes()).toEqual([1, 1]);
       // A second move inside the interval: the trailing call is the frame's timer,
       // and the importing page's clock holds nothing.
-      moveInFrame(514);
+      await moveInFrame(514);
       expect(frameTimeouts.mock.calls.map((c) => c[1])).toEqual([100]);
       expect(vi.getTimerCount()).toBe(0);
       // The interval passes in the frame while the page's clock stands still: the
       // next move sends at once.
       frameNow += 100;
-      moveInFrame(518);
+      await moveInFrame(518);
       expect(resizes()).toEqual([2, 2]);
     } finally {
       vi.useRealTimers();
       frameClock.mockRestore();
       frameTimeouts.mockRestore();
       mounted.term.destroy();
-      frame.remove();
+      iframe.remove();
     }
   });
 
   it("a pointer past the row's edge pins the divider at the edge", async () => {
     const { root, ctx, split, handle } = await openWithTwoTabs(1000);
-    const [left, right] = paneRoots(root);
 
     press(handle, 500);
-    moveTo(5000);
+    await dragTo(5000);
     expect(ratioVar(root)).toBe("1");
-    expect(right?.classList.contains("wt-pane-closing")).toBe(true);
-    moveTo(-5000);
+    expect(collapsing(handle)).toBe("secondary");
+    expect(handle.getAttribute("aria-valuenow")).toBe("990");
+    expect(handle.getAttribute("aria-valuemax")).toBe("990");
+    await dragTo(-5000);
     expect(ratioVar(root)).toBe("0");
-    expect(left?.classList.contains("wt-pane-closing")).toBe(true);
-    expect(right?.classList.contains("wt-pane-closing")).toBe(false);
+    expect(collapsing(handle)).toBe("primary");
+    expect(handle.getAttribute("aria-valuenow")).toBe("0");
     release(-5000);
 
     expect(split.isOpen()).toBe(false);
@@ -464,7 +516,7 @@ describe("the drag", () => {
       const { handle } = await openWithTwoTabs(1000);
 
       press(handle, 500);
-      moveTo(450);
+      await dragTo(450);
       release(450);
       expect(resizes()).toEqual([0, 0]);
 
@@ -472,7 +524,7 @@ describe("the drag", () => {
       // The fonts land, and the throttle interval since the silent release passes.
       await new Promise((r) => setTimeout(r, 110));
       press(handle, 450);
-      moveTo(400);
+      await dragTo(400);
       expect(resizes()).toEqual([1, 1]);
     } finally {
       restoreFonts.restore();
@@ -483,13 +535,13 @@ describe("the drag", () => {
     const { handle } = await openWithTwoTabs(1000);
 
     press(handle, 500);
-    moveTo(450);
+    await dragTo(450);
     expect(resizes()).toEqual([1, 1]);
     // A frame later the panes' own ResizeObservers have seen the first move and
     // their viewport controllers are mid-transition for 350 ms.
     await settle();
     await new Promise((r) => setTimeout(r, 110));
-    moveTo(420);
+    await dragTo(420);
 
     expect(resizes()).toEqual([2, 2]);
   });
@@ -497,20 +549,26 @@ describe("the drag", () => {
   it("a press with another button starts no drag", async () => {
     const { root, handle } = await openWithTwoTabs(1000);
 
-    const down = new PointerEvent("pointerdown", {
-      pointerId: POINTER,
-      button: 2,
-      clientX: 500,
-      clientY: 100,
-      bubbles: true,
-      cancelable: true,
-    });
-    handle.dispatchEvent(down);
-    moveTo(401);
+    const down = press(handle, 500, { button: 2, buttons: 2 });
+    moveTo(401, { buttons: 2 });
+    await frame();
 
     expect(down.defaultPrevented).toBe(false);
-    expect(handle.classList.contains("wt-handle-held")).toBe(false);
+    expect(dragging(handle)).toBe(false);
     expect(ratioVar(root)).toBe("0.5");
+  });
+
+  it("a press by a pointer that is not the primary one starts no drag", async () => {
+    const { root, split, handle } = await openWithTwoTabs(1000);
+
+    const down = press(handle, 500, { isPrimary: false });
+    await dragTo(401);
+    release(401);
+
+    expect(down.defaultPrevented).toBe(false);
+    expect(dragging(handle)).toBe(false);
+    expect(ratioVar(root)).toBe("0.5");
+    expect(split.state().committedRatio).toBe(0.5);
   });
 
   it("a drag that never dips commits the released share", async () => {
@@ -519,16 +577,28 @@ describe("the drag", () => {
     split.onChange(changes);
 
     press(handle, 500);
-    moveTo(401);
+    await dragTo(401);
     expect(ratioVar(root)).toBe("0.4");
     expect(split.state()).toMatchObject({ ratio: 0.4, committedRatio: 0.5 });
     release(401);
 
     expect(split.state()).toMatchObject({ ratio: 0.4, committedRatio: 0.4 });
     expect(ratioVar(root)).toBe("0.4");
-    expect(handle.getAttribute("aria-valuenow")).toBe("40");
+    expect(handle.getAttribute("aria-valuenow")).toBe("396");
+    expect(handle.getAttribute("aria-valuetext")).toBe("40");
     expect(changes.mock.calls.at(-1)?.[0].committedRatio).toBe(0.4);
     expect(resizes()).toEqual([2, 2]);
+  });
+
+  it("a release with no frame shown since the last move commits where that move put the divider", async () => {
+    const { root, split, handle } = await openWithTwoTabs(1000);
+
+    press(handle, 500);
+    moveTo(401);
+    release(401);
+
+    expect(split.state()).toMatchObject({ ratio: 0.4, committedRatio: 0.4 });
+    expect(ratioVar(root)).toBe("0.4");
   });
 
   it("a drag released after the row shrank commits the share measured against the row's new width", async () => {
@@ -539,76 +609,74 @@ describe("the drag", () => {
     expect(split.state()).toMatchObject({ ratio: 360 / 790, committedRatio: 0.4 });
 
     press(handle, 365);
-    moveTo(405);
+    await dragTo(405);
     release(405);
     expect(split.state()).toMatchObject({ ratio: 400 / 790, committedRatio: 400 / 790 });
     expect(ratioVar(root)).toBe(String(400 / 790));
-    expect(handle.getAttribute("aria-valuenow")).toBe("51");
+    expect(handle.getAttribute("aria-valuenow")).toBe("400");
+    expect(handle.getAttribute("aria-valuetext")).toBe("51");
   });
 
-  it("holds the left pane at exactly 360 px for 120 px of travel past the minimum, undimmed, and follows the pointer again from 121 px", async () => {
+  it("holds the left pane at exactly 360 px for 120 px of travel past the minimum, unmarked, and follows the pointer again from 121 px", async () => {
     const { root, split, handle } = await openWithTwoTabs(1000);
-    const [left] = paneRoots(root);
     // The press at 500 grips the divider at 495, so the pointer at x puts the
     // left pane's edge at x - 5: the 360 px line is x = 365.
     press(handle, 500);
 
-    moveTo(365);
+    await dragTo(365);
     expect(ratioVar(root)).toBe(String(360 / 990));
-    moveTo(364);
+    await dragTo(364);
     expect(ratioVar(root)).toBe(String(360 / 990));
-    moveTo(246);
+    await dragTo(246);
     expect(ratioVar(root)).toBe(String(360 / 990));
-    expect(left?.classList.contains("wt-pane-closing")).toBe(false);
-    moveTo(245);
+    expect(collapsing(handle)).toBeNull();
+    await dragTo(245);
     expect(ratioVar(root)).toBe(String(360 / 990));
-    expect(left?.classList.contains("wt-pane-closing")).toBe(false);
+    expect(collapsing(handle)).toBeNull();
 
-    moveTo(244);
+    await dragTo(244);
     expect(ratioVar(root)).toBe(String(239 / 990));
-    expect(left?.classList.contains("wt-pane-closing")).toBe(true);
+    expect(collapsing(handle)).toBe("primary");
     expect(split.isOpen()).toBe(true);
   });
 
   it("holds the right pane at 360 px through the same zone", async () => {
     const { root, handle } = await openWithTwoTabs(1000);
-    const [, right] = paneRoots(root);
     // The right pane is 990 - (x - 5) wide: 360 px at x = 635, 240 px at x = 755.
     press(handle, 500);
 
-    moveTo(700);
+    await dragTo(700);
     expect(ratioVar(root)).toBe(String(630 / 990));
-    moveTo(755);
+    await dragTo(755);
     expect(ratioVar(root)).toBe(String(630 / 990));
-    expect(right?.classList.contains("wt-pane-closing")).toBe(false);
+    expect(collapsing(handle)).toBeNull();
 
-    moveTo(756);
+    await dragTo(756);
     expect(ratioVar(root)).toBe(String(751 / 990));
-    expect(right?.classList.contains("wt-pane-closing")).toBe(true);
+    expect(collapsing(handle)).toBe("secondary");
   });
 
   it("a release inside the grace zone sets the pane to exactly 360 px", async () => {
     const { root, split, handle } = await openWithTwoTabs(1000);
 
     press(handle, 500);
-    moveTo(300);
+    await dragTo(300);
     release(300);
 
     expect(split.isOpen()).toBe(true);
     expect(split.state()).toMatchObject({ ratio: 360 / 990, committedRatio: 360 / 990 });
     expect(ratioVar(root)).toBe(String(360 / 990));
-    expect(handle.getAttribute("aria-valuenow")).toBe(handle.getAttribute("aria-valuemin"));
+    expect(handle.getAttribute("aria-valuenow")).toBe("360");
   });
 
   it("a release inside the grace zone after a trip past it still sets 360 px", async () => {
     const { root, split, handle } = await openWithTwoTabs(1000);
-    const [left] = paneRoots(root);
 
     press(handle, 500);
-    moveTo(150);
-    expect(left?.classList.contains("wt-pane-closing")).toBe(true);
-    moveTo(300);
-    expect(left?.classList.contains("wt-pane-closing")).toBe(false);
+    await dragTo(150);
+    expect(collapsing(handle)).toBe("primary");
+    await dragTo(300);
+    expect(collapsing(handle)).toBeNull();
     release(300);
 
     expect(split.isOpen()).toBe(true);
@@ -620,29 +688,28 @@ describe("the drag", () => {
     const { split, handle } = await openWithTwoTabs(1000);
 
     press(handle, 500);
-    moveTo(300);
-    moveTo(455);
+    await dragTo(300);
+    await dragTo(455);
     release(455);
 
     expect(split.state()).toMatchObject({ ratio: 450 / 990, committedRatio: 450 / 990 });
   });
 
-  it("dims the left pane past the grace zone and closes it on release, the right pane filling the view", async () => {
+  it("marks the left pane past the grace zone and closes it on release, the right pane filling the view", async () => {
     const { root, ctx, split, handle } = await openWithTwoTabs(1000);
-    const [left, right] = paneRoots(root);
+    const [, right] = paneRoots(root);
 
     press(handle, 500);
-    moveTo(244);
+    await dragTo(244);
     expect(ratioVar(root)).toBe(String(239 / 990));
-    expect(left?.classList.contains("wt-pane-closing")).toBe(true);
-    expect(right?.classList.contains("wt-pane-closing")).toBe(false);
+    expect(collapsing(handle)).toBe("primary");
     expect(split.isOpen()).toBe(true);
 
     release(244);
 
     expect(split.isOpen()).toBe(false);
-    expect(handle.classList.contains("wt-handle-held")).toBe(false);
-    expect(left?.classList.contains("wt-pane-closing")).toBe(false);
+    expect(dragging(handle)).toBe(false);
+    expect(collapsing(handle)).toBeNull();
     // The squeezed pane closed although it was the selected one.
     expect(ctx.shell.pane("left")?.root).toBe(right);
     expect(ctx.shell.pane("left")?.session.id).toBe("b");
@@ -650,18 +717,16 @@ describe("the drag", () => {
     expect(ratioVar(root)).toBe("0.5");
   });
 
-  it("dims the right pane past the grace zone and closes that side", async () => {
-    const { root, ctx, split, handle } = await openWithTwoTabs(1000);
-    const [left, right] = paneRoots(root);
+  it("marks the right pane past the grace zone and closes that side", async () => {
+    const { ctx, split, handle } = await openWithTwoTabs(1000);
 
     press(handle, 500);
-    moveTo(756);
-    expect(right?.classList.contains("wt-pane-closing")).toBe(true);
-    expect(left?.classList.contains("wt-pane-closing")).toBe(false);
+    await dragTo(756);
+    expect(collapsing(handle)).toBe("secondary");
     release(756);
 
     expect(split.isOpen()).toBe(false);
-    expect(right?.classList.contains("wt-pane-closing")).toBe(false);
+    expect(collapsing(handle)).toBeNull();
     expect(ctx.shell.pane("left")?.session.id).toBe("a");
     expect(ctx.shell.pane("right")?.state()).toBe("hidden");
   });
@@ -669,24 +734,38 @@ describe("the drag", () => {
   it("a trip past the grace zone that comes back above the minimum snaps the divider to where it was and commits nothing", async () => {
     const { root, split, handle } = await openWithTwoTabs(1000);
     split.setRatio(0.4, true);
-    const [left] = paneRoots(root);
     const changes = vi.fn<(state: SplitState) => void>();
     split.onChange(changes);
 
     // The divider starts at 396, so the pointer at x puts it at x - 104.
     press(handle, 500);
-    moveTo(343);
-    expect(left?.classList.contains("wt-pane-closing")).toBe(true);
-    moveTo(554);
+    await dragTo(343);
+    expect(collapsing(handle)).toBe("primary");
+    await dragTo(554);
     expect(ratioVar(root)).toBe(String(450 / 990));
-    expect(left?.classList.contains("wt-pane-closing")).toBe(false);
+    expect(collapsing(handle)).toBeNull();
     release(554);
 
     expect(split.isOpen()).toBe(true);
     expect(ratioVar(root)).toBe("0.4");
     expect(split.state()).toMatchObject({ ratio: 0.4, committedRatio: 0.4 });
-    expect(handle.getAttribute("aria-valuenow")).toBe("40");
+    expect(handle.getAttribute("aria-valuenow")).toBe("396");
     expect(changes.mock.calls.every(([state]) => state.committedRatio === 0.4)).toBe(true);
+  });
+
+  it("a snap back on a narrowed row keeps the share the person chose, not the clamped one", async () => {
+    const { root, split, handle } = await openWithTwoTabs(1000);
+    split.setRatio(0.4, true);
+    root.style.width = "800px";
+    await settle();
+
+    press(handle, 365);
+    await dragTo(200);
+    expect(collapsing(handle)).toBe("primary");
+    await dragTo(405);
+    release(405);
+
+    expect(split.state()).toMatchObject({ ratio: 360 / 790, committedRatio: 0.4 });
   });
 
   it("a release past the grace zone whose close the split refuses (the survivor has failed) snaps the divider back and closes nothing", async () => {
@@ -715,56 +794,101 @@ describe("the drag", () => {
     await shortSettled();
     restoreSettle();
     clearResizes();
-    const [left] = paneRoots(root);
 
     press(handle, 500);
-    moveTo(244);
+    await dragTo(244);
     expect(ratioVar(root)).toBe(String(239 / 990));
-    expect(left?.classList.contains("wt-pane-closing")).toBe(true);
+    expect(collapsing(handle)).toBe("primary");
     release(244);
 
     expect(split.isOpen()).toBe(true);
     expect(ctx.shell.pane("left")?.session.id).toBe("a");
     expect(ctx.shell.pane("left")?.state()).toBe("shown");
-    expect(handle.classList.contains("wt-handle-held")).toBe(false);
-    expect(left?.classList.contains("wt-pane-closing")).toBe(false);
+    expect(dragging(handle)).toBe(false);
+    expect(collapsing(handle)).toBeNull();
     expect(ratioVar(root)).toBe("0.5");
     expect(split.state()).toMatchObject({ ratio: 0.5, committedRatio: 0.5 });
-    expect(handle.getAttribute("aria-valuenow")).toBe("50");
+    expect(handle.getAttribute("aria-valuenow")).toBe("495");
     // The healthy pane was resized on the move and once more on the release;
     // the failed pane's engine is gone and receives nothing.
     expect(resizes()).toEqual([2, 0]);
   });
 
-  it("pointercancel ends the drag as a release does", async () => {
+  it("pointercancel puts the divider back where the press found it and commits nothing", async () => {
     const { root, split, handle } = await openWithTwoTabs(1000);
 
     press(handle, 500);
-    moveTo(401);
+    await dragTo(401);
+    expect(ratioVar(root)).toBe("0.4");
     release(401, "pointercancel");
 
-    expect(handle.classList.contains("wt-handle-held")).toBe(false);
-    expect(split.state().committedRatio).toBe(0.4);
-    expect(ratioVar(root)).toBe("0.4");
+    expect(dragging(handle)).toBe(false);
+    expect(split.state()).toMatchObject({ ratio: 0.5, committedRatio: 0.5 });
+    expect(ratioVar(root)).toBe("0.5");
     // The gesture is over: a stray move changes nothing.
-    moveTo(305);
+    await dragTo(305);
+    expect(ratioVar(root)).toBe("0.5");
+  });
+
+  it("a cancelled drag on a narrowed row leaves no share behind for the widened row to show", async () => {
+    const { root, split, handle } = await openWithTwoTabs(1000);
+    split.setRatio(0.4, true);
+    root.style.width = "800px";
+    await settle();
+
+    press(handle, 365);
+    await dragTo(405);
+    release(405, "pointercancel");
+    root.style.width = "1000px";
+    await settle();
+
+    expect(split.state()).toMatchObject({ ratio: 0.4, committedRatio: 0.4 });
     expect(ratioVar(root)).toBe("0.4");
   });
 
-  it("a split closed under the pointer ends the drag: no dim, no resize, and the release decides nothing", async () => {
+  it("a move with no button down ends the drag a lost release left running, and puts the divider back", async () => {
+    const { root, split, handle } = await openWithTwoTabs(1000);
+
+    press(handle, 500);
+    await dragTo(401);
+    moveTo(380, { buttons: 0 });
+
+    expect(dragging(handle)).toBe(false);
+    expect(split.state()).toMatchObject({ ratio: 0.5, committedRatio: 0.5 });
+    await dragTo(300);
+    release(300);
+    expect(ratioVar(root)).toBe("0.5");
+    expect(split.state().committedRatio).toBe(0.5);
+  });
+
+  it("a new press by the dragging pointer ends the drag a lost release left running, and starts its own", async () => {
+    const { root, split, handle } = await openWithTwoTabs(1000);
+
+    press(handle, 500);
+    await dragTo(401);
+    press(handle, 401);
+    expect(split.state()).toMatchObject({ ratio: 0.5, committedRatio: 0.5 });
+
+    await dragTo(451);
+    release(451);
+    expect(ratioVar(root)).toBe(String(545 / 990));
+    expect(split.state().committedRatio).toBe(545 / 990);
+  });
+
+  it("a split closed under the pointer ends the drag: no mark, no resize, and the release decides nothing", async () => {
     const { root, split, handle } = await openWithTwoTabs(1000);
     press(handle, 500);
-    moveTo(200);
+    await dragTo(200);
     const [left] = paneRoots(root);
-    expect(left?.classList.contains("wt-pane-closing")).toBe(true);
+    expect(collapsing(handle)).toBe("primary");
 
     split.close();
     clearResizes();
 
-    expect(handle.classList.contains("wt-handle-held")).toBe(false);
-    expect(left?.classList.contains("wt-pane-closing")).toBe(false);
-    moveTo(200);
-    expect(left?.classList.contains("wt-pane-closing")).toBe(false);
+    expect(dragging(handle)).toBe(false);
+    expect(collapsing(handle)).toBeNull();
+    await dragTo(200);
+    expect(collapsing(handle)).toBeNull();
     expect(resizes()).toEqual([0, 0]);
     release(200);
     expect(resizes()).toEqual([0, 0]);
@@ -772,12 +896,34 @@ describe("the drag", () => {
     expect(root.querySelector(":scope > .wt-split-pane:not(.wt-pane-hidden)")).toBe(left);
   });
 
+  it("a split collapsed under the pointer ends the drag, and the widened row shows the committed share", async () => {
+    const { root, split, handle } = await openWithTwoTabs(1000);
+    press(handle, 500);
+    await dragTo(450);
+    expect(dragging(handle)).toBe(true);
+
+    root.style.width = "720px";
+    await settle();
+    expect(split.state().collapsed).toBe(true);
+    expect(dragging(handle)).toBe(false);
+    clearResizes();
+    await dragTo(300);
+    release(300);
+    expect(resizes()).toEqual([0, 0]);
+    expect(split.state().committedRatio).toBe(0.5);
+
+    root.style.width = "1000px";
+    await settle();
+    expect(split.state().collapsed).toBe(false);
+    expect(ratioVar(root)).toBe("0.5");
+  });
+
   it("a split closed under the pointer drops a resize the drag still had due", async () => {
     const { split, handle } = await openWithTwoTabs(1000);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     press(handle, 500);
-    moveTo(450);
-    moveTo(440);
+    await dragTo(450);
+    await dragTo(440);
     expect(resizes()).toEqual([1, 1]);
 
     split.close();
@@ -791,13 +937,13 @@ describe("the drag", () => {
     const { handle } = await openWithTwoTabs(1000);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     press(handle, 500);
-    moveTo(510);
-    moveTo(520);
+    await dragTo(510);
+    await dragTo(520);
     expect(resizes()).toEqual([1, 1]);
 
     // The clock passes the trailing call's due time before its timer has run.
     vi.setSystemTime(Date.now() + 150);
-    moveTo(530);
+    await dragTo(530);
     expect(resizes()).toEqual([2, 2]);
     vi.advanceTimersByTime(200);
 
@@ -807,7 +953,7 @@ describe("the drag", () => {
   it("a release that closes a pane resizes only the pane left filling the view", async () => {
     const { split, handle } = await openWithTwoTabs(1000);
     press(handle, 500);
-    moveTo(244);
+    await dragTo(244);
     expect(resizes()).toEqual([1, 1]);
 
     release(244);
@@ -819,9 +965,9 @@ describe("the drag", () => {
   it("a drag brought back within 8 px of where it started follows the pointer there", async () => {
     const { root, split, handle } = await openWithTwoTabs(1000);
     press(handle, 500);
-    moveTo(450);
+    await dragTo(450);
 
-    moveTo(503);
+    await dragTo(503);
 
     expect(ratioVar(root)).toBe(String(498 / 990));
     release(503);
@@ -831,7 +977,7 @@ describe("the drag", () => {
   it("a second pointer pressed on the handle mid-drag leaves the drag with the first", async () => {
     const { root, split, handle } = await openWithTwoTabs(1000);
     press(handle, 500);
-    moveTo(450);
+    await dragTo(450);
 
     handle.dispatchEvent(
       new PointerEvent("pointerdown", {
@@ -840,9 +986,11 @@ describe("the drag", () => {
         clientY: 100,
         bubbles: true,
         cancelable: true,
+        isPrimary: true,
+        buttons: 1,
       }),
     );
-    moveTo(420);
+    await dragTo(420);
 
     expect(ratioVar(root)).toBe(String(415 / 990));
     release(420);
@@ -850,14 +998,13 @@ describe("the drag", () => {
   });
 
   it("a release inside the right pane's grace zone after a trip past it still sets that pane to 360 px", async () => {
-    const { root, split, handle } = await openWithTwoTabs(1000);
-    const [, right] = paneRoots(root);
+    const { split, handle } = await openWithTwoTabs(1000);
 
     press(handle, 500);
-    moveTo(800);
-    expect(right?.classList.contains("wt-pane-closing")).toBe(true);
-    moveTo(700);
-    expect(right?.classList.contains("wt-pane-closing")).toBe(false);
+    await dragTo(800);
+    expect(collapsing(handle)).toBe("secondary");
+    await dragTo(700);
+    expect(collapsing(handle)).toBeNull();
     release(700);
 
     expect(split.isOpen()).toBe(true);
@@ -896,16 +1043,28 @@ describe("the drag", () => {
     rejectSecond?.(new Error("second pane, later"));
     await tick();
     expect(ctx.shell.pane("left")?.state()).toBe("failed");
-    const [, right] = paneRoots(root);
 
     press(handle, 500);
-    moveTo(800);
-    expect(right?.classList.contains("wt-pane-closing")).toBe(true);
+    await dragTo(800);
+    expect(collapsing(handle)).toBe("secondary");
     release(800);
 
     expect(split.isOpen()).toBe(true);
     expect(ratioVar(root)).toBe("0.5");
     expect(split.state()).toMatchObject({ ratio: 0.5, committedRatio: 0.5 });
+  });
+
+  it("a double-click changes no share and commits nothing", async () => {
+    const { root, split, handle } = await openWithTwoTabs(1000);
+    split.setRatio(0.4, true);
+    const changes = vi.fn();
+    split.onChange(changes);
+
+    handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+
+    expect(changes).not.toHaveBeenCalled();
+    expect(ratioVar(root)).toBe("0.4");
+    expect(resizes()).toEqual([0, 0]);
   });
 });
 
@@ -918,13 +1077,26 @@ describe("the keyboard", () => {
 
     expect(down.defaultPrevented).toBe(true);
     expect(ratioVar(root)).toBe(String(479 / 990));
-    expect(handle.getAttribute("aria-valuenow")).toBe("48");
+    expect(handle.getAttribute("aria-valuenow")).toBe("479");
+    expect(handle.getAttribute("aria-valuetext")).toBe("48");
     expect(resizes()).toEqual([1, 1]);
     expect(split.state().committedRatio).toBe(0.5);
 
     key(handle, "keyup", "ArrowLeft");
     expect(split.state().committedRatio).toBe(479 / 990);
     expect(resizes()).toEqual([2, 2]);
+  });
+
+  it("an arrow press moves 16 px whatever the page's root font size", async () => {
+    const { root, handle } = await openWithTwoTabs(1000);
+    document.documentElement.style.fontSize = "20px";
+    try {
+      handle.focus();
+      tap(handle, "ArrowLeft");
+      expect(ratioVar(root)).toBe(String(479 / 990));
+    } finally {
+      document.documentElement.style.removeProperty("font-size");
+    }
   });
 
   it("ArrowRight mirrors it", async () => {
@@ -934,11 +1106,12 @@ describe("the keyboard", () => {
     tap(handle, "ArrowRight");
 
     expect(ratioVar(root)).toBe(String(511 / 990));
-    expect(handle.getAttribute("aria-valuenow")).toBe("52");
+    expect(handle.getAttribute("aria-valuenow")).toBe("511");
+    expect(handle.getAttribute("aria-valuetext")).toBe("52");
     expect(split.state().committedRatio).toBe(511 / 990);
   });
 
-  it.each([["Tab"], ["Enter"], ["F6"], ["a"]])("leaves %s to the browser", async (name) => {
+  it.each([["Tab"], ["F6"], ["a"]])("leaves %s to the browser", async (name) => {
     const { root, split, handle } = await openWithTwoTabs(1000);
     handle.focus();
 
@@ -951,16 +1124,77 @@ describe("the keyboard", () => {
     expect(resizes()).toEqual([0, 0]);
   });
 
-  it("Home takes the left pane to 360 px, where a further ArrowLeft changes, sends and writes nothing", async () => {
+  it.each([
+    ["ArrowLeft", { shiftKey: true }],
+    ["ArrowRight", { ctrlKey: true }],
+    ["Home", { altKey: true }],
+    ["End", { metaKey: true }],
+  ] as const)("leaves %s with a modifier held to the page", async (name, init) => {
     const { root, split, handle } = await openWithTwoTabs(1000);
-    const [left] = paneRoots(root);
     handle.focus();
 
+    const down = key(handle, "keydown", name, init);
+    key(handle, "keyup", name, init);
+
+    expect(down.defaultPrevented).toBe(false);
+    expect(ratioVar(root)).toBe("0.5");
+    expect(split.state().committedRatio).toBe(0.5);
+    expect(resizes()).toEqual([0, 0]);
+  });
+
+  it("Enter closes no pane and moves nothing, in the middle or at the minimum", async () => {
+    const { root, ctx, split, handle } = await openWithTwoTabs(1000);
+    handle.focus();
+    const changes = vi.fn();
+    split.onChange(changes);
+
+    tap(handle, "Enter");
+
+    expect(split.isOpen()).toBe(true);
+    expect(changes).not.toHaveBeenCalled();
+    expect(ratioVar(root)).toBe("0.5");
+    expect(resizes()).toEqual([0, 0]);
+
     tap(handle, "Home");
-    expect(ratioVar(root)).toBe(String(360 / 990));
-    expect(handle.getAttribute("aria-valuenow")).toBe("36");
-    expect(handle.getAttribute("aria-valuenow")).toBe(handle.getAttribute("aria-valuemin"));
+    changes.mockClear();
+    clearResizes();
+    tap(handle, "Enter");
+
+    expect(split.isOpen()).toBe(true);
+    expect(ctx.shell.pane("left")?.session.id).toBe("a");
+    expect(ctx.shell.pane("right")?.session.id).toBe("b");
+    expect(changes).not.toHaveBeenCalled();
     expect(split.state().committedRatio).toBe(360 / 990);
+    expect(resizes()).toEqual([0, 0]);
+  });
+
+  it("a key during a drag leaves the divider with the pointer", async () => {
+    const { root, split, handle } = await openWithTwoTabs(1000);
+    handle.focus();
+    press(handle, 500);
+    await dragTo(401);
+
+    const down = key(handle, "keydown", "ArrowLeft");
+    key(handle, "keyup", "ArrowLeft");
+
+    expect(down.defaultPrevented).toBe(false);
+    expect(ratioVar(root)).toBe("0.4");
+    expect(split.state().committedRatio).toBe(0.5);
+    release(401);
+    expect(split.state().committedRatio).toBe(0.4);
+  });
+
+  it("Home takes the left pane to 360 px and commits on the press, where a further ArrowLeft changes, sends and writes nothing", async () => {
+    const { root, split, handle } = await openWithTwoTabs(1000);
+    handle.focus();
+
+    const down = key(handle, "keydown", "Home");
+    expect(down.defaultPrevented).toBe(true);
+    expect(split.state().committedRatio).toBe(360 / 990);
+    key(handle, "keyup", "Home");
+    expect(ratioVar(root)).toBe(String(360 / 990));
+    expect(handle.getAttribute("aria-valuenow")).toBe("360");
+    expect(handle.getAttribute("aria-valuetext")).toBe("36");
 
     clearResizes();
     const changes = vi.fn();
@@ -971,7 +1205,7 @@ describe("the keyboard", () => {
     expect(resizes()).toEqual([0, 0]);
     expect(changes).not.toHaveBeenCalled();
     expect(split.state().committedRatio).toBe(360 / 990);
-    expect(left?.classList.contains("wt-pane-closing")).toBe(false);
+    expect(collapsing(handle)).toBeNull();
     expect(split.isOpen()).toBe(true);
   });
 
@@ -979,10 +1213,12 @@ describe("the keyboard", () => {
     const { root, split, handle } = await openWithTwoTabs(1000);
     handle.focus();
 
-    tap(handle, "End");
+    key(handle, "keydown", "End");
+    expect(split.state().committedRatio).toBe(630 / 990);
+    key(handle, "keyup", "End");
     expect(ratioVar(root)).toBe(String(630 / 990));
-    expect(handle.getAttribute("aria-valuenow")).toBe("64");
-    expect(handle.getAttribute("aria-valuenow")).toBe(handle.getAttribute("aria-valuemax"));
+    expect(handle.getAttribute("aria-valuenow")).toBe("630");
+    expect(handle.getAttribute("aria-valuetext")).toBe("64");
 
     const changes = vi.fn();
     split.onChange(changes);
@@ -1007,7 +1243,7 @@ describe("the keyboard", () => {
     expect(split.isOpen()).toBe(true);
     expect(ctx.shell.pane("left")?.state()).toBe("shown");
     expect(ctx.shell.pane("right")?.state()).toBe("shown");
-    expect(paneRoots(root).some((p) => p.classList.contains("wt-pane-closing"))).toBe(false);
+    expect(collapsing(handle)).toBeNull();
   });
 
   it("a held key sends at most ten resize pairs a second and commits once, on its release", async () => {
@@ -1019,7 +1255,7 @@ describe("the keyboard", () => {
     const changes = vi.fn<(state: SplitState) => void>();
     split.onChange(changes);
     vi.useFakeTimers();
-    // The Home release sent a pair just now; the throttle interval passes first.
+    // The Home press sent a pair just now; the throttle interval passes first.
     vi.advanceTimersByTime(100);
 
     for (let i = 0; i < 30; i++) {
@@ -1123,11 +1359,12 @@ describe("construction is transactional", () => {
     readonly shell: SplitHandleShell;
     /** The release the controller handed the handle for its one subscription. */
     readonly offChange: Mock<() => void>;
-    subscriptions(): number;
+    /** Subscriptions taken and not yet released. */
+    live(): number;
   }
   /** The three shell members the handle reads, over an open 50/50 split whose
-   *  controller records its subscriptions. */
-  function handleShell(root: HTMLElement): HandleShell {
+   *  controller records its subscriptions; `subscribe` replaces its onChange. */
+  function handleShell(root: HTMLElement, subscribe?: () => never): HandleShell {
     const offChange = vi.fn<() => void>();
     let subscriptions = 0;
     const state: SplitState = {
@@ -1151,13 +1388,14 @@ describe("construction is transactional", () => {
           closeSide: () => false,
           setRatio: () => false,
           onChange() {
+            subscribe?.();
             subscriptions += 1;
             return offChange;
           },
         },
       },
       offChange,
-      subscriptions: () => subscriptions,
+      live: () => subscriptions - offChange.mock.calls.length,
     };
   }
   interface Taken {
@@ -1186,17 +1424,17 @@ describe("construction is transactional", () => {
     });
     return taken;
   }
-  const REGISTRATIONS = ["pointerdown", "keydown", "keyup", "blur"] as const;
+  const REGISTRATIONS = ["pointerdown", "keydown", "keyup", "blur", "dblclick"] as const;
+  const leftPane = (): string => "left-pane";
 
   for (const fault of REGISTRATIONS) {
-    it(`a throw registering ${fault} releases the split subscription and the listeners taken before it`, () => {
-      const { shell, offChange, subscriptions } = handleShell(rootIn());
+    it(`a throw registering ${fault} leaves no subscription and no listener taken before it`, () => {
+      const { shell, live } = handleShell(rootIn());
       const taken = watchHandleElement(fault);
 
-      expect(() => createSplitHandle(shell)).toThrow(`refused ${fault}`);
+      expect(() => createSplitHandle(shell, leftPane)).toThrow(`refused ${fault}`);
 
-      expect(subscriptions()).toBe(1);
-      expect(offChange).toHaveBeenCalledTimes(1);
+      expect(live()).toBe(0);
       expect(taken.map((t) => t.type)).toEqual(
         REGISTRATIONS.slice(0, REGISTRATIONS.indexOf(fault)),
       );
@@ -1204,13 +1442,36 @@ describe("construction is transactional", () => {
     });
   }
 
-  it("dispose() releases the subscription and every listener a completed construction took", () => {
-    const { shell, offChange, subscriptions } = handleShell(rootIn());
+  it("a throw subscribing to the split releases every listener taken", () => {
+    const { shell, live } = handleShell(rootIn(), () => {
+      throw new Error("refused onChange");
+    });
     const taken = watchHandleElement(null);
 
-    const handle = createSplitHandle(shell);
+    expect(() => createSplitHandle(shell, leftPane)).toThrow("refused onChange");
+
+    expect(live()).toBe(0);
+    expect(taken.map((t) => t.type)).toEqual([...REGISTRATIONS]);
+    expect(taken.map((t) => t.signal?.aborted)).toEqual(taken.map(() => true));
+  });
+
+  it("a pane root with no id is refused before any listener or subscription is taken", () => {
+    const { shell, live } = handleShell(rootIn());
+    const taken = watchHandleElement(null);
+
+    expect(() => createSplitHandle(shell, () => "")).toThrow(TypeError);
+
+    expect(live()).toBe(0);
+    expect(taken).toEqual([]);
+  });
+
+  it("dispose() releases the subscription and every listener a completed construction took", () => {
+    const { shell, offChange, live } = handleShell(rootIn());
+    const taken = watchHandleElement(null);
+
+    const handle = createSplitHandle(shell, leftPane);
     shell.root.append(handle.element);
-    expect(subscriptions()).toBe(1);
+    expect(live()).toBe(1);
     expect(taken.map((t) => t.type)).toEqual([...REGISTRATIONS]);
     expect(taken.map((t) => t.signal?.aborted)).toEqual(taken.map(() => false));
 
@@ -1221,15 +1482,16 @@ describe("construction is transactional", () => {
     expect(handle.element.isConnected).toBe(false);
   });
 
-  it("dispose() during a drag drops the drag's window listeners too", () => {
+  it("dispose() during a drag drops the drag's window listeners too", async () => {
     const { shell } = handleShell(rootIn());
     const setRatio = vi.fn(() => false);
-    const handle = createSplitHandle({ ...shell, split: { ...shell.split, setRatio } });
+    const handle = createSplitHandle({ ...shell, split: { ...shell.split, setRatio } }, leftPane);
     shell.root.append(handle.element);
     press(handle.element, 500);
 
     handle.dispose();
-    moveTo(400);
+    await dragTo(400);
+    release(400);
 
     expect(setRatio).not.toHaveBeenCalled();
   });
@@ -1252,13 +1514,38 @@ describe("a repeated paint writes nothing", () => {
   const inputs = (root: HTMLElement): HTMLTextAreaElement[] =>
     paneRoots(root).flatMap((r) => [...r.querySelectorAll<HTMLTextAreaElement>(".term-input")]);
 
-  it("a share change rewrites only the handle's value, and the same share again writes nothing", async () => {
+  it("a share change rewrites only the handle's aria values, and the same share again writes nothing", async () => {
     const { split, handle } = await openWithTwoTabs(1000);
 
-    expect(attributeRecords([handle], () => split.setRatio(0.4, true))).toEqual([
+    expect(attributeRecords([handle], () => split.setRatio(0.4, true)).sort()).toEqual([
+      "0:aria-valuemax",
+      "0:aria-valuemin",
       "0:aria-valuenow",
+      "0:aria-valuetext",
     ]);
     expect(attributeRecords([handle], () => split.setRatio(0.4, true))).toEqual([]);
+  });
+
+  it("a drag frame writes each of the handle's aria values once", async () => {
+    const { handle } = await openWithTwoTabs(1000);
+    press(handle, 500);
+    await dragTo(450);
+
+    const keys: string[] = [];
+    const observer = new MutationObserver((records) => {
+      keys.push(...records.map((r) => `0:${r.attributeName ?? ""}`));
+    });
+    observer.observe(handle, { attributes: true });
+    await dragTo(420);
+    observer.disconnect();
+    release(420);
+
+    expect(keys.sort()).toEqual([
+      "0:aria-valuemax",
+      "0:aria-valuemin",
+      "0:aria-valuenow",
+      "0:aria-valuetext",
+    ]);
   });
 
   it("moving the selection moves only each pane root's selected class", async () => {

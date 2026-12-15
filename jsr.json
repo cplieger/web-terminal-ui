@@ -22,6 +22,7 @@
     "./features/animations": "./src/features/animations.ts"
   },
   "imports": {
+    "@cplieger/ui": "npm:@cplieger/ui@~1.3.0-dev.110",
     "@cplieger/web-terminal-engine": "jsr:@cplieger/web-terminal-engine@^6.6.0-dev.69"
   },
   "publish": {
