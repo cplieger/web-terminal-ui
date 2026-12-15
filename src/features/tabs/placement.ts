@@ -224,6 +224,7 @@ interface PaneState {
   readonly selected: PaneSide;
   readonly covered: Partial<Record<PaneSide, Covered>>;
   readonly failed: Partial<Record<PaneSide, true>>;
+  readonly closes: number;
   readonly repairArmed: boolean;
   readonly fit: boolean;
   readonly held: boolean;
@@ -253,6 +254,8 @@ export interface Layout {
   readonly recent: readonly string[];
   /** Sides whose pane failed and has not been torn down. */
   readonly failed: Partial<Record<PaneSide, true>>;
+  /** How many times the fold closed an open split; see `reopens`. */
+  readonly closes: number;
   /** The last settle placed nothing, so the repair rule may show a session. */
   readonly repairArmed: boolean;
   /** The latest folded splitFit and holdsChanged values: the timeline entries
@@ -297,6 +300,7 @@ export const EMPTY_LAYOUT: Layout = {
   covered: {},
   recent: [],
   failed: {},
+  closes: 0,
   repairArmed: false,
   fit: true,
   held: false,
@@ -1132,9 +1136,20 @@ interface CommitStep {
   readonly rewrite: boolean;
 }
 
+/** Whether the commit from `prev` to `next` opens the kernel's split, a close
+ *  the fold made and undid within it included: that close discards a failed pane,
+ *  so the screen does not depend on the frames. */
+export function reopens(prev: Layout, next: Layout): boolean {
+  return next.split.open && (!prev.split.open || next.closes !== prev.closes);
+}
+
 export function commitStep(m: TabsModel, prev: Layout): CommitStep {
   const { layout, effects } = stepFor(m, prev);
   let next = folded(m);
+  // The kernel's split.open() is at an even share; only a settle restores one.
+  if (reopens(prev, layout) && effects.moved !== "settle" && next.page.ratio !== 0.5) {
+    next = splitRatio(next, 0.5, false);
+  }
   for (const a of effects.acks) {
     next = ackSent(next, a.id, a.seq);
   }
@@ -1276,6 +1291,7 @@ class Folder {
       covered: { ...prev.covered },
       recent: [...prev.recent],
       failed: { ...prev.failed },
+      closes: prev.closes,
       repairArmed: prev.repairArmed,
       fit: prev.fit,
       held: prev.held,
@@ -1380,6 +1396,9 @@ class Folder {
 
   /** Closes the split onto `kept` as the single view, carrying `covered` with it. */
   closeTo(kept: string | null, covered?: Covered): void {
+    if (this.s.open) {
+      this.s.closes += 1;
+    }
     this.s.left = kept;
     this.s.right = null;
     this.s.open = false;
@@ -2040,6 +2059,7 @@ export function stepFor(m: TabsModel, prev: Layout): { layout: Layout; effects: 
     covered: s.covered,
     recent: s.recent,
     failed: s.failed,
+    closes: s.closes,
     repairArmed: s.repairArmed,
     fit: s.fit,
     held: s.held,

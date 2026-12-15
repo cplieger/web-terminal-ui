@@ -39,6 +39,7 @@ import {
   tick,
   until,
   type FakeSessionServer,
+  type Mounted,
 } from "./test-helpers/split.js";
 
 const fake = await vi.hoisted(async () => {
@@ -1625,6 +1626,48 @@ describe("drag and drop onto a half", () => {
     expect(server.writes).toHaveLength(writes);
   });
 
+  it.each([
+    ["in a later frame", true],
+    ["in the same commit", false],
+  ])(
+    "opens at an even share after a removal closed the split and a snap reopened it %s",
+    async (_name, frame) => {
+      server.list = [
+        { id: "s1", title: "one", createdAt: "1", status: "idle" },
+        { id: "s2", title: "two", createdAt: "2", status: "idle" },
+        { id: "s3", title: "three", createdAt: "3", status: "idle" },
+      ];
+      const monitor = fakeMonitor();
+      const root = rootIn();
+      const { term, ctx, api } = await mountTabbed(root, server, {
+        tabsOpts: { activityMonitor: monitor.feature },
+        before: [monitor.feature],
+      });
+      stripSplit(root).click();
+      expect([shown(ctx, "left"), shown(ctx, "right")]).toEqual(["s1", "s2"]);
+      expect(term.split?.setRatio(0.6, true)).toBe(true);
+
+      monitor.emit({ id: "s2", title: "two", createdAt: "2", status: "idle", removed: true });
+      if (frame) {
+        await nextCommit();
+        expect(term.split?.isOpen()).toBe(false);
+      }
+      expect(api.snap("s3", "right")).toBe(true);
+      await tick();
+
+      expect(term.split?.isOpen()).toBe(true);
+      expect([shown(ctx, "left"), shown(ctx, "right")]).toEqual(["s1", "s3"]);
+      expect(term.split?.state().committedRatio).toBe(0.5);
+      expect(server.writes.at(-1)).toEqual({
+        left: "s1",
+        right: "s3",
+        handle: 0.5,
+        selected: "right",
+        open: true,
+      });
+    },
+  );
+
   it("decides the side at the centre of the divider as drawn, not at the row's middle", async () => {
     const root = rootIn();
     const { term, ctx } = await mountTabbed(root, server);
@@ -2503,6 +2546,201 @@ describe("a failed second pane", () => {
     expect(fake.createTerminalEngine).toHaveBeenCalledTimes(3);
     expect(shown(ctx, "right")).toBe("s2");
   });
+
+  it("is discarded when a removal closes the split and the user's create reopens it in one commit, so the created tab shows in a fresh pane", async () => {
+    server.list = [{ id: "s1", title: "one", createdAt: "1", status: "idle" }];
+    const monitor = fakeMonitor();
+    const root = rootIn();
+    const late = lateRejecting();
+    const { term, ctx } = await mountTabbed(root, server, {
+      opts: { onFatalError: () => true },
+      tabsOpts: { activityMonitor: monitor.feature },
+      before: [monitor.feature],
+      panes: () => [late.feature()],
+    });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const held = gate();
+    server.postGate = held;
+    // With no partner the split button creates the tab that opens the split.
+    stripSplit(root).click();
+    await until(() => server.posts() === 1);
+    monitor.emit({ id: "s7", title: "seven", createdAt: "7", status: "idle" });
+    await nextCommit();
+    stripSplit(root).click();
+    expect(term.split?.isOpen()).toBe(true);
+    expect(shown(ctx, "right")).toBe("s7");
+    late.reject();
+    await tick();
+    await tick();
+    expect(ctx.shell.pane("right")?.state()).toBe("failed");
+    expect(shown(ctx, "left")).toBe("s1");
+
+    monitor.emit({ id: "s1", title: "one", createdAt: "1", status: "idle", removed: true });
+    held.resolve();
+    await until(() => shown(ctx, "right") === "s-new");
+    await tick();
+
+    expect(term.split?.isOpen()).toBe(true);
+    expect(ctx.shell.pane("right")?.state()).toBe("shown");
+    expect([shown(ctx, "left"), shown(ctx, "right")]).toEqual(["s7", "s-new"]);
+    expect(ctx.shell.selected()).toBe("right");
+    expect(root.querySelector("dialog.wt-fatal")).toBeNull();
+    expect(server.posts()).toBe(1);
+  });
+
+  // A close that keeps the selected pending pane relabels it left, so the
+  // reopened split's LEFT pane is the one whose setup then fails.
+  async function failLeftPane(
+    root: HTMLElement,
+    term: Mounted["term"],
+    ctx: TerminalContext,
+    late: ReturnType<typeof lateRejecting>,
+  ): Promise<void> {
+    stripSplit(root).click();
+    expect(term.split?.isOpen()).toBe(false);
+    stripSplit(root).click();
+    await tick();
+    expect(term.split?.isOpen()).toBe(true);
+    late.reject();
+    await tick();
+    await tick();
+    expect(ctx.shell.pane("left")?.state()).toBe("failed");
+  }
+
+  it("on the left is discarded when a removal of the right pane's tab closes the split onto its neighbour", async () => {
+    server.list = [
+      { id: "s1", title: "one", createdAt: "1", status: "idle" },
+      { id: "s2", title: "two", createdAt: "2", status: "idle" },
+      { id: "s3", title: "three", createdAt: "3", status: "idle" },
+    ];
+    const monitor = fakeMonitor();
+    const root = rootIn();
+    const late = lateRejecting();
+    const { term, ctx, api } = await mountTabbed(root, server, {
+      opts: { onFatalError: () => true },
+      tabsOpts: { activityMonitor: monitor.feature },
+      before: [monitor.feature],
+      panes: () => [late.feature()],
+    });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect(api.snap("s2", "right")).toBe(true);
+    await failLeftPane(root, term, ctx, late);
+    expect(shown(ctx, "right")).toBe("s1");
+
+    monitor.emit({ id: "s1", title: "one", createdAt: "1", status: "idle", removed: true });
+    await nextCommit();
+    await tick();
+
+    expect(term.split?.isOpen()).toBe(false);
+    expect(paneRoots(root)).toHaveLength(1);
+    expect(ctx.shell.pane("left")?.state()).toBe("shown");
+    expect(shown(ctx, "left")).toBe("s2");
+    expect(ctx.shell.selected()).toBe("left");
+    expect(root.querySelector("dialog.wt-fatal")).toBeNull();
+  });
+
+  it("on the left is discarded when a removal of the right pane's tab and the user's create fold in one commit", async () => {
+    server.list = [{ id: "s1", title: "one", createdAt: "1", status: "idle" }];
+    const monitor = fakeMonitor();
+    const root = rootIn();
+    const late = lateRejecting();
+    const { term, ctx, api } = await mountTabbed(root, server, {
+      opts: { onFatalError: () => true },
+      tabsOpts: { activityMonitor: monitor.feature },
+      before: [monitor.feature],
+      panes: () => [late.feature()],
+    });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const held = gate();
+    server.postGate = held;
+    stripSplit(root).click();
+    await until(() => server.posts() === 1);
+    monitor.emit({ id: "s7", title: "seven", createdAt: "7", status: "idle" });
+    await nextCommit();
+    expect(api.snap("s7", "right")).toBe(true);
+    await failLeftPane(root, term, ctx, late);
+    expect(shown(ctx, "right")).toBe("s1");
+
+    monitor.emit({ id: "s1", title: "one", createdAt: "1", status: "idle", removed: true });
+    held.resolve();
+    await until(() => shown(ctx, "right") === "s-new");
+    await tick();
+
+    expect(term.split?.isOpen()).toBe(true);
+    expect(ctx.shell.pane("left")?.state()).toBe("shown");
+    expect(ctx.shell.pane("right")?.state()).toBe("shown");
+    expect([shown(ctx, "left"), shown(ctx, "right")]).toEqual(["s7", "s-new"]);
+    expect(ctx.shell.selected()).toBe("right");
+    expect(root.querySelector("dialog.wt-fatal")).toBeNull();
+    expect(server.posts()).toBe(1);
+  });
+
+  it.each([
+    ["in a later frame", true],
+    ["in the same commit", false],
+  ])(
+    "is discarded when a removal empties the strip during a resync and its settle restores the record's split %s",
+    async (_name, frame) => {
+      server.list = [{ id: "s1", title: "one", createdAt: "1", status: "idle" }];
+      const monitor = fakeMonitor();
+      const root = rootIn();
+      const late = lateRejecting();
+      const { term, ctx } = await mountTabbed(root, server, {
+        opts: { onFatalError: () => true },
+        tabsOpts: { activityMonitor: monitor.feature },
+        before: [monitor.feature],
+        panes: () => [late.feature()],
+      });
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const listGate = gate();
+      const answer = server.fetch.getMockImplementation();
+      if (answer === undefined) {
+        throw new Error("no fake fetch");
+      }
+      server.fetch.mockImplementation(async (url, init) => {
+        if ((init?.method ?? "GET") === "GET" && String(url).endsWith("/api/sessions")) {
+          await listGate.promise;
+        }
+        return answer(url, init);
+      });
+      server.list = [
+        { id: "s4", title: "four", createdAt: "4", status: "idle" },
+        { id: "s5", title: "five", createdAt: "5", status: "idle" },
+      ];
+      server.layout = { left: "s4", right: "s5", handle: 0.5, selected: "left", open: true };
+      // The last tab removed elsewhere starts a resync, whose list waits on the gate.
+      monitor.emit({ id: "s1", title: "one", createdAt: "1", status: "idle", removed: true });
+      await nextCommit();
+      monitor.emit({ id: "s3", title: "three", createdAt: "3", status: "idle" });
+      await nextCommit();
+      chipOf(root, "three").click();
+      term.split?.open();
+      await tick();
+      late.reject();
+      await tick();
+      await tick();
+      expect(ctx.shell.pane("right")?.state()).toBe("failed");
+      expect(shown(ctx, "left")).toBe("s3");
+
+      monitor.emit({ id: "s3", title: "three", createdAt: "3", status: "idle", removed: true });
+      if (frame) {
+        await nextCommit();
+        expect(term.split?.isOpen()).toBe(false);
+      }
+      listGate.resolve();
+      await until(() => server.lists() >= 3 && shown(ctx, "left") === "s4");
+      await tick();
+      await tick();
+
+      // The restore built a fresh right pane and bound the record's tab in it.
+      const bound = fake.engines.filter((e) =>
+        e.connection.setSession.mock.calls.some(([id]) => id === "s5"),
+      );
+      expect(bound).toHaveLength(1);
+      expect(fake.createTerminalEngine).toHaveBeenCalledTimes(3);
+      expect(root.querySelector("dialog.wt-fatal")).toBeNull();
+    },
+  );
 
   it("that showed an UNSELECTED tab keeps that tab's server epoch: the survivor is seeded before it attaches, and a save is filed under it", async () => {
     const entries = new Map<string, PersistedScrollback>();
