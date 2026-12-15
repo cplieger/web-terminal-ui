@@ -6,7 +6,7 @@ web-terminal-ui builds a browser terminal on [web-terminal-engine](https://githu
 
 ![The terminal UI with six tabs carrying progress, working and error indicators, the split view open with a git log on the left and a build and fuzz run on the right, and the tab menu open on Snap to left](docs/images/header.png)
 
-It replaces the tabs, key bar, paste menu, IME handling and soft-keyboard resizing you would otherwise build around the engine's renderer. It ships as TypeScript source on npm and JSR, with CSS bundles and a reference page. It has two peer dependencies, `@cplieger/web-terminal-engine` 6.6.0 or later and `@cplieger/ui` 1.3, and it is licensed under MPL-2.0.
+It replaces the tabs, key bar, paste menu, IME handling and soft-keyboard resizing you would otherwise build around the engine's renderer. It ships as TypeScript source on npm and JSR, with CSS bundles and a reference page. It has two peer dependencies, `@cplieger/web-terminal-engine` 6.6.0-dev.69 or later and `@cplieger/ui` 1.3.0-dev.106 or later in 1.3, and it is licensed under MPL-2.0.
 
 ## Why use it
 
@@ -108,6 +108,7 @@ Scrollback persistence is off by default, because turning it on writes terminal 
 - [Keeping scrollback across a reload](docs/scrollback-persistence.md) covers the `persistScrollback` option.
 - [Startup failures and ended sessions](docs/failure-handling.md) covers the Reload panel and `reattach()`.
 - [Keyboard, mouse and touch input](docs/input.md) covers focus, paste and mouse reporting.
+- [Migrating](docs/migrating.md) lists, newest first, each edit a consumer makes when it raises this package.
 
 ## Credits
 
