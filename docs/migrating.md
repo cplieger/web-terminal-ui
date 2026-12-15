@@ -4,6 +4,46 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each section below names one change a consumer has to act on, newest first, and lists the edits in the order to make them. The sections cover every such change since the last stable release, v9.0.0. The engine's own changes, for code that calls `@cplieger/web-terminal-engine` directly and for the server's Go module, are in the engine's [migrating guide](https://github.com/cplieger/web-terminal-engine/blob/dev/docs/migrating.md).
 
+## The split divider runs on `@cplieger/ui/splitter`
+
+From v9.1.0-dev.23 the split-view divider is built on `@cplieger/ui/splitter`, which `@cplieger/ui` first ships in 1.3.0-dev.110. The terminal imports it statically, so every page that loads this package must resolve that specifier, whether or not it passes `split: true`. The [scaffold](../scaffold/index.html) and [Setting up the host page](host-page.md) carry the new entry.
+
+1. In `package.json`, raise this package and the `@cplieger/ui` peer in the same change:
+
+   ```json
+   "@cplieger/web-terminal-ui": "^9.1.0-dev.23",
+   "@cplieger/ui": "~1.3.0-dev.110"
+   ```
+
+   A JSR install adds no `@cplieger/ui` entry, because this package's `jsr.json` now maps it.
+
+2. A page on an import map adds an entry for the splitter module, beside the link entry, pointing at the compiled module under the directory the page serves `@cplieger/ui` from:
+
+   ```json
+   "@cplieger/ui/splitter": "/vendor/cplieger-ui/layout/splitter/splitter.js"
+   ```
+
+   The scaffold's import map shows both `@cplieger/ui` entries with the rest of the map. The splitter imports `../../core/lifetime/lifetime.js` and `../../core/press/slop.js` by relative path, so the vendored tree keeps the package's source layout and holds `layout/splitter/splitter.js`, `core/lifetime/lifetime.js` and `core/press/slop.js`. A build that lists the `@cplieger/ui` entries it compiles adds `layout/splitter/splitter.ts`, and its output must include the two core modules. A bundler resolves the specifier from the dependency and needs no entry.
+
+3. Read the divider's values in px. `aria-valuenow` is the left pane's width in whole px, `aria-valuemin` is 0, where the left pane closes, and `aria-valuemax` is the width that leaves the right pane its 360 px minimum. In v9.0.0 all three were whole percentages of the left pane's share. `aria-valuetext` carries that share in whole percent, so a screen reader still speaks a percent. The handle also gains `aria-controls`, naming the left pane root, whose `id` is `wt-pane-<n>`. A test or script that compares these attributes with a percent compares the px values instead, or reads the percent from `aria-valuetext`.
+
+4. A test or script that reads the divider's state classes reads the splitter's attributes on the `.wt-split-handle` element instead. `.wt-handle-held` is gone: `data-cp-dragging` is present while a drag runs, from 8 px of travel to the release or cancel. `.wt-pane-closing` on a pane is gone: `data-cp-collapsing` names the pane a release would close, `primary` for the left pane and `secondary` for the right.
+
+   ```js
+   const handle = document.querySelector(".wt-split-handle");
+   handle.hasAttribute("data-cp-dragging"); // was .wt-handle-held on the handle
+   handle.getAttribute("data-cp-collapsing") === "primary"; // was .wt-pane-closing on the left pane
+   ```
+
+   A synthetic drag presses with the primary pointer and the main button, and moves 8 px or more before it checks `data-cp-dragging`.
+
+5. Update any help text or docs of the page's own that describe the divider. Users see these changes:
+   - Only the primary pointer drags the divider. A press by a pointer that is not the primary one, such as a second finger while another is already down, starts no drag.
+   - A cancelled drag, such as the system taking the pointer, puts the divider back where the drag started and saves nothing. In v9.0.0 a cancel saved the layout like a release.
+   - An arrow key, Home or End with Alt, Ctrl, Meta or Shift held is left to the page, and a key pressed during a drag leaves the divider with the pointer.
+   - The bar darkens once a drag starts, after 8 px of travel, instead of at the press.
+   - Home and End save the layout at once instead of on the key's release. Enter is taken by the divider and still closes nothing.
+
 ## `@cplieger/ui` is a required peer, and import maps map `@cplieger/ui/link`
 
 `peerDependencies` gains `@cplieger/ui` at `~1.3.0-dev.106`, and the engine peer is `^6.6.0-dev.69`, up from `^6.5.0` in v9.0.0. The engine's renderer imports `@cplieger/ui/link` from that release, so a page that loads its modules through an import map fails to load without an entry for it. The [scaffold](../scaffold/index.html) and [Setting up the host page](host-page.md) carry the entry.
