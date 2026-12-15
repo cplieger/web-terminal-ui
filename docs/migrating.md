@@ -21,16 +21,16 @@ Each section below names one change a consumer has to act on, newest first, and 
 2. A page on an import map adds an entry for the link module, pointing at wherever the page serves the compiled `./link` export of `@cplieger/ui`:
 
    ```json
-   "@cplieger/ui/link": "/vendor/cplieger-ui/link.js"
+   "@cplieger/ui/link": "/vendor/cplieger-ui/content/link/link.js"
    ```
 
    A bundler resolves the specifier from the dependency and needs no entry.
 
-3. A page that reaches the engine only through `createTerminal` has no further engine edit: this package handles the engine's `supersede` frame, its JSON refusals and their codes, the `ended` status and its end reasons, the `clipboardRefused` frame, the focus-move gesture interrupt and the terminal element's `touch-action`. Code or tests of the page's own that call the engine, and the server, follow the engine's migrating guide.
+3. A page that reaches the engine only through `createTerminal` does not handle the engine's `supersede` frame, its JSON refusals and their codes, the `ended` status and its end reasons, the `clipboardRefused` frame, the focus-move gesture interrupt or the terminal element's `touch-action`: this package does. A test of the page's that reads a rendered link still changes: an admitted link's `href` is the normalized URL, so `http://example.com` becomes `http://example.com/`, and a link the gate refuses is plain text. Code or tests of the page's own that call the engine, and the server, follow the engine's migrating guide.
 
 ## The terminal stops announcing what a toast says, and feature toasts report whether they were raised
 
-With `toast` passed, the terminal no longer also speaks the first paste count, or the message about a server that is not ready yet, through `announce`; the toast surface says it. While the loading overlay is up, the overlay's status line alone says the waiting message. `TerminalContext.toast(message, ms?, severity?)` now returns `true` when a toast was raised, and `TerminalContext.loadingReason(message)` returns `true` when the overlay's status line took the message. Both returned `void` in v9.0.0.
+With `toast` passed, the terminal no longer also speaks the first paste count, or the message about a server that is not ready yet, through `announce`; the toast surface says it. When the overlay's status line takes the waiting message, that line alone says it; the same message a minute later, which the line already shows, goes to a toast. `TerminalContext.toast(message, ms?, severity?)` now returns `true` when a toast was raised, and `TerminalContext.loadingReason(message)` returns `true` when the overlay's status line took the message. Both returned `void` in v9.0.0.
 
 1. Make sure the surface behind `toast` speaks a new toast to a screen reader, as `@cplieger/ui`'s toast does.
 
@@ -102,14 +102,20 @@ The terminal no longer draws its own `.wt-toast` element or its own `aria-live` 
 
    `page.signal` is the `AbortSignal` that ends the page's lifetime; omit it for a page that lives as long as the tab.
 
-3. A page on an import map adds entries for the two modules it now imports, pointing at wherever it serves them:
+3. A page on an import map adds entries for the two modules it now imports. They import other `@cplieger/ui` modules by relative path, so serve the package's compiled tree as it is laid out in `src` and point at the files inside it:
 
    ```json
-   "@cplieger/ui/announce": "/vendor/cplieger-ui/announce.js",
-   "@cplieger/ui/toast": "/vendor/cplieger-ui/toast.js"
+   "@cplieger/ui/announce": "/vendor/cplieger-ui/feedback/announce/announce.js",
+   "@cplieger/ui/toast": "/vendor/cplieger-ui/feedback/toast/toast.js"
    ```
 
-4. Remove page CSS and tests that target `.wt-toast` or the terminal's own `aria-live` regions. A test reads a toast's words from the `toast` handler and an announcement's from `announce`.
+4. Load `@cplieger/ui`'s stylesheet, `@cplieger/ui/css/system`, if the page does not already; it styles the toast stack that replaces the removed `.wt-toast` rules:
+
+   ```html
+   <link rel="stylesheet" href="/vendor/cplieger-ui/css/system.css">
+   ```
+
+5. Remove page CSS and tests that target `.wt-toast` or the terminal's own `aria-live` regions. A test reads a toast's words from the `toast` handler and an announcement's from `announce`.
 
 ## A feature asks whether the terminal took a touch
 
