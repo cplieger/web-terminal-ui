@@ -2727,9 +2727,12 @@ describe("a failed second pane", () => {
         await nextCommit();
         expect(term.split?.isOpen()).toBe(false);
       }
+      const writes = server.writes.length;
       listGate.resolve();
       await until(() => server.lists() >= 3 && shown(ctx, "left") === "s4");
-      await tick();
+      // The second resync's layout read: its settle is the last commit that writes.
+      await until(() => server.layoutReads() >= 3);
+      await nextCommit();
       await tick();
 
       // The restore built a fresh right pane and bound the record's tab in it.
@@ -2739,6 +2742,10 @@ describe("a failed second pane", () => {
       expect(bound).toHaveLength(1);
       expect(fake.createTerminalEngine).toHaveBeenCalledTimes(3);
       expect(root.querySelector("dialog.wt-fatal")).toBeNull();
+      // The removal's own resync begins after the settle and drops no shown tab.
+      expect(term.split?.isOpen()).toBe(true);
+      expect([shown(ctx, "left"), shown(ctx, "right")]).toEqual(["s4", "s5"]);
+      expect(server.writes.slice(writes)).toEqual([]);
     },
   );
 

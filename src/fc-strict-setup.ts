@@ -1,9 +1,10 @@
 // Strict global fast-check defaults, loaded via vitest setupFiles.
 //
-// numRuns 1000: 10x default, still <1s per property at typical <100ms runtime.
+// numRuns 1000: 10x default; a property that needs a different budget sets its own.
 // verbose VeryVerbose: a failure also prints every run as a status tree.
-// interruptAfterTimeLimit plugin, 10s: outermost, so no per-call limit outlasts it.
-// Only its own interrupt fails; a per-call limit needs its own failOnInterrupt.
+// No wall-clock interrupt: a property's budget is its run count, so a loaded
+// host slows a run instead of failing it; vitest fails a property that returns
+// past its timeout.
 // endOnFailure false: always shrink to the minimal counter-example.
 // No fixed seed: a newly-discovered counter-example is a bug report, not flake.
 
@@ -14,5 +15,3 @@ fc.configureGlobal({
   verbose: fc.VerbosityLevel.VeryVerbose,
   endOnFailure: false,
 });
-
-fc.installGlobalPlugin(fc.interruptAfterTimeLimit(10000, { failOnInterrupt: true }));
