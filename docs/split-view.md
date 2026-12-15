@@ -60,7 +60,7 @@ The divider handle is a focusable `role="separator"`, built on `@cplieger/ui/spl
 
 A pane has a 360 px minimum. Past it, the pane holds at exactly 360 px for 120 px of further pointer travel, and a release there leaves it at 360 px. Beyond that, the pane follows the pointer again and dims, and a release there closes it. Coming back above 360 px after such a trip and releasing snaps the handle back to where the drag started.
 
-From the keyboard, ArrowLeft and ArrowRight move the divider by 16 px, and Home and End take it to the bounds. Every key stops at the 360 px minimum rather than closing a pane, and Enter closes nothing. A key with Alt, Ctrl, Meta or Shift held is left to the page. The layout is saved when an arrow key is released, and at once for Home and End. The default split is 50/50.
+From the keyboard, ArrowLeft and ArrowRight move the divider by 16 px, and Home and End take it to the bounds. Every key stops at the 360 px minimum rather than closing a pane, and Enter closes nothing, though the divider takes the key. A key with Alt, Ctrl, Meta or Shift held is left to the page. The layout is saved when an arrow key is released, and at once for Home and End. The default split is 50/50.
 
 ## Narrow screens
 

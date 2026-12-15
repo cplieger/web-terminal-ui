@@ -57,8 +57,8 @@ The package ships TypeScript source. Your build compiles it with the rest of you
 <script type="importmap">
   {
     "imports": {
-      "@cplieger/ui/link": "/vendor/cplieger-ui/link.js",
-      "@cplieger/ui/splitter": "/vendor/cplieger-ui/splitter.js",
+      "@cplieger/ui/link": "/vendor/cplieger-ui/content/link/link.js",
+      "@cplieger/ui/splitter": "/vendor/cplieger-ui/layout/splitter/splitter.js",
       "@cplieger/web-terminal-engine": "/vendor/cplieger-web-terminal-engine/index.js",
       "@cplieger/web-terminal-ui": "/vendor/cplieger-web-terminal-ui/index.js",
       "@cplieger/web-terminal-ui/presets": "/vendor/cplieger-web-terminal-ui/presets.js"
@@ -76,6 +76,8 @@ The package ships TypeScript source. Your build compiles it with the rest of you
   // createTerminal("#terminal", { features: presetTabbed, wsPath: "/api/term/ws", fontReady: '14px "MyMono"' });
 </script>
 ```
+
+The `@cplieger/ui` modules keep the package's source layout under their vendor directory, because they import each other by relative path.
 
 `scaffold/index.html` is a complete reference page to copy and adapt.
 

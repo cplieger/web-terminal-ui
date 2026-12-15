@@ -24,6 +24,11 @@ export interface SplitHandle {
  *  drives, and the panes it resizes. */
 export type SplitHandleShell = Pick<ShellContext, "root" | "split" | "panes">;
 
+interface Limits {
+  readonly min: number;
+  readonly max: number;
+}
+
 function clamp01(value: number): number {
   return Math.min(Math.max(value, 0), 1);
 }
@@ -50,7 +55,7 @@ export function createSplitHandle(shell: SplitHandleShell, leftPaneId: () => str
   /** The pane row minus the gutter: the width the ratio is a share of. */
   const span = (): number => Math.max(root.clientWidth - SPLIT_GUTTER_PX, 0);
   const size = (): number => split.state().ratio * span();
-  const limits = (): { min: number; max: number } => {
+  const limits = (): Limits => {
     const width = root.clientWidth;
     return { min: clampRatio(0, width) * span(), max: clampRatio(1, width) * span() };
   };
@@ -88,18 +93,60 @@ export function createSplitHandle(shell: SplitHandleShell, leftPaneId: () => str
     announceNow();
   }
 
+  // The size and range the splitter read at the press of the drag under way. It
+  // keeps both for the whole drag, whatever the row's width does meanwhile.
+  let press: { readonly id: number; readonly px: number; readonly limits: Limits } | null = null;
+  let gesture: AbortController | null = null;
+  function endPress(): void {
+    gesture?.abort();
+    gesture = null;
+    press = null;
+  }
+  // On the root, so it runs after the splitter's listener on the handle has
+  // started the drag, and its window listeners after the splitter's own. It
+  // follows the splitter's rules for which press starts a drag and which events
+  // end one.
+  function onPress(e: PointerEvent): void {
+    if (e.target !== el || e.button !== 0 || !e.isPrimary) {
+      return;
+    }
+    if (press !== null && press.id !== e.pointerId) {
+      return;
+    }
+    endPress();
+    press = { id: e.pointerId, px: size(), limits: limits() };
+    gesture = new AbortController();
+    const opts = { passive: true, signal: gesture.signal };
+    const end = (ev: PointerEvent): void => {
+      if (ev.pointerId === press?.id) {
+        endPress();
+      }
+    };
+    win.addEventListener("pointerup", end, opts);
+    win.addEventListener("pointercancel", end, opts);
+    win.addEventListener(
+      "pointermove",
+      (ev) => {
+        if (ev.buttons === 0) {
+          end(ev);
+        }
+      },
+      opts,
+    );
+  }
+
   // The size the splitter is reporting, whose values it has written already.
   let reported: number | null = null;
   // The splitter reports the press size back after a cancel, or after a drag past
   // the grace that ends inside the range. That is the committed share, set as
-  // itself rather than rebuilt from px: a narrowed row keeps the share the person
-  // chose, and a cancel leaves no preview behind for a later resize to show.
+  // itself rather than rebuilt from px against the width now: a row resized
+  // before or during the drag keeps the share the person chose, and a cancel
+  // leaves no preview behind for a later resize to show.
   function report(px: number, commit: boolean): void {
     const state = split.state();
-    const committedPx = clampRatio(state.committedRatio, root.clientWidth) * span();
     reported = px;
     try {
-      if (px === committedPx) {
+      if (px === press?.px) {
         split.setRatio(state.committedRatio, true);
       } else {
         split.setRatio(clamp01(px / span()), commit);
@@ -157,14 +204,21 @@ export function createSplitHandle(shell: SplitHandleShell, leftPaneId: () => str
       // The splitter has no cancel: a second enhance replaces the first, ending
       // a press or a drag with no call, so the release decides nothing.
       cancelTrailing();
+      endPress();
       enhance();
     }
     usable = live;
     const now = values();
     if (now !== shown) {
       shown = now;
-      // A drag past the row's edge reports a size the pane cannot take.
-      if (reported === null || Math.round(size()) !== Math.round(reported)) {
+      // A drag past the row's edge reports a size the pane cannot take, and a
+      // drag frame after the row resized writes the range read at the press.
+      const lim = limits();
+      if (
+        reported === null ||
+        Math.round(size()) !== Math.round(reported) ||
+        (press !== null && (lim.min !== press.limits.min || lim.max !== press.limits.max))
+      ) {
         splitter?.refresh();
       }
     }
@@ -173,12 +227,14 @@ export function createSplitHandle(shell: SplitHandleShell, leftPaneId: () => str
   let offChange: Unsubscribe = () => undefined;
   function dispose(): void {
     own.abort();
+    endPress();
     cancelTrailing();
     offChange();
     el.remove();
   }
   try {
     enhance();
+    root.addEventListener("pointerdown", onPress, { passive: true, signal: own.signal });
     paint(split.state());
     offChange = split.onChange(paint);
   } catch (err) {

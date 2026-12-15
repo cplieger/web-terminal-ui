@@ -846,6 +846,101 @@ describe("the drag", () => {
     expect(ratioVar(root)).toBe("0.4");
   });
 
+  it("a cancel after the row resized mid-drag puts back the share the press found, and the next resize shows it", async () => {
+    const { root, split, handle } = await openWithTwoTabs(1000);
+    const changes = vi.fn<(state: SplitState) => void>();
+    split.onChange(changes);
+
+    press(handle, 500);
+    await dragTo(450);
+    root.style.width = "1200px";
+    await settle();
+    release(450, "pointercancel");
+
+    expect(split.state()).toMatchObject({ ratio: 0.5, committedRatio: 0.5 });
+    expect(ratioVar(root)).toBe("0.5");
+    root.style.width = "1100px";
+    await settle();
+    expect(ratioVar(root)).toBe("0.5");
+    expect(changes.mock.calls.every(([state]) => state.committedRatio === 0.5)).toBe(true);
+  });
+
+  it("a trip past the grace zone and back after the row resized mid-drag keeps the committed share", async () => {
+    const { root, split, handle } = await openWithTwoTabs(1000);
+    split.setRatio(0.4, true);
+    const changes = vi.fn<(state: SplitState) => void>();
+    split.onChange(changes);
+
+    press(handle, 500);
+    await dragTo(343);
+    expect(collapsing(handle)).toBe("primary");
+    root.style.width = "1200px";
+    await settle();
+    await dragTo(554);
+    release(554);
+
+    expect(split.isOpen()).toBe(true);
+    expect(split.state()).toMatchObject({ ratio: 0.4, committedRatio: 0.4 });
+    expect(ratioVar(root)).toBe("0.4");
+    expect(changes.mock.calls.every(([state]) => state.committedRatio === 0.4)).toBe(true);
+  });
+
+  it("a drag frame after the row resized mid-drag writes the row's new range, which the release keeps", async () => {
+    const { root, split, handle } = await openWithTwoTabs(1000);
+
+    press(handle, 500);
+    root.style.width = "800px";
+    await settle();
+    await dragTo(420);
+    await settle();
+
+    expect(handle.getAttribute("aria-valuenow")).toBe("415");
+    expect(handle.getAttribute("aria-valuemin")).toBe("0");
+    expect(handle.getAttribute("aria-valuemax")).toBe("430");
+    release(420);
+    expect(split.state().committedRatio).toBe(415 / 790);
+    expect(handle.getAttribute("aria-valuemin")).toBe("0");
+    expect(handle.getAttribute("aria-valuemax")).toBe("430");
+  });
+
+  it("a second pointer pressed mid-drag leaves the first's cancel after a resize to put back the share the press found", async () => {
+    const { root, split, handle } = await openWithTwoTabs(1000);
+    press(handle, 500);
+    await dragTo(450);
+
+    press(handle, 600, { pointerId: POINTER + 1 });
+    root.style.width = "1200px";
+    await settle();
+    release(450, "pointercancel");
+
+    expect(split.state()).toMatchObject({ ratio: 0.5, committedRatio: 0.5 });
+  });
+
+  it.each([
+    ["a non-primary pointer on the handle", "handle", { pointerId: POINTER + 1, isPrimary: false }],
+    ["another button on the handle", "handle", { pointerId: POINTER + 1, button: 2, buttons: 2 }],
+    ["a pointer on a pane", "pane", { pointerId: POINTER + 1 }],
+  ] as const)(
+    "a press by %s, held, leaves the next drag's cancel after a resize to put back that drag's own share",
+    async (_, on, init) => {
+      const { root, split, handle } = await openWithTwoTabs(1000);
+      const target = on === "handle" ? handle : paneRoots(root)[0];
+      if (target === undefined) {
+        throw new Error("the split has no left pane");
+      }
+      press(target, 300, init);
+      split.setRatio(0.4, true);
+
+      press(handle, 500);
+      await dragTo(450);
+      root.style.width = "1200px";
+      await settle();
+      release(450, "pointercancel");
+
+      expect(split.state()).toMatchObject({ ratio: 0.4, committedRatio: 0.4 });
+    },
+  );
+
   it("a move with no button down ends the drag a lost release left running, and puts the divider back", async () => {
     const { root, split, handle } = await openWithTwoTabs(1000);
 
@@ -997,6 +1092,23 @@ describe("the drag", () => {
     expect(split.state().committedRatio).toBe(415 / 990);
   });
 
+  // A browser reports a second button pressed or let go on a pointer already
+  // down as a pointermove carrying that button, never a pointerdown or pointerup.
+  it("a second mouse button pressed and let go mid-drag leaves the drag running, and the main button's release commits", async () => {
+    const { root, split, handle } = await openWithTwoTabs(1000);
+    press(handle, 500);
+    await dragTo(420);
+
+    moveTo(420, { button: 2, buttons: 3 });
+    moveTo(400, { buttons: 3 });
+    await frame();
+    expect(ratioVar(root)).toBe(String(395 / 990));
+    moveTo(400, { button: 2, buttons: 1 });
+    release(400);
+
+    expect(split.state()).toMatchObject({ ratio: 395 / 990, committedRatio: 395 / 990 });
+  });
+
   it("a release inside the right pane's grace zone after a trip past it still sets that pane to 360 px", async () => {
     const { split, handle } = await openWithTwoTabs(1000);
 
@@ -1110,6 +1222,66 @@ describe("the keyboard", () => {
     expect(handle.getAttribute("aria-valuetext")).toBe("52");
     expect(split.state().committedRatio).toBe(511 / 990);
   });
+
+  it("after a drag, an arrow key that brings the divider back to where the drag was pressed sets that share", async () => {
+    const { root, split, handle } = await openWithTwoTabs(1000);
+    press(handle, 500);
+    await dragTo(484);
+    release(484);
+    expect(split.state().committedRatio).toBe(479 / 990);
+    handle.focus();
+
+    tap(handle, "ArrowRight");
+
+    expect(ratioVar(root)).toBe(String(495 / 990));
+    expect(split.state().committedRatio).toBe(495 / 990);
+  });
+
+  // 1160 px puts the left pane at 575 px, so five arrow presses reach 495 px,
+  // where the drag was pressed on the 1000 px row.
+  it.each([
+    [
+      "a cancel",
+      (): Promise<void> => {
+        release(450, "pointercancel");
+        return Promise.resolve();
+      },
+    ],
+    [
+      "a move with no button down",
+      (): Promise<void> => {
+        moveTo(450, { buttons: 0 });
+        return Promise.resolve();
+      },
+    ],
+    [
+      "a collapse",
+      (root: HTMLElement): Promise<void> => {
+        root.style.width = "720px";
+        return settle();
+      },
+    ],
+  ] as const)(
+    "after a drag ended by %s, arrow keys on a resized row that reach the press's size set that size",
+    async (_, end) => {
+      const { root, split, handle } = await openWithTwoTabs(1000);
+      press(handle, 500);
+      await dragTo(450);
+      await end(root);
+      root.style.width = "1160px";
+      await settle();
+      expect(ratioVar(root)).toBe("0.5");
+      handle.focus();
+
+      for (let i = 0; i < 5; i++) {
+        key(handle, "keydown", "ArrowLeft");
+      }
+      key(handle, "keyup", "ArrowLeft");
+
+      expect(ratioVar(root)).toBe(String(495 / 1150));
+      expect(split.state().committedRatio).toBe(495 / 1150);
+    },
+  );
 
   it.each([["Tab"], ["F6"], ["a"]])("leaves %s to the browser", async (name) => {
     const { root, split, handle } = await openWithTwoTabs(1000);

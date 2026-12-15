@@ -26,7 +26,7 @@ npm install @cplieger/web-terminal-ui @cplieger/web-terminal-engine @cplieger/ui
 npx jsr add @cplieger/web-terminal-ui @cplieger/web-terminal-engine
 ```
 
-With npm, the engine and `@cplieger/ui` are peer dependencies, so install all three; on JSR the engine brings `@cplieger/ui` itself. `@cplieger/ui` is required at 1.3.0-dev.110 or later in 1.3, since its minor releases may remove or rename exports. The engine's renderer imports `@cplieger/ui/link` and the split-view divider imports `@cplieger/ui/splitter`, so your bundler or import map must resolve both specifiers.
+With npm, the engine and `@cplieger/ui` are peer dependencies, so install all three; on JSR this package and the engine each map `@cplieger/ui` themselves. `@cplieger/ui` is required at 1.3.0-dev.110 or later in 1.3, since its minor releases may remove or rename exports. The engine's renderer imports `@cplieger/ui/link` and the split-view divider imports `@cplieger/ui/splitter`, so your bundler or import map must resolve both specifiers.
 
 ## Usage
 
