@@ -967,9 +967,10 @@ describe("the drag", () => {
       await dragTo(450);
       root.style.width = "1200px";
       await settle();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
       await dragTo(500);
       expect(ratioVar(root)).toBe(String(495 / 1190));
-      await new Promise((r) => setTimeout(r, 150));
+      vi.advanceTimersByTime(200);
       clearResizes();
       end(handle);
 
@@ -979,6 +980,39 @@ describe("the drag", () => {
       expect(resizes()).toEqual([1, 1]);
     },
   );
+
+  it("a new press by the dragging pointer after the row resized mid-drag starts the next drag from the divider shown", async () => {
+    const { root, split, handle } = await openWithTwoTabs(1000);
+
+    press(handle, 500);
+    await dragTo(450);
+    root.style.width = "1200px";
+    await settle();
+    await dragTo(500);
+    press(handle, 500);
+    expect(split.state().ratio).toBe(0.5);
+    await dragTo(520);
+
+    expect(ratioVar(root)).toBe(String((595 + 20) / 1190));
+    release(520);
+    expect(split.state().committedRatio).toBe((595 + 20) / 1190);
+  });
+
+  it("a new press by the dragging pointer after the row resized mid-drag, then a trip past the grace zone and back, keeps the committed share", async () => {
+    const { root, split, handle } = await openWithTwoTabs(1000);
+
+    press(handle, 500);
+    await dragTo(450);
+    root.style.width = "1200px";
+    await settle();
+    await dragTo(500);
+    press(handle, 500);
+    await dragTo(100);
+    await dragTo(520);
+    release(520);
+
+    expect(split.state()).toMatchObject({ ratio: 0.5, committedRatio: 0.5 });
+  });
 
   it("a press cancelled on a narrowed row, where the committed share is clamped, changes nothing", async () => {
     const { root, split, handle } = await openWithTwoTabs(1000);

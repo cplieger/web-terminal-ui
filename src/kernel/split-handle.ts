@@ -118,6 +118,13 @@ export function createSplitHandle(shell: SplitHandleShell, leftPaneId: () => str
       announceThrottled();
     }
   }
+  // A re-press by the dragging pointer reverts before the splitter's listener
+  // on the handle reads the new drag's start, so the capture phase.
+  function onRepress(e: PointerEvent): void {
+    if (e.target === el && press?.id === e.pointerId) {
+      revert();
+    }
+  }
   // On the root, so it runs after the splitter's listener on the handle has
   // started the drag, and its window listeners after the splitter's own. It
   // follows the splitter's rules for which press starts a drag and which events
@@ -130,7 +137,6 @@ export function createSplitHandle(shell: SplitHandleShell, leftPaneId: () => str
       if (press.id !== e.pointerId) {
         return;
       }
-      revert();
       endPress();
     }
     if (e.button !== 0 || !e.isPrimary) {
@@ -270,6 +276,11 @@ export function createSplitHandle(shell: SplitHandleShell, leftPaneId: () => str
   }
   try {
     enhance();
+    root.addEventListener("pointerdown", onRepress, {
+      capture: true,
+      passive: true,
+      signal: own.signal,
+    });
     root.addEventListener("pointerdown", onPress, { passive: true, signal: own.signal });
     paint(split.state());
     offChange = split.onChange(paint);
