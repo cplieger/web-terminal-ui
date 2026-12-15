@@ -1137,8 +1137,8 @@ interface CommitStep {
 }
 
 /** Whether the commit from `prev` to `next` opens the kernel's split, a close
- *  the fold made and undid within it included: that close discards a failed pane
- *  and resets the share, so the screen does not depend on the frames. */
+ *  the fold made and undid within it included: that close discards a failed pane,
+ *  so the screen does not depend on the frames. */
 export function reopens(prev: Layout, next: Layout): boolean {
   return next.split.open && (!prev.split.open || next.closes !== prev.closes);
 }

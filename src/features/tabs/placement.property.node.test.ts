@@ -1105,6 +1105,15 @@ describe("placement over generated input orders", () => {
                 { cmd: { k: "ownAns" }, commit: false },
               ],
             ],
+            [
+              [
+                { cmd: { k: "restart", n: 1 }, commit: false },
+                { cmd: { k: "ownBegin", button: true }, commit: false },
+                { cmd: { k: "paneFail", side: "left" }, commit: false },
+                { cmd: { k: "reopen", seed: 0, early: 2 }, commit: false },
+                { cmd: { k: "show", who: 4 }, commit: false },
+              ],
+            ],
           ],
         },
       );

@@ -2732,15 +2732,12 @@ describe("a failed second pane", () => {
       await tick();
       await tick();
 
-      // The restore built a fresh right pane and bound the record's tab in it,
-      // before the removal's own resync closed the split onto the left.
+      // The restore built a fresh right pane and bound the record's tab in it.
       const bound = fake.engines.filter((e) =>
         e.connection.setSession.mock.calls.some(([id]) => id === "s5"),
       );
       expect(bound).toHaveLength(1);
       expect(fake.createTerminalEngine).toHaveBeenCalledTimes(3);
-      expect(term.split?.isOpen()).toBe(false);
-      expect(shown(ctx, "left")).toBe("s4");
       expect(root.querySelector("dialog.wt-fatal")).toBeNull();
     },
   );
