@@ -43,6 +43,8 @@ import {
 } from "./test-helpers/placement-world.js";
 import type { TabAlias } from "./route.js";
 
+// The slowest property runs these in about 6 s on one idle CPU, a tenth of SLOW.
+const RUNS = { numRuns: 1000 } as const;
 const ORDERS = { numRuns: 4000 } as const;
 const SLOW = { timeout: 60_000 } as const;
 
@@ -1115,6 +1117,7 @@ describe("placement over generated input orders", () => {
               ],
             ],
           ],
+          ...RUNS,
         },
       );
     },
@@ -1130,6 +1133,7 @@ describe("placement over generated input orders", () => {
         const { w } = run([...covering, ...steps], false);
         expect(w.page.log.length).toBeGreaterThan(covering.length);
       }),
+      RUNS,
     );
   });
 
@@ -1146,6 +1150,7 @@ describe("placement over generated input orders", () => {
           run([...creates, ...steps], true);
         },
       ),
+      RUNS,
     );
   });
 
@@ -1177,6 +1182,7 @@ describe("placement over generated input orders", () => {
             null,
           ]);
         }),
+        RUNS,
       );
     },
   );
@@ -1286,6 +1292,7 @@ describe("cues over generated delivery orders", () => {
             }
           },
         ),
+        RUNS,
       );
     },
   );
