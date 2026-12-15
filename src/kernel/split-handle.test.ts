@@ -903,17 +903,113 @@ describe("the drag", () => {
     expect(handle.getAttribute("aria-valuemax")).toBe("430");
   });
 
-  it("a second pointer pressed mid-drag leaves the first's cancel after a resize to put back the share the press found", async () => {
+  it.each([["pointerup"], ["pointercancel"]] as const)(
+    "a second pointer pressed and ended by %s mid-drag leaves the first's cancel after a resize to put back the share the press found",
+    async (type) => {
+      const { root, split, handle } = await openWithTwoTabs(1000);
+      press(handle, 500);
+      await dragTo(450);
+
+      press(handle, 600, { pointerId: POINTER + 1 });
+      window.dispatchEvent(new PointerEvent(type, { pointerId: POINTER + 1, bubbles: true }));
+      root.style.width = "1200px";
+      await settle();
+      release(450, "pointercancel");
+
+      expect(split.state()).toMatchObject({ ratio: 0.5, committedRatio: 0.5 });
+    },
+  );
+
+  it("a drag frame back at the press x after the row resized mid-drag shows the pointer's place, and a release there commits it", async () => {
     const { root, split, handle } = await openWithTwoTabs(1000);
+
     press(handle, 500);
     await dragTo(450);
-
-    press(handle, 600, { pointerId: POINTER + 1 });
     root.style.width = "1200px";
     await settle();
-    release(450, "pointercancel");
+    await dragTo(500);
 
-    expect(split.state()).toMatchObject({ ratio: 0.5, committedRatio: 0.5 });
+    expect(ratioVar(root)).toBe(String(495 / 1190));
+    release(500);
+    expect(split.state().committedRatio).toBe(495 / 1190);
+    expect(ratioVar(root)).toBe(String(495 / 1190));
+  });
+
+  it.each([
+    [
+      "a cancel",
+      (handle: HTMLElement): void => {
+        release(500, "pointercancel");
+        expect(dragging(handle)).toBe(false);
+      },
+    ],
+    [
+      "a move with no button down",
+      (handle: HTMLElement): void => {
+        moveTo(500, { buttons: 0 });
+        expect(dragging(handle)).toBe(false);
+      },
+    ],
+    [
+      "a new press by the dragging pointer",
+      (handle: HTMLElement): void => {
+        press(handle, 500);
+      },
+    ],
+  ] as const)(
+    "%s ending a drag back at the press x after the row resized mid-drag puts back the committed share",
+    async (_, end) => {
+      const { root, split, handle } = await openWithTwoTabs(1000);
+      const changes = vi.fn<(state: SplitState) => void>();
+      split.onChange(changes);
+
+      press(handle, 500);
+      await dragTo(450);
+      root.style.width = "1200px";
+      await settle();
+      await dragTo(500);
+      expect(ratioVar(root)).toBe(String(495 / 1190));
+      await new Promise((r) => setTimeout(r, 150));
+      clearResizes();
+      end(handle);
+
+      expect(split.state()).toMatchObject({ ratio: 0.5, committedRatio: 0.5 });
+      expect(ratioVar(root)).toBe("0.5");
+      expect(changes.mock.calls.every(([state]) => state.committedRatio === 0.5)).toBe(true);
+      expect(resizes()).toEqual([1, 1]);
+    },
+  );
+
+  it("a press cancelled on a narrowed row, where the committed share is clamped, changes nothing", async () => {
+    const { root, split, handle } = await openWithTwoTabs(1000);
+    split.setRatio(0.4, true);
+    root.style.width = "800px";
+    await settle();
+    const changes = vi.fn<(state: SplitState) => void>();
+    split.onChange(changes);
+
+    press(handle, 365);
+    release(365, "pointercancel");
+
+    expect(changes).not.toHaveBeenCalled();
+    expect(split.state().committedRatio).toBe(0.4);
+  });
+
+  it("a drag away and back to the press x, released there, keeps the committed share exactly", async () => {
+    const { split, handle } = await openWithTwoTabs(1000);
+    // 0.441 of 990 px, divided by 990 again, is not 0.441 in floating point.
+    split.setRatio(0.441, true);
+    const changes = vi.fn<(state: SplitState) => void>();
+    split.onChange(changes);
+
+    press(handle, 500);
+    await dragTo(550);
+    await dragTo(500);
+    expect(split.state().ratio).toBe(0.441);
+    release(500);
+
+    expect(split.state()).toMatchObject({ ratio: 0.441, committedRatio: 0.441 });
+    expect(changes.mock.calls.every(([state]) => state.committedRatio === 0.441)).toBe(true);
   });
 
   it.each([

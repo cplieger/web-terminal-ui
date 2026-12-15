@@ -93,32 +93,55 @@ export function createSplitHandle(shell: SplitHandleShell, leftPaneId: () => str
     announceNow();
   }
 
-  // The size and range the splitter read at the press of the drag under way. It
-  // keeps both for the whole drag, whatever the row's width does meanwhile.
-  let press: { readonly id: number; readonly px: number; readonly limits: Limits } | null = null;
+  // The size and range the splitter read at the press of the drag under way,
+  // which it keeps for the whole drag whatever the row's width does, and the
+  // span then. `dipped`: the drag has been past the grace.
+  let press: {
+    readonly id: number;
+    readonly px: number;
+    readonly span: number;
+    readonly limits: Limits;
+    dipped: boolean;
+  } | null = null;
   let gesture: AbortController | null = null;
   function endPress(): void {
     gesture?.abort();
     gesture = null;
     press = null;
   }
+  // The splitter reports nothing when it ends a drag that sits at the press
+  // size, which after a mid-drag resize is not the committed share.
+  function revert(): void {
+    const { ratio, committedRatio } = split.state();
+    if (ratio !== clampRatio(committedRatio, root.clientWidth)) {
+      split.setRatio(committedRatio, true);
+      announceThrottled();
+    }
+  }
   // On the root, so it runs after the splitter's listener on the handle has
   // started the drag, and its window listeners after the splitter's own. It
   // follows the splitter's rules for which press starts a drag and which events
   // end one.
   function onPress(e: PointerEvent): void {
-    if (e.target !== el || e.button !== 0 || !e.isPrimary) {
+    if (e.target !== el) {
       return;
     }
-    if (press !== null && press.id !== e.pointerId) {
+    if (press !== null) {
+      if (press.id !== e.pointerId) {
+        return;
+      }
+      revert();
+      endPress();
+    }
+    if (e.button !== 0 || !e.isPrimary) {
       return;
     }
-    endPress();
-    press = { id: e.pointerId, px: size(), limits: limits() };
+    press = { id: e.pointerId, px: size(), span: span(), limits: limits(), dipped: false };
     gesture = new AbortController();
     const opts = { passive: true, signal: gesture.signal };
     const end = (ev: PointerEvent): void => {
       if (ev.pointerId === press?.id) {
+        revert();
         endPress();
       }
     };
@@ -135,18 +158,28 @@ export function createSplitHandle(shell: SplitHandleShell, leftPaneId: () => str
     );
   }
 
+  // The splitter reports the press size back once it has stopped the drag (a
+  // cancel, a lost release), and commits it after a drag past the grace that
+  // ends inside the range. That is the committed share, set as itself rather
+  // than rebuilt from px against the width now, so a row resized during the
+  // drag keeps the share the person chose. A live frame or a plain release at
+  // the press size, after such a resize, is where the pointer is.
+  function keepsCommitted(px: number, commit: boolean): boolean {
+    if (px !== press?.px) {
+      return false;
+    }
+    if (span() === press.span) {
+      return true;
+    }
+    return commit ? press.dipped : !el.hasAttribute("data-cp-dragging");
+  }
   // The size the splitter is reporting, whose values it has written already.
   let reported: number | null = null;
-  // The splitter reports the press size back after a cancel, or after a drag past
-  // the grace that ends inside the range. That is the committed share, set as
-  // itself rather than rebuilt from px against the width now: a row resized
-  // before or during the drag keeps the share the person chose, and a cancel
-  // leaves no preview behind for a later resize to show.
   function report(px: number, commit: boolean): void {
     const state = split.state();
     reported = px;
     try {
-      if (px === press?.px) {
+      if (keepsCommitted(px, commit)) {
         split.setRatio(state.committedRatio, true);
       } else {
         split.setRatio(clamp01(px / span()), commit);
@@ -180,6 +213,9 @@ export function createSplitHandle(shell: SplitHandleShell, leftPaneId: () => str
       size,
       limits,
       onMove(px) {
+        if (press !== null && el.hasAttribute("data-cp-collapsing")) {
+          press.dipped = true;
+        }
         report(px, false);
         announceThrottled();
       },
