@@ -1816,19 +1816,26 @@ describe("a repeated paint writes nothing", () => {
   const inputs = (root: HTMLElement): HTMLTextAreaElement[] =>
     paneRoots(root).flatMap((r) => [...r.querySelectorAll<HTMLTextAreaElement>(".term-input")]);
 
-  it("a share change rewrites only the handle's aria values, and the same share again writes nothing", async () => {
+  it("a share change at one width rewrites only the handle's value and value text, and the same share again writes nothing", async () => {
     const { split, handle } = await openWithTwoTabs(1000);
+    const aria = (): (string | null)[] =>
+      ["aria-valuemin", "aria-valuemax", "aria-valuenow", "aria-valuetext"].map((a) =>
+        handle.getAttribute(a),
+      );
+    expect(aria()).toEqual(["0", "630", "495", "50"]);
 
     expect(attributeRecords([handle], () => split.setRatio(0.4, true)).sort()).toEqual([
-      "0:aria-valuemax",
-      "0:aria-valuemin",
       "0:aria-valuenow",
       "0:aria-valuetext",
     ]);
+    expect(aria()).toEqual(["0", "630", "396", "40"]);
     expect(attributeRecords([handle], () => split.setRatio(0.4, true))).toEqual([]);
+    // A new share that rounds to the same px and percent repaints and still writes nothing.
+    expect(attributeRecords([handle], () => split.setRatio(0.4001, true))).toEqual([]);
+    expect(split.state().ratio).toBe(0.4001);
   });
 
-  it("a drag frame writes each of the handle's aria values once", async () => {
+  it("an in-range drag frame writes only the aria values it changes, each once", async () => {
     const { handle } = await openWithTwoTabs(1000);
     press(handle, 500);
     await dragTo(450);
@@ -1839,15 +1846,17 @@ describe("a repeated paint writes nothing", () => {
     });
     observer.observe(handle, { attributes: true });
     await dragTo(420);
+    const changedBoth = keys.splice(0).sort();
+    await dragTo(419);
+    const changedNow = keys.splice(0);
+    await dragTo(419);
+    const changedNone = keys.splice(0);
     observer.disconnect();
-    release(420);
+    release(419);
 
-    expect(keys.sort()).toEqual([
-      "0:aria-valuemax",
-      "0:aria-valuemin",
-      "0:aria-valuenow",
-      "0:aria-valuetext",
-    ]);
+    expect(changedBoth).toEqual(["0:aria-valuenow", "0:aria-valuetext"]);
+    expect(changedNow).toEqual(["0:aria-valuenow"]);
+    expect(changedNone).toEqual([]);
   });
 
   it("moving the selection moves only each pane root's selected class", async () => {
