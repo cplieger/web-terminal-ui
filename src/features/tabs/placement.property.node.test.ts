@@ -352,6 +352,9 @@ interface Log {
   base: Sides;
   screen: Sides & { readonly open: boolean; readonly strip: readonly string[] };
   step: Cmd["k"] | "list";
+  /** The sides where the step's user or kernel hand puts a session, even one a
+   *  side already shows: placement drops what an arrival covered there. */
+  gave: PaneSide[];
 }
 
 const BOOT_RECORD = splitRecord("X", "Y");
@@ -373,6 +376,7 @@ function world(keep: string | null = null): World {
     base: { left: "X", right: "Y" },
     screen: { left: "X", right: "Y", open: true, strip: ["X", "Y", "W"] },
     step: "list",
+    gave: [],
   };
   return {
     page,
@@ -682,6 +686,7 @@ function exec(w: World, cmd: Cmd): string | null {
     case "narrow": {
       const l = page.lay;
       if (l.split.open) {
+        w.log.gave = ["left"];
         const keptId = l.panes[l.split.selected] ?? l.panes.left ?? l.panes.right;
         page.apply((m) => shellChanged(m, { kind: "splitClosed", keptId }));
       }
@@ -710,6 +715,11 @@ function exec(w: World, cmd: Cmd): string | null {
         return null;
       }
       w.since.retry = true;
+      if (!l.split.open) {
+        // An opening snap puts a session on both sides, even on the side
+        // that keeps its tab, so neither side stays covered.
+        w.log.gave = ["left", "right"];
+      }
       page.apply((m) => snap(m, id, cmd.side, cmd.typing));
       return w.down.has(cmd.side) ? null : id;
     }
@@ -748,6 +758,7 @@ function paneFail(w: World, side: PaneSide): void {
   const id = l.panes[side];
   if (!l.split.open) {
     if (side === "left" && id !== null) {
+      w.log.gave = ["left"];
       page.apply((m) => shellChanged(m, { kind: "rehome", side: "left", id }));
     }
     page.apply((m) => paneFailed(m, side));
@@ -833,8 +844,9 @@ function checkCues(w: World, fx: Effects): void {
 }
 
 /** A failed start keeps its pane: a side's base, given by the last user,
- *  kernel, settle or removal step that changed it, shows the base once it has
- *  failed. A removal collapsing the split carries the survivor's side's base. */
+ *  kernel, settle or removal step that changed it or put a session there
+ *  (`gave`), shows the base once it has failed. A removal collapsing the split
+ *  carries the survivor's side's base. */
 function checkEnded(w: World): void {
   const { log } = w;
   const l = w.page.lay;
@@ -854,6 +866,9 @@ function checkEnded(w: World): void {
         log.base[side] = l.panes[side];
       }
     }
+  }
+  for (const side of log.gave) {
+    log.base[side] = l.panes[side];
   }
   for (const side of l.split.open ? (["left", "right"] as const) : (["left"] as const)) {
     const id = log.base[side];
@@ -939,6 +954,7 @@ function snapOf(page: Page): unknown {
 
 function drain(w: World, after: () => void): void {
   after();
+  w.log.gave = [];
   w.log.step = "layoutAns";
   layoutAnswer(w);
   after();
@@ -1048,6 +1064,7 @@ function run(
       commit();
     }
     w.log.step = cmd.k;
+    w.log.gave = [];
     const mustShow = exec(w, cmd);
     const user = USER.has(cmd.k);
     if (user || asked || every) {
@@ -1114,6 +1131,47 @@ describe("placement over generated input orders", () => {
                 { cmd: { k: "paneFail", side: "left" }, commit: false },
                 { cmd: { k: "reopen", seed: 0, early: 2 }, commit: false },
                 { cmd: { k: "show", who: 4 }, commit: false },
+              ],
+            ],
+            // After these, an arrival no longer covers the side a step put a session on.
+            [
+              [
+                { cmd: { k: "create", cue: "" }, commit: false },
+                { cmd: { k: "fail", who: 0 }, commit: false },
+                { cmd: { k: "select", side: "right" }, commit: false },
+                { cmd: { k: "deliver", n: 1 }, commit: false },
+                { cmd: { k: "narrow" }, commit: false },
+              ],
+            ],
+            [
+              [
+                { cmd: { k: "create", cue: "" }, commit: false },
+                { cmd: { k: "fail", who: 0 }, commit: false },
+                { cmd: { k: "select", side: "right" }, commit: false },
+                { cmd: { k: "deliver", n: 1 }, commit: false },
+                { cmd: { k: "split" }, commit: false },
+                { cmd: { k: "paneFail", side: "left" }, commit: false },
+              ],
+            ],
+            [
+              [
+                { cmd: { k: "create", cue: "" }, commit: false },
+                { cmd: { k: "fail", who: 0 }, commit: false },
+                { cmd: { k: "select", side: "right" }, commit: false },
+                { cmd: { k: "deliver", n: 1 }, commit: false },
+                { cmd: { k: "split" }, commit: false },
+                { cmd: { k: "snap", who: 3, side: "left", typing: false }, commit: false },
+              ],
+            ],
+            [
+              [
+                { cmd: { k: "create", cue: "" }, commit: false },
+                { cmd: { k: "create", cue: "" }, commit: false },
+                { cmd: { k: "deliver", n: 2 }, commit: false },
+                { cmd: { k: "close", who: 9, many: false, held: false }, commit: false },
+                { cmd: { k: "snap", who: 0, side: "right", typing: false }, commit: false },
+                { cmd: { k: "fail", who: 5 }, commit: false },
+                { cmd: { k: "pane4001", who: 0 }, commit: false },
               ],
             ],
           ],
