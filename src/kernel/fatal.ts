@@ -23,19 +23,8 @@ interface FatalPanelOptions {
   /** Appended to the panel's two element ids, so two panels in one document keep
    *  their `aria-labelledby` targets unique. */
   idSuffix?: string;
-  /** The host's reload, run in place of the page reload. `unknown` rather than
-   *  `void`: the panel reads the result, since an async function fits the public
-   *  `() => void`. */
+  /** See `CreateTerminalOptions.reload`. */
   reload?: (() => unknown) | undefined;
-}
-
-/** A promise from any realm: a host page's reload can come from another frame. */
-function isThenable(value: unknown): value is PromiseLike<unknown> {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    typeof (value as { then?: unknown }).then === "function"
-  );
 }
 
 /** Render the "Terminal failed to start" panel into `root`, replacing its children. */
@@ -50,8 +39,7 @@ export function renderFatalStartupInto(root: HTMLElement, opts: FatalPanelOption
   surface.setAttribute("role", "alertdialog");
   surface.setAttribute("aria-labelledby", `wt-fatal-title${suffix}`);
   surface.setAttribute("aria-describedby", `wt-fatal-message${suffix}`);
-  // Nothing is behind this panel, so reload is the only recovery; Escape must not
-  // close it.
+  // Escape would dismiss the message and leave the failed terminal behind it.
   surface.addEventListener("cancel", (ev) => {
     ev.preventDefault();
   });
@@ -70,29 +58,29 @@ export function renderFatalStartupInto(root: HTMLElement, opts: FatalPanelOption
   reloadButton.className = "wt-btn wt-fatal-reload";
   reloadButton.type = "button";
   reloadButton.textContent = STARTUP_FAILURE_COPY.reloadLabel;
+  let hostReloading = false;
   reloadButton.addEventListener("click", () => {
     const reload = opts.reload;
     if (reload === undefined) {
       reloadPage(windowOf(doc));
       return;
     }
-    // The panel is the page's only way out, so a broken host reload must not
-    // leave the button doing nothing.
-    const fallBack = (err: unknown): void => {
-      console.error("web-terminal-ui: reload handler failed", err);
-      reloadPage(windowOf(doc));
-    };
-    let result: unknown;
-    try {
-      result = reload();
-    } catch (err) {
-      fallBack(err);
+    if (hostReloading) {
       return;
     }
-    // A rejection counts as a throw.
-    if (isThenable(result)) {
-      void result.then(undefined, fallBack);
-    }
+    hostReloading = true;
+    // The executor turns a throw into a rejection, and resolve() adopts a
+    // thenable from any realm, one whose `then` throws included.
+    void new Promise((resolve) => {
+      resolve(reload());
+    })
+      .catch((err: unknown) => {
+        console.error("web-terminal-ui: reload handler failed", err);
+        reloadPage(windowOf(doc));
+      })
+      .finally(() => {
+        hostReloading = false;
+      });
   });
   card.append(title, messageEl, reloadButton);
   surface.appendChild(card);
