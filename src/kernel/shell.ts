@@ -1091,7 +1091,7 @@ function createShellInto(
     // Non-modal: a top-layer dialog would make the tab row inert and the shared
     // split button, this pane's one close path, unreachable.
     if (!handled && !discarded && !isDestroyed()) {
-      renderFatalStartupInto(slot.root, { modal: false, idSuffix: "-2" });
+      renderFatalStartupInto(slot.root, { modal: false, idSuffix: "-2", reload: opts.reload });
     }
     firePanesChange();
   }
@@ -1495,7 +1495,7 @@ function createShellInto(
     }
     // A handler may call destroy() while taking over.
     if (!handled && !rootReleased) {
-      renderFatalStartupInto(root, { modal: layoutMode === "viewport" });
+      renderFatalStartupInto(root, { modal: layoutMode === "viewport", reload: opts.reload });
     }
   }
 

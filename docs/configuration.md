@@ -15,6 +15,7 @@ This page lists every `createTerminal` option, the handle it returns and the the
 | `loading` | _(none)_ | The pre-JS loading overlay element, faded out and removed once the first frame renders |
 | `loadingMessages` | _(library wording)_ | Rewords the overlay's slow-start status lines. Anything omitted keeps the default |
 | `onFatalError` | _(built-in Reload panel)_ | Called with a `TerminalStartupFailure` after a fatal startup failure. See [Startup failures](failure-handling.md#startup-failures) |
+| `reload` | _(the page reloads)_ | Runs in place of the page reload when the user presses **Reload** on the startup-failure panel. See [Your own reload](failure-handling.md#your-own-reload) |
 | `onSessionEnded` | _(none)_ | Called when the active session's process has ended and nothing is retrying. See [When a session ends](failure-handling.md#when-a-session-ends) |
 | `theme` | _(none)_ | CSS custom properties set on the terminal root. See [Themes](#themes) |
 | `split` | `false` | Two panes side by side, opened from the tab chrome. Needs the tabs feature. See [Split view](split-view.md) |

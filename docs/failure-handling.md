@@ -38,6 +38,10 @@ A pane feature that rejects only after the split has closed finds no place for a
 
 `onFatalError` receives the failure after cleanup. Check `phase` first. `feature-setup` names the offending `feature`, and `kernel-init` does not, because feature setup never began. `surface` is the element the built-in panel would fill, and the element to render into if you take over. It is `undefined` in the cases above where nothing is rendered, so check it. Return `true` only when you have rendered your own recovery UI there. A handler that throws is logged, and the built-in panel is shown.
 
+### Your own reload
+
+The panel's **Reload** button reloads the page the terminal is in. If your page must finish some work before a reload, such as sending writes it still holds, pass `reload`. The button then calls it instead, on every panel the library draws, including the second pane's. A `reload` that throws, or returns a promise that rejects, is logged, and the page reloads anyway, so the panel always has a way out.
+
 ### An inline bootstrap watchdog
 
 Your page may also carry an inline script that reports that the JavaScript bundle never loaded at all. That script cannot import anything. Take its wording from `STARTUP_FAILURE_COPY` and substitute the strings into your HTML at build time, rather than restating them by hand. It is exported at the package root and at `@cplieger/web-terminal-ui/startup-copy`, which imports nothing and touches no DOM, so a build script can read it.
