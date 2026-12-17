@@ -1,8 +1,3 @@
-// The startup-failure panel's Reload button on each path that draws it: the
-// host's `reload` runs in place of the page reload, the page reloads without
-// one, and a host reload that throws or rejects is logged before the page
-// reloads anyway.
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
 import { mountTerminal } from "../test-helpers/mount.js";
@@ -168,6 +163,7 @@ describe.each(paths)("the Reload button after %s", (_name, draw) => {
     expect(reloadSpy).not.toHaveBeenCalled();
 
     button.click();
+    await tick();
 
     expect(reload).toHaveBeenCalledTimes(1);
     expect(reloadSpy).not.toHaveBeenCalled();
@@ -195,6 +191,7 @@ describe.each(paths)("the Reload button after %s", (_name, draw) => {
     expect(reloadSpy).not.toHaveBeenCalled();
 
     button.click();
+    await tick();
 
     expect(error).toHaveBeenCalledWith("web-terminal-ui: reload handler failed", broken);
     expect(reloadSpy).toHaveBeenCalledTimes(1);
@@ -204,7 +201,8 @@ describe.each(paths)("the Reload button after %s", (_name, draw) => {
   it("logs a host reload whose promise rejects and reloads the page anyway", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const broken = new Error("host writes failed");
-    const button = await draw({ reload: () => Promise.reject(broken) });
+    const reload = vi.fn(() => Promise.reject(broken));
+    const button = await draw({ reload });
     expect(reloadSpy).not.toHaveBeenCalled();
 
     button.click();
@@ -214,26 +212,91 @@ describe.each(paths)("the Reload button after %s", (_name, draw) => {
     expect(error).toHaveBeenCalledWith("web-terminal-ui: reload handler failed", broken);
     expect(reloadSpy).toHaveBeenCalledTimes(1);
     expect(reloadSpy).toHaveBeenCalledWith(window);
+
+    // A page reload the browser does not carry out leaves the button working.
+    button.click();
+    await tick();
+
+    expect(reload).toHaveBeenCalledTimes(2);
+    expect(reloadSpy).toHaveBeenCalledTimes(2);
   });
 
-  it("leaves the page alone while the host's async reload is still working", async () => {
+  const broken = new Error("host thenable broke");
+  it.each([
+    [
+      "whose then getter throws",
+      {
+        get then(): never {
+          throw broken;
+        },
+      },
+    ],
+    [
+      "whose then throws",
+      {
+        then(): never {
+          throw broken;
+        },
+      },
+    ],
+  ])(
+    "logs a host reload returning a thenable %s and reloads the page anyway",
+    async (_kind, thenable) => {
+      const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const button = await draw({ reload: () => thenable });
+      expect(reloadSpy).not.toHaveBeenCalled();
+
+      button.click();
+      await tick();
+
+      expect(error).toHaveBeenCalledWith("web-terminal-ui: reload handler failed", broken);
+      expect(reloadSpy).toHaveBeenCalledTimes(1);
+      expect(reloadSpy).toHaveBeenCalledWith(window);
+    },
+  );
+
+  it("leaves the page to the host while its reload works and after it declines", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    let finish: (() => void) | undefined;
+    let finish: ((reloaded: boolean) => void) | undefined;
     const reload = vi.fn(
       () =>
-        new Promise<void>((resolve) => {
+        new Promise<boolean>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const button = await draw({ reload });
+    expect(reload).not.toHaveBeenCalled();
+
+    button.click();
+    await tick();
+    expect(reloadSpy).not.toHaveBeenCalled();
+    finish?.(false);
+    await tick();
+
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(reloadSpy).not.toHaveBeenCalled();
+  });
+
+  it("ignores a second press while the host's reload is pending, then calls it again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let finish: ((reloaded: boolean) => void) | undefined;
+    const reload = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
           finish = resolve;
         }),
     );
     const button = await draw({ reload });
 
     button.click();
+    button.click();
     await tick();
-    expect(reloadSpy).not.toHaveBeenCalled();
-    finish?.();
-    await tick();
-
     expect(reload).toHaveBeenCalledTimes(1);
+    finish?.(false);
+    await tick();
+    button.click();
+
+    expect(reload).toHaveBeenCalledTimes(2);
     expect(reloadSpy).not.toHaveBeenCalled();
   });
 });

@@ -40,7 +40,7 @@ A pane feature that rejects only after the split has closed finds no place for a
 
 ### Your own reload
 
-The panel's **Reload** button reloads the page the terminal is in. If your page must finish some work before a reload, such as sending writes it still holds, pass `reload`. The button then calls it instead, on every panel the library draws, including the second pane's. A `reload` that throws, or returns a promise that rejects, is logged, and the page reloads anyway, so the panel always has a way out.
+The panel's **Reload** button reloads the page the terminal is in. If your page must finish some work before a reload, such as sending writes it still holds, pass `reload`. The button then calls it instead, on every panel the library draws, including the second pane's, and the reload is yours to make. When `reload` returns, or the promise or thenable it returns resolves, the library leaves the page as it is, whatever the value, so your page can decline to reload. While that promise is pending, another press on the same panel does nothing; once it settles, the next press calls `reload` again. A `reload` that throws, or returns a promise or thenable that rejects, is logged, and the panel then reloads the page as it does without `reload`.
 
 ### An inline bootstrap watchdog
 
