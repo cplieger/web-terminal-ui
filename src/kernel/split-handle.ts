@@ -49,7 +49,9 @@ export function createSplitHandle(shell: SplitHandleShell, leftPaneId: () => str
   const el = doc.createElement("div");
   el.className = "wt-split-handle";
   el.setAttribute("role", "separator");
-  el.setAttribute("aria-label", "Pane divider");
+  // Named after the pane whose size it reports, as the window splitter pattern
+  // asks; the panes' own descriptions say "Left terminal" too.
+  el.setAttribute("aria-label", "Left terminal");
   el.setAttribute("aria-controls", leftPaneId());
 
   /** The pane row minus the gutter: the width the ratio is a share of. */
