@@ -811,6 +811,12 @@ export interface CreateTerminalOptions {
    *  surface shown, so a reporting failure cannot leave the page blank. */
   // eslint-disable-next-line @typescript-eslint/no-invalid-void-type -- an observing handler returns nothing; only a literal `true` claims the recovery surface, so forcing `return undefined` on every observer is worse than the union
   onFatalError?: (failure: TerminalStartupFailure) => boolean | void;
+  /** Runs in place of the page reload when the user presses Reload on the
+   *  built-in startup-failure panel, so a host that must finish its own work
+   *  first (send the writes it still holds) can route that reload through its
+   *  own path. A throw here, or a returned promise that rejects, is logged and the
+   *  page reloads anyway, so the panel always recovers. */
+  reload?: () => void;
   /** Called when the active session's process has ended and nothing is retrying,
    *  the fact the connection banner renders as "Session ended". Observation
    *  only: everything the terminal does about the end happens first and

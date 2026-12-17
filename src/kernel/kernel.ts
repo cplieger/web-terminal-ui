@@ -91,7 +91,7 @@ export function createTerminal(
     // The consumer's pre-JS spinner must come down even though nothing was built.
     fadeOutOverlay(opts.loading);
     if (!reportFatal(opts, cause, surface) && surface !== undefined) {
-      renderFatalStartupInto(surface, { modal: layoutMode === "viewport" });
+      renderFatalStartupInto(surface, { modal: layoutMode === "viewport", reload: opts.reload });
     }
     throw cause;
   }
