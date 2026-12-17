@@ -246,7 +246,7 @@ describe("the separator", () => {
     const { root, ctx, split, handle } = await mountSplit(rootIn(1000));
     expect(handle.getAttribute("role")).toBe("separator");
     expect(handle.getAttribute("aria-orientation")).toBe("vertical");
-    expect(handle.getAttribute("aria-label")).toBe("Pane divider");
+    expect(handle.getAttribute("aria-label")).toBe("Left terminal");
     expect(handle.getAttribute("tabindex")).toBe("0");
 
     ctx.notifySwitch({ id: "a" });
