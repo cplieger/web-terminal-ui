@@ -62,7 +62,7 @@
     "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-v8": "5.1.2",
     "eslint": "10.17.0",
-    "fast-check": "4.11.0",
+    "fast-check": "4.11.1",
     "html-validate": "11.29.0",
     "knip": "6.56.2",
     "playwright": "1.66.0",
