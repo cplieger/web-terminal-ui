@@ -719,7 +719,7 @@ function exec(w: World, cmd: Cmd): string | null {
       const r = server.rows.get(o.id) ?? rec(o.id);
       learn(w, [r], w.log.epoch);
       page.apply((m) => ownCreated(m, r, o.opening, false));
-      return page.m.holds.resync === 0 && page.m.restartPending === null ? o.id : null;
+      return page.m.holds.resync === 0 && page.m.resyncOwed === null ? o.id : null;
     }
     case "split": {
       const open = page.lay.split.open;
@@ -917,13 +917,12 @@ function checkCommit(page: Page): void {
     again.layout.recent,
   ]).toEqual([l.panes, l.split, l.covered, l.recent]);
   const fx = again.effects;
-  expect([fx.acks, fx.moved, fx.persist, fx.focus, fx.toasts, fx.settle, fx.resync]).toEqual([
+  expect([fx.acks, fx.moved, fx.persist, fx.focus, fx.toasts, fx.resync]).toEqual([
     [],
     "none",
     false,
     null,
     [],
-    false,
     null,
   ]);
 }
@@ -1097,7 +1096,7 @@ function run(
 
 describe("placement over generated input orders", () => {
   it(
-    "gives the same screens whichever frames the commits ran in, and shows a user's tab at once",
+    "gives the same screens whichever frames the commits ran in, and shows a user's tab at once unless a resync holds it",
     SLOW,
     () => {
       fc.assert(
@@ -1109,6 +1108,16 @@ describe("placement over generated input orders", () => {
         }),
         {
           examples: [
+            [
+              [
+                { cmd: { k: "close", who: 0, many: true, held: false }, commit: false },
+                { cmd: { k: "remove", who: 0 }, commit: false },
+                { cmd: { k: "ownBegin", button: false }, commit: false },
+                { cmd: { k: "deliver", n: 3 }, commit: false },
+                { cmd: { k: "ownAns" }, commit: false },
+                { cmd: { k: "paneFail", side: "left" }, commit: false },
+              ],
+            ],
             [
               [
                 { cmd: { k: "restart", n: 1 }, commit: false },
@@ -1248,10 +1257,7 @@ describe("placement over generated input orders", () => {
               startFailure: r.status === "ended" ? r.endReason : "",
             });
           }
-          expect([m.holds, m.restartPending]).toEqual([
-            { sync: 0, create: false, resync: 0 },
-            null,
-          ]);
+          expect([m.holds, m.resyncOwed]).toEqual([{ sync: 0, create: false, resync: 0 }, null]);
         }),
         RUNS,
       );
