@@ -443,3 +443,51 @@ describe("explicit requests during a wait", () => {
     expect(m.api.list().map((t) => t.id)).toEqual(["N"]);
   });
 });
+
+describe("a new tab answered while a restart settles", () => {
+  const N = row("N", "n", "9");
+  const deletes = (id: string): number => server.count("DELETE", `/api/sessions/${id}`);
+
+  /** A split page whose server restarted: the resync's layout read is held while
+   *  the user's + is answered, so the new tab waits for the settle. The server
+   *  lists it to every viewer, so teardown leaves it to them and closes nothing. */
+  async function heldCreate(): Promise<{
+    readonly m: ScriptedMount & { root: HTMLElement };
+    readonly release: () => void;
+  }> {
+    const m = await splitPage();
+    const layout = held(ok(splitRecord("X2", "Y2")));
+    server.layout = [layout.answer];
+    server.list = [ok([X2, Y2]), ok([X2, Y2, N])];
+    server.post = [created(N)];
+    const before = server.count("GET", "/api/sessions/layout");
+    monitor.open();
+    await until(() => server.count("GET", "/api/sessions/layout") > before, 200);
+    await m.api.create();
+    return { m, release: layout.release };
+  }
+
+  it("keeps the tab when the page goes before anyone showed it", async () => {
+    const { m, release } = await heldCreate();
+    expect(panes(m)).not.toContain("N");
+
+    m.term.destroy();
+    release();
+    await settleFrames();
+
+    expect(deletes("N")).toBe(0);
+  });
+
+  it("keeps the tab the user showed when the page goes before the settle", async () => {
+    const { m, release } = await heldCreate();
+    m.api.switchTo("N");
+    await settleFrames();
+    expect(panes(m)).toContain("N");
+
+    m.term.destroy();
+    release();
+    await settleFrames();
+
+    expect(deletes("N")).toBe(0);
+  });
+});

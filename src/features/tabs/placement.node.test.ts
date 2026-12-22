@@ -1853,7 +1853,49 @@ describe("rules the mutation run found unpinned", () => {
     own(p.apply(createBegan), "N");
     p.resync([rec("R1"), rec("N")], null);
     expect(p.m.holds.resync).toBe(1);
-    expect(p.m.pendingOwn?.id).toBe("N");
+    expect(p.m.pendingOwns.map((i) => i.id)).toEqual(["N"]);
+  });
+
+  it("places every new terminal answered during one resync, in answer order, after its settle", () => {
+    const p = splitXY();
+    p.list([rec("R1"), rec("R2")]).commit();
+    const ids = p.resyncs.shift() ?? [];
+    p.apply((m) => resyncBegan(m, ids, false, 0));
+    own(p.apply(createBegan), "N1");
+    own(p.apply(createBegan), "N2");
+    p.apply((m) =>
+      resyncSettled(m, {
+        sessions: [rec("R1"), rec("R2"), rec("N1"), rec("N2")],
+        record: splitRecord("R1", "R2", "left", 0.5),
+        route: null,
+        toastStale: false,
+        now: 0,
+      }),
+    ).commit();
+    expect(p.panes).toEqual(["R1", "R2"]);
+    p.apply(ownReleased).commit();
+    expect(p.panes).toEqual(["N2", "N1"]);
+  });
+
+  it("folds nothing at the release for a new terminal closed before it", () => {
+    const p = splitXY();
+    p.list([rec("R1")]).commit();
+    const ids = p.resyncs.shift() ?? [];
+    p.apply((m) => resyncBegan(m, ids, false, 0));
+    own(p.apply(createBegan), "N");
+    p.apply((m) =>
+      resyncSettled(m, {
+        sessions: [rec("R1")],
+        record: null,
+        route: null,
+        toastStale: false,
+        now: 0,
+      }),
+    ).commit();
+    p.apply((m) => removed(m, ["N"], { by: "user" }, 0));
+    p.apply(ownReleased);
+    expect(p.m.pendingOwns).toEqual([]);
+    expect(p.m.timeline.some((e) => e.kind === "own" && e.id === "N")).toBe(false);
   });
 
   it("gives an arrival's pane back after the pane it moved to failed between two start failures", () => {

@@ -184,8 +184,8 @@ export interface TabsModel {
   readonly tombstones: ReadonlyMap<string, number>;
   readonly timeline: readonly TimelineEntry[];
   readonly holds: Holds;
-  /** An own create answered during a resync, folded right after its settle. */
-  readonly pendingOwn: OwnIntent | null;
+  /** The own creates answered while a resync held placement, in answer order. */
+  readonly pendingOwns: readonly OwnIntent[];
   /** A resync the next commit requests: a list showed every known session missing
    *  (a server restart; these ids), or a removal left no session (no ids). */
   readonly resyncOwed: { readonly at: number; readonly ids: readonly string[] } | null;
@@ -322,7 +322,7 @@ export function createModel(opts: { readonly presumeReports?: boolean } = {}): T
     tombstones: new Map(),
     timeline: [],
     holds: { sync: 0, create: false, resync: 0 },
-    pendingOwn: null,
+    pendingOwns: [],
     resyncOwed: null,
     writeOwed: null,
     page: {
@@ -360,7 +360,7 @@ interface Draft {
   readonly tombstones: Map<string, number>;
   readonly timeline: TimelineEntry[];
   holds: Mutable<Holds>;
-  pendingOwn: OwnIntent | null;
+  pendingOwns: readonly OwnIntent[];
   resyncOwed: { readonly at: number; readonly ids: readonly string[] } | null;
   writeOwed: null | "write" | "rewrite";
   page: Mutable<PageFacts>;
@@ -377,7 +377,7 @@ function draft(m: TabsModel): Draft {
     tombstones: new Map(m.tombstones),
     timeline: [...m.timeline],
     holds: { ...m.holds },
-    pendingOwn: m.pendingOwn,
+    pendingOwns: m.pendingOwns,
     resyncOwed: m.resyncOwed,
     writeOwed: m.writeOwed,
     page: { ...m.page },
@@ -422,7 +422,7 @@ function finish(d: Draft): TabsModel {
     tombstones: d.tombstones,
     timeline: d.timeline,
     holds: d.holds,
-    pendingOwn: d.pendingOwn,
+    pendingOwns: d.pendingOwns,
     resyncOwed: d.resyncOwed,
     writeOwed: d.writeOwed,
     page: d.page,
@@ -734,7 +734,7 @@ export function ownCreated(
   d.holds.create = false;
   settleHolds(d);
   if (resyncHeld(d)) {
-    d.pendingOwn = intent;
+    d.pendingOwns = [...d.pendingOwns, intent];
   } else {
     d.timeline.push({ ...intent, at: tick(d) });
   }
@@ -870,16 +870,21 @@ export function resyncSettled(m: TabsModel, input: SettleInput): TabsModel {
   return finish(d);
 }
 
-/** The create that answered during a resync, folded once the settle is
- *  committed: the settled session is bound first, so its process starts at a
+/** The creates that answered during a resync, folded in answer order once no
+ *  resync is held or owed and the settle is committed; one whose session went
+ *  meanwhile folds nothing: the settled session is bound first, so its process starts at a
  *  client's size even when the new terminal then takes its pane. */
 export function ownReleased(m: TabsModel): TabsModel {
-  if (m.pendingOwn === null || resyncHeld(m)) {
+  if (m.pendingOwns.length === 0 || resyncHeld(m)) {
     return m;
   }
   const d = draft(m);
-  d.timeline.push({ ...m.pendingOwn, at: tick(d) });
-  d.pendingOwn = null;
+  for (const intent of m.pendingOwns) {
+    if (d.sessions.has(intent.id)) {
+      d.timeline.push({ ...intent, at: tick(d) });
+    }
+  }
+  d.pendingOwns = [];
   return finish(d);
 }
 
