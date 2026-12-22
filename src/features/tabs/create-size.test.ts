@@ -265,9 +265,9 @@ describe("a layout change during a create: the new tab starts at the pane it end
       closing.push(m.api.close("A"));
     });
     await until(() => !m.api.list().some((t) => t.id === "A"), 120);
-    await Promise.all(closing);
 
     expect(server.count("DELETE", "/api/sessions/A")).toBe(1);
+    await Promise.all(closing);
     const { start, pane } = await startAndPane(m, root, "s-new");
     expect(start).toEqual(pane);
     expect(orphans(m, ["s-new"])).toEqual([]);
