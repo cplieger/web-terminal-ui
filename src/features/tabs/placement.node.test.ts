@@ -538,6 +538,42 @@ describe("restarts and resyncs", () => {
     expect(p.lay.strip).toContain("Z1");
   });
 
+  it("holds a create answered after the server removed the last tab for the resync, whichever frame commits", () => {
+    for (const between of [true, false]) {
+      const p = bootPage(["X"], singleRecord("X"));
+      p.apply(createBegan).apply((m) => removed(m, ["X"], { by: "server" }, 0));
+      if (between) {
+        p.commit();
+      }
+      own(p, "N").commit();
+      expect([p.panes, p.resyncs]).toEqual([[null, null], [[]]]);
+      const ids = p.resyncs.shift() ?? [];
+      p.apply((m) => resyncBegan(m, ids, false, 0))
+        .apply((m) =>
+          resyncSettled(m, {
+            sessions: [rec("R"), rec("N")],
+            record: singleRecord("R"),
+            route: null,
+            toastStale: false,
+            now: 0,
+          }),
+        )
+        .commit();
+      expect(p.panes).toEqual(["R", null]);
+      p.apply(ownReleased).commit();
+      expect(p.panes).toEqual(["N", null]);
+    }
+  });
+
+  it("keeps the ids a restart list missed on the resync an emptied set already owes", () => {
+    const p = bootPage(["A"], singleRecord("A"));
+    p.gone("A")
+      .stream(rec("B"))
+      .list([rec("C")])
+      .commit();
+    expect(p.resyncs).toEqual([["B"]]);
+  });
+
   it("shows the settled session and the new one when a + answers in the same frame as a resync's settle", () => {
     const p = splitXY();
     p.list([rec("R1")]).commit();

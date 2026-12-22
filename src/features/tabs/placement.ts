@@ -186,8 +186,9 @@ export interface TabsModel {
   readonly holds: Holds;
   /** An own create answered during a resync, folded right after its settle. */
   readonly pendingOwn: OwnIntent | null;
-  /** The ids a list showed all missing (a server restart), until its resync is requested. */
-  readonly restartPending: { readonly at: number; readonly ids: readonly string[] } | null;
+  /** A resync the next commit requests: a list showed every known session missing
+   *  (a server restart; these ids), or a removal left no session (no ids). */
+  readonly resyncOwed: { readonly at: number; readonly ids: readonly string[] } | null;
   readonly writeOwed: null | "write" | "rewrite";
   readonly page: PageFacts;
 }
@@ -284,11 +285,9 @@ export interface Effects {
     readonly keyboardHeld: boolean;
   } | null;
   readonly toasts: readonly Toast[];
-  /** A folded removal left no session present. */
-  readonly settle: boolean;
   /** The record a settle read and showed exactly, or null. */
   readonly restored: PaneLayout | null;
-  /** A restart is pending while no resync is held; a level. */
+  /** The owed resync (resyncOwed); a level. */
   readonly resync: { readonly ids: readonly string[] } | null;
   /** How the address follows a pane move this call folded: replace for a settle, push otherwise. */
   readonly address: "push" | "replace" | null;
@@ -324,7 +323,7 @@ export function createModel(opts: { readonly presumeReports?: boolean } = {}): T
     timeline: [],
     holds: { sync: 0, create: false, resync: 0 },
     pendingOwn: null,
-    restartPending: null,
+    resyncOwed: null,
     writeOwed: null,
     page: {
       visible: true,
@@ -338,16 +337,16 @@ export function createModel(opts: { readonly presumeReports?: boolean } = {}): T
 }
 
 /** Whether new sessions are unplaceable now: a sync, create or resync is out,
- *  or a restart is pending its resync. */
-function anyHold(m: Pick<TabsModel, "holds" | "restartPending">): boolean {
+ *  or a resync is owed. */
+function anyHold(m: Pick<TabsModel, "holds" | "resyncOwed">): boolean {
   return m.holds.sync > 0 || m.holds.create || resyncHeld(m);
 }
 
-/** A resync is out, or owed: the next commit turns a pending restart into one,
- *  so what waits for a resync's settle waits on a pending restart too, whichever
- *  frame the commit runs in. */
-function resyncHeld(m: Pick<TabsModel, "holds" | "restartPending">): boolean {
-  return m.holds.resync > 0 || m.restartPending !== null;
+/** A resync is out, or owed: the next commit requests an owed one, so what
+ *  waits for a resync's settle waits on an owed one too, whichever frame the
+ *  commit runs in. */
+function resyncHeld(m: Pick<TabsModel, "holds" | "resyncOwed">): boolean {
+  return m.holds.resync > 0 || m.resyncOwed !== null;
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
@@ -362,7 +361,7 @@ interface Draft {
   readonly timeline: TimelineEntry[];
   holds: Mutable<Holds>;
   pendingOwn: OwnIntent | null;
-  restartPending: { readonly at: number; readonly ids: readonly string[] } | null;
+  resyncOwed: { readonly at: number; readonly ids: readonly string[] } | null;
   writeOwed: null | "write" | "rewrite";
   page: Mutable<PageFacts>;
   heldBefore: boolean;
@@ -379,7 +378,7 @@ function draft(m: TabsModel): Draft {
     timeline: [...m.timeline],
     holds: { ...m.holds },
     pendingOwn: m.pendingOwn,
-    restartPending: m.restartPending,
+    resyncOwed: m.resyncOwed,
     writeOwed: m.writeOwed,
     page: { ...m.page },
     heldBefore: anyHold(m),
@@ -424,7 +423,7 @@ function finish(d: Draft): TabsModel {
     timeline: d.timeline,
     holds: d.holds,
     pendingOwn: d.pendingOwn,
-    restartPending: d.restartPending,
+    resyncOwed: d.resyncOwed,
     writeOwed: d.writeOwed,
     page: d.page,
   };
@@ -622,6 +621,11 @@ function removeIds(
     keyboardHeld: how.keyboardHeld,
     typing: how.typing,
   });
+  // Owed from the removal's own stamp, not by the commit that folds it, so a
+  // create answered before that commit waits for the same settle (resyncHeld).
+  if (d.sessions.size === 0 && d.resyncOwed === null) {
+    d.resyncOwed = { at, ids: [] };
+  }
   closeEmptyTray(d);
 }
 
@@ -658,7 +662,7 @@ export function removed(
 /** A list reconcile's answer. `epochAtList` is the model clock when the list was
  *  requested (for a stream open, at the open), `listedAt` the stream epoch then.
  *  A list missing every session born by then is a server restart: it merges
- *  nothing and sets restartPending, which holds placement until the resync settles. */
+ *  nothing and owes a resync, which holds placement until the resync settles. */
 export function mergeList(
   m: TabsModel,
   list: readonly StatusRecord[],
@@ -670,9 +674,10 @@ export function mergeList(
   const known = [...d.sessions.values()].filter((f) => f.born <= at.epochAtList).map((f) => f.id);
   if (known.length > 0 && known.every((id) => !named.has(id))) {
     // A resync already requested replaces the whole set, so a second restart
-    // list during it requests nothing more.
-    if (!resyncHeld(d)) {
-      d.restartPending = { at: tick(d), ids: known };
+    // list during it requests nothing more; one still owed drops these too.
+    if (d.holds.resync === 0) {
+      const ids = new Set([...(d.resyncOwed?.ids ?? []), ...known]);
+      d.resyncOwed = { at: d.resyncOwed?.at ?? tick(d), ids: [...ids] };
     }
     return finish(d);
   }
@@ -742,11 +747,11 @@ export function createFailed(m: TabsModel): TabsModel {
   return finish(d);
 }
 
-/** The commit's request of a resync; a pending restart becomes the resync's own hold. */
+/** The commit's request of a resync; an owed one becomes the resync's own hold. */
 function resyncRequested(m: TabsModel): TabsModel {
   const d = draft(m);
   d.holds.resync += 1;
-  d.restartPending = null;
+  d.resyncOwed = null;
   return finish(d);
 }
 
@@ -1099,8 +1104,8 @@ export function layoutRecord(l: Layout, ratio: number): PaneLayout | null {
 
 /** Whether a commit from `prev` to `next` writes the record, on the model after
  *  the commit's own dispatches: the record to write, "owe" when a pane change
- *  meets a resync or a pending restart (the write waits for the commit that
- *  clears them), or null. */
+ *  meets a resync, held or owed (the write waits for the commit that clears
+ *  them), or null. */
 function recordWrite(
   m: TabsModel,
   prev: Layout,
@@ -1155,7 +1160,7 @@ export function commitStep(m: TabsModel, prev: Layout): CommitStep {
   for (const a of effects.acks) {
     next = ackSent(next, a.id, a.seq);
   }
-  const resync = effects.resync !== null || effects.settle ? (effects.resync?.ids ?? []) : null;
+  const resync = effects.resync?.ids ?? null;
   if (resync !== null) {
     next = resyncRequested(next);
   }
@@ -1255,8 +1260,6 @@ interface Edge {
   retry: boolean;
   typing: boolean;
   keyboardHeld: boolean;
-  /** A removal left no session present. */
-  settle: boolean;
   restored: PaneLayout | null;
 }
 
@@ -1265,7 +1268,6 @@ const noEdge = (): Edge => ({
   retry: false,
   typing: false,
   keyboardHeld: false,
-  settle: false,
   restored: null,
 });
 
@@ -1477,7 +1479,6 @@ class Folder {
     this.edge.retry ||= e.retry;
     this.edge.typing ||= e.typing;
     this.edge.keyboardHeld ||= e.keyboardHeld;
-    this.edge.settle ||= e.settle;
     this.edge.restored = e.restored ?? this.edge.restored;
   }
 
@@ -1635,9 +1636,6 @@ class Folder {
       edge.retry = true;
       edge.typing ||= ev.typing;
       edge.keyboardHeld ||= ev.keyboardHeld;
-    }
-    if (this.stripAt(ev.at).length === 0) {
-      edge.settle = true;
     }
     const isGone = (id: string | null): id is string => id !== null && gone.has(id);
     if (!isGone(this.s.left) && !isGone(this.s.right)) {
@@ -2106,9 +2104,8 @@ export function stepFor(m: TabsModel, prev: Layout): { layout: Layout; effects: 
     persist,
     focus,
     toasts: fold.edge.toasts,
-    settle: fold.edge.settle,
     restored: fold.edge.restored,
-    resync: m.restartPending !== null ? { ids: m.restartPending.ids } : null,
+    resync: m.resyncOwed !== null ? { ids: m.resyncOwed.ids } : null,
     address: moved === "none" ? null : moved === "settle" ? "replace" : "push",
   };
   return { layout, effects };
