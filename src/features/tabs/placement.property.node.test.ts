@@ -224,7 +224,11 @@ const USER: ReadonlySet<Cmd["k"]> = new Set([
   "paneFail",
   "divider",
 ]);
+// A list or a stream open is requested after the frame that queues a resync,
+// so both runs queue their slot runs in the same order.
 const COMMIT_BEFORE: ReadonlySet<Cmd["k"]> = new Set([
+  "pollReq",
+  "reopen",
   "split",
   "narrow",
   "hostOpen",
@@ -301,17 +305,34 @@ const stepsArb = (max: number, kinds?: ReadonlySet<Cmd["k"]>): fc.Arbitrary<Step
     { minLength: 1, maxLength: max },
   );
 
+/** A run of the page's one reconcile slot (index.ts `inReconcileSlot`): a poll,
+ *  a stream open's list with the open's records still to stream, or a resync.
+ *  Runs answer one at a time in request order. An open's token is read at the
+ *  open and its list when it is answered, since index.ts sends that request
+ *  only once the run reaches the slot. `stale` marks a 409 that joined the run
+ *  and owes its rewrite once the run is done. */
+type Run = { stale: boolean } & (
+  | {
+      readonly kind: "poll";
+      readonly token: ListToken;
+      readonly epoch: number;
+      readonly known: string[];
+      readonly rows: StatusRecord[];
+    }
+  | {
+      readonly kind: "open";
+      readonly token: ListToken;
+      readonly epoch: number;
+      readonly known: string[];
+      pending: StatusRecord[];
+    }
+  | { readonly kind: "resync"; readonly ids: readonly string[] }
+);
+
 interface World {
   readonly page: Page;
   readonly server: Server;
-  readonly polls: { token: ListToken; epoch: number; known: string[]; rows: StatusRecord[] }[];
-  readonly opens: {
-    token: ListToken;
-    epoch: number;
-    known: string[];
-    rows: StatusRecord[];
-    pending: StatusRecord[];
-  }[];
+  readonly slot: Run[];
   own: { id: string; opening: SplitOpening | null } | null;
   readonly answered: boolean[];
   /** What the steps since the last commit owe the next commit's edge effects. */
@@ -340,21 +361,17 @@ interface Log {
   /** The freshest occurrence delivered while a commit showed the session on screen. */
   readonly viewed: Map<string, number>;
   readonly failed: Set<string>;
-  /** The sessions the page was told exist and not told are gone; a user close stays gone. */
+  /** The sessions the page was told exist and not told are gone, and those it
+   *  removed: the page tombstones every removal, so none comes back. */
   readonly known: Set<string>;
-  readonly closed: Set<string>;
+  readonly retired: Set<string>;
   /** Stream records delivered so far, and the count when each session's last one came. */
   epoch: number;
   readonly streamAt: Map<string, number>;
   visible: boolean;
   tray: boolean;
-  /** Per side, the session the last user, kernel, settle or removal step gave it. */
-  base: Sides;
   screen: Sides & { readonly open: boolean; readonly strip: readonly string[] };
   step: Cmd["k"] | "list";
-  /** The sides where the step's user or kernel hand puts a session, even one a
-   *  side already shows: placement drops what an arrival covered there. */
-  gave: PaneSide[];
 }
 
 const BOOT_RECORD = splitRecord("X", "Y");
@@ -368,21 +385,18 @@ function world(keep: string | null = null): World {
     viewed: new Map(),
     failed: new Set(),
     known: new Set(["X", "Y", "W"]),
-    closed: new Set(),
+    retired: new Set(),
     epoch: 0,
     streamAt: new Map(),
     visible: page.m.page.visible,
     tray: false,
-    base: { left: "X", right: "Y" },
     screen: { left: "X", right: "Y", open: true, strip: ["X", "Y", "W"] },
     step: "list",
-    gave: [],
   };
   return {
     page,
     server: new Server(["X", "Y", "W"], keep),
-    polls: [],
-    opens: [],
+    slot: [],
     own: null,
     answered: [],
     since: { stale: 0, held: false, retry: false },
@@ -398,7 +412,7 @@ function world(keep: string | null = null): World {
 function learn(w: World, rows: readonly StatusRecord[], listedAt: number | null): void {
   const { log } = w;
   for (const r of rows) {
-    if (!log.closed.has(r.id)) {
+    if (!log.retired.has(r.id)) {
       log.known.add(r.id);
     }
     if (listedAt === null) {
@@ -435,16 +449,26 @@ function learnList(
     return;
   }
   learn(w, rows, listedAt);
-  for (const id of still.filter((x) => !named.has(x))) {
-    forget(w, id);
-  }
+  retire(
+    w,
+    still.filter((x) => !named.has(x)),
+    false,
+  );
 }
 
-/** The tray lists every tab but the active one, so a removal leaving fewer
- *  than two tabs closes it; a removal of a tab already gone removes nothing. */
-function forget(w: World, id: string): void {
-  if (w.log.known.delete(id) && w.log.known.size < 2) {
-    w.log.tray = false;
+/** Records one removal of `ids` (placement.ts `removeIds`, or a resync's begin).
+ *  The tray lists every tab but the active one, so a removal leaving fewer than
+ *  two tabs closes it. One that drops no known tab keeps it open, except a
+ *  resync's begin, which checks the tray whatever it dropped. */
+function retire(w: World, ids: readonly string[], begin: boolean): void {
+  const { log } = w;
+  let dropped = false;
+  for (const id of ids) {
+    dropped = log.known.delete(id) || dropped;
+    log.retired.add(id);
+  }
+  if ((dropped || begin) && log.known.size < 2) {
+    log.tray = false;
   }
 }
 
@@ -455,7 +479,7 @@ function deliver(w: World, n: number): void {
       return;
     }
     if ("removed" in ev) {
-      forget(w, ev.removed);
+      retire(w, [ev.removed], false);
       w.page.gone(ev.removed);
     } else {
       learn(w, [ev.rec], null);
@@ -468,22 +492,48 @@ function present(w: World): string[] {
   return byAge(w.page.m.sessions.keys());
 }
 
-function resyncRun(w: World): void {
-  const ids = w.page.resyncs.shift();
-  if (ids === undefined) {
+/** Answers the slot's oldest run: a poll with its rows, an open with the
+ *  server's rows now (none on `fail`), or a resync; then a 409's rewrite that
+ *  joined it. */
+function answer(w: World, fail: boolean): void {
+  const run = w.slot.shift();
+  if (run === undefined) {
     return;
   }
-  // index.ts `runResync` commits the begin before its list is fetched.
-  w.page.apply((m) => resyncBegan(m, ids, false, 0));
-  const rows = w.server.list();
-  for (const id of [...w.log.known]) {
-    forget(w, id);
+  const { page } = w;
+  if (run.kind === "resync") {
+    // index.ts `runResync`: the begin drops the requested ids and is committed
+    // before the list is fetched; the settle merges the list.
+    retire(w, run.ids, true);
+    page.apply((m) => resyncBegan(m, run.ids, false, 0));
+    const rows = w.server.list();
+    learn(w, rows, w.log.epoch);
+    page.apply((m) =>
+      resyncSettled(m, { sessions: rows, record: null, route: null, toastStale: false, now: 0 }),
+    );
+    page.apply(ownReleased);
+  } else if (run.kind === "poll") {
+    learnList(w, run.rows, run.epoch, run.known);
+    page.answer(run.token, run.rows);
+  } else {
+    for (const r of run.pending) {
+      learn(w, [r], null);
+      page.stream(r);
+    }
+    const rows = w.server.list();
+    if (!fail) {
+      learnList(w, rows, run.epoch, run.known);
+    }
+    page.opened(run.token, fail ? null : rows);
   }
-  learn(w, rows, w.log.epoch);
-  w.page.apply((m) =>
-    resyncSettled(m, { sessions: rows, record: null, route: null, toastStale: false, now: 0 }),
-  );
-  w.page.apply(ownReleased);
+  if (run.stale) {
+    page.apply(layoutStale);
+  }
+}
+
+/** Whether the slot's oldest run is of that kind. */
+function next(w: World, kind: Run["kind"]): boolean {
+  return w.slot[0]?.kind === kind;
 }
 
 /** Runs one command; returns the id a user step must show in its own commit. */
@@ -530,25 +580,25 @@ function exec(w: World, cmd: Cmd): string | null {
       deliver(w, cmd.n);
       return null;
     case "pollReq":
-      w.polls.push({
-        token: page.request(),
-        epoch: w.log.epoch,
-        known: [...w.log.known],
-        rows: server.list(),
-      });
-      return null;
-    case "pollAns": {
-      const poll = w.polls.shift();
-      if (poll !== undefined) {
-        learnList(w, poll.rows, poll.epoch, poll.known);
-        page.answer(poll.token, poll.rows);
+      // index.ts `reconcileOnce`: a poll while a run is queued joins it.
+      if (w.slot.length === 0) {
+        w.slot.push({
+          kind: "poll",
+          token: page.request(),
+          epoch: w.log.epoch,
+          known: [...w.log.known],
+          rows: server.list(),
+          stale: false,
+        });
       }
       return null;
-    }
+    case "pollAns":
+      if (next(w, "poll")) {
+        answer(w, false);
+      }
+      return null;
     case "reopen": {
-      for (const o of w.opens) {
-        o.pending = [];
-      }
+      dropPending(w);
       server.queue = [];
       const token = page.open();
       const epoch = w.log.epoch;
@@ -558,23 +608,21 @@ function exec(w: World, cmd: Cmd): string | null {
         learn(w, [r], null);
         page.stream(r);
       }
-      w.opens.push({ token, epoch, known, rows: server.list(), pending: rows.slice(cmd.early) });
+      w.slot.push({
+        kind: "open",
+        token,
+        epoch,
+        known,
+        pending: rows.slice(cmd.early),
+        stale: false,
+      });
       return null;
     }
-    case "openAns": {
-      const o = w.opens.shift();
-      if (o !== undefined) {
-        for (const r of o.pending) {
-          learn(w, [r], null);
-          page.stream(r);
-        }
-        if (!cmd.fail) {
-          learnList(w, o.rows, o.epoch, o.known);
-        }
-        page.opened(o.token, cmd.fail ? null : o.rows);
+    case "openAns":
+      if (next(w, "open")) {
+        answer(w, cmd.fail);
       }
       return null;
-    }
     case "ack": {
       const order = page.acks
         .map((a, i) => ({ a, i }))
@@ -608,7 +656,9 @@ function exec(w: World, cmd: Cmd): string | null {
       page.apply((m) => pageVisibility(m, w.log.visible));
       return null;
     case "resyncRun":
-      resyncRun(w);
+      if (next(w, "resync")) {
+        answer(w, false);
+      }
       return null;
     case "show": {
       const ids = present(w);
@@ -631,9 +681,8 @@ function exec(w: World, cmd: Cmd): string | null {
       }
       for (const id of victims) {
         server.remove(id);
-        forget(w, id);
-        w.log.closed.add(id);
       }
+      retire(w, victims, false);
       w.since.held ||= cmd.held;
       page.apply((m) => removed(m, victims, { by: "user", keyboardHeld: cmd.held }, 0));
       return null;
@@ -686,7 +735,6 @@ function exec(w: World, cmd: Cmd): string | null {
     case "narrow": {
       const l = page.lay;
       if (l.split.open) {
-        w.log.gave = ["left"];
         const keptId = l.panes[l.split.selected] ?? l.panes.left ?? l.panes.right;
         page.apply((m) => shellChanged(m, { kind: "splitClosed", keptId }));
       }
@@ -715,11 +763,6 @@ function exec(w: World, cmd: Cmd): string | null {
         return null;
       }
       w.since.retry = true;
-      if (!l.split.open) {
-        // An opening snap puts a session on both sides, even on the side
-        // that keeps its tab, so neither side stays covered.
-        w.log.gave = ["left", "right"];
-      }
       page.apply((m) => snap(m, id, cmd.side, cmd.typing));
       return w.down.has(cmd.side) ? null : id;
     }
@@ -738,11 +781,18 @@ function exec(w: World, cmd: Cmd): string | null {
       // A restart would fail a POST that is out, which no step here answers.
       if (w.own === null) {
         server.restart(cmd.n);
-        for (const o of w.opens) {
-          o.pending = [];
-        }
+        dropPending(w);
       }
       return null;
+  }
+}
+
+/** A stream that closed loses the records an open still had to stream. */
+function dropPending(w: World): void {
+  for (const run of w.slot) {
+    if (run.kind === "open") {
+      run.pending = [];
+    }
   }
 }
 
@@ -758,7 +808,6 @@ function paneFail(w: World, side: PaneSide): void {
   const id = l.panes[side];
   if (!l.split.open) {
     if (side === "left" && id !== null) {
-      w.log.gave = ["left"];
       page.apply((m) => shellChanged(m, { kind: "rehome", side: "left", id }));
     }
     page.apply((m) => paneFailed(m, side));
@@ -798,16 +847,6 @@ const WORSE: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 };
 
 const CUES: ReadonlySet<string> = new Set(["crashed", "failed", "input", "done"]);
-const PLACING: ReadonlySet<Log["step"]> = new Set([
-  "show",
-  "route",
-  "ownAns",
-  "split",
-  "narrow",
-  "hostOpen",
-  "snap",
-  "paneFail",
-]);
 
 /** No cue is lost and the switch dot is the worst unread cue off screen: the
  *  count covers every unread occurrence the log shows unacknowledged, the dot
@@ -840,41 +879,6 @@ function checkCues(w: World, fx: Effects): void {
   }
   for (const a of fx.acks) {
     expect(log.viewed.get(a.id) ?? 0, `ack ${a.id}:${String(a.seq)}`).toBeGreaterThanOrEqual(a.seq);
-  }
-}
-
-/** A failed start keeps its pane: a side's base, given by the last user,
- *  kernel, settle or removal step that changed it or put a session there
- *  (`gave`), shows the base once it has failed. A removal collapsing the split
- *  carries the survivor's side's base. */
-function checkEnded(w: World): void {
-  const { log } = w;
-  const l = w.page.lay;
-  const was = log.screen;
-  const gone = was.strip.some((id) => !l.strip.includes(id));
-  if (log.step === "resyncRun") {
-    log.base = { ...l.panes };
-  } else if (gone && was.open && !l.split.open) {
-    const left = l.panes.left;
-    log.base = {
-      left: left === was.left ? log.base.left : left === was.right ? log.base.right : left,
-      right: null,
-    };
-  } else if (gone || PLACING.has(log.step)) {
-    for (const side of ["left", "right"] as const) {
-      if (l.panes[side] !== was[side]) {
-        log.base[side] = l.panes[side];
-      }
-    }
-  }
-  for (const side of log.gave) {
-    log.base[side] = l.panes[side];
-  }
-  for (const side of l.split.open ? (["left", "right"] as const) : (["left"] as const)) {
-    const id = log.base[side];
-    if (id !== null && l.strip.includes(id) && log.failed.has(id)) {
-      expect(l.panes[side], `${side} keeps the failed start ${id}`).toBe(id);
-    }
   }
 }
 
@@ -952,20 +956,23 @@ function snapOf(page: Page): unknown {
   };
 }
 
+/** Answers the slot's runs in request order, each list with its rows, and the
+ *  resyncs their commits queue, up to a bound. */
+function settleSlot(w: World, after: () => void): void {
+  for (let i = 0; i < 16 && w.slot.length > 0; i++) {
+    w.log.step = next(w, "resync") ? "resyncRun" : next(w, "open") ? "openAns" : "pollAns";
+    w.since.retry ||= RETRIES.has(w.log.step);
+    answer(w, false);
+    after();
+  }
+}
+
 function drain(w: World, after: () => void): void {
   after();
-  w.log.gave = [];
   w.log.step = "layoutAns";
   layoutAnswer(w);
   after();
-  w.log.step = "openAns";
-  while (w.opens.length > 0) {
-    exec(w, { k: "openAns", fail: false });
-  }
-  w.log.step = "pollAns";
-  while (w.polls.length > 0) {
-    exec(w, { k: "pollAns" });
-  }
+  settleSlot(w, after);
   if (w.own !== null) {
     w.log.step = "ownAns";
     exec(w, { k: "ownAns" });
@@ -980,11 +987,7 @@ function drain(w: World, after: () => void): void {
   w.page.list(rows);
   after();
   for (let i = 0; i < 4; i++) {
-    w.log.step = "resyncRun";
-    for (let j = 0; j < 4 && w.page.resyncs.length > 0; j++) {
-      resyncRun(w);
-      after();
-    }
+    settleSlot(w, after);
     w.log.step = "layoutAns";
     if (!layoutAnswer(w)) {
       break;
@@ -995,13 +998,19 @@ function drain(w: World, after: () => void): void {
 
 /** A 409 on the page's write of its committed screen when that names a session
  *  the server does not have: the page re-lists and owes one rewrite (index.ts
- *  `writeLayout`). Judged on the committed screen, which every frame schedule
- *  shares at a commit point, so both runs get the same answer. */
+ *  `writeLayout`), joining the slot's last run when one is queued. Judged on the
+ *  committed screen, which every frame schedule shares at a commit point, so
+ *  both runs get the same answer. */
 function layoutAnswer(w: World): boolean {
   const { page, server } = w;
   const l = page.lay;
   if ([l.panes.left, l.panes.right].every((id) => id === null || server.rows.has(id))) {
     return false;
+  }
+  const last = w.slot.at(-1);
+  if (last !== undefined) {
+    last.stale = true;
+    return true;
   }
   const rows = server.list();
   learnList(w, rows, w.log.epoch, [...w.log.known]);
@@ -1022,6 +1031,8 @@ function run(
     readonly reducersOnly?: boolean;
     /** Skip checkCommit, which the first property runs on every commit. */
     readonly unchecked?: boolean;
+    /** false: stop after the last step, with no drain of what is still out. */
+    readonly settle?: boolean;
   } = {},
 ): { readonly seen: unknown[]; readonly w: World } {
   const w = world(opts.keep ?? null);
@@ -1030,6 +1041,10 @@ function run(
     if (opts.reducersOnly !== true) {
       const was = w.page.lay;
       const fx = w.page.commit();
+      // index.ts queues a commit's resync in the reconcile slot.
+      for (const ids of w.page.resyncs.splice(0)) {
+        w.slot.push({ kind: "resync", ids, stale: false });
+      }
       // index.ts `applyPanes`: a split close, one undone within the commit
       // included, discards the failed pane.
       if (w.page.lay.closes !== was.closes) {
@@ -1039,9 +1054,6 @@ function run(
         checkCommit(w.page);
         checkEdges(w, fx);
         checkCues(w, fx);
-        if (every) {
-          checkEnded(w);
-        }
         checkFailedPane(w);
         const l = w.page.lay;
         w.log.screen = { ...l.panes, open: l.split.open, strip: l.strip };
@@ -1064,7 +1076,6 @@ function run(
       commit();
     }
     w.log.step = cmd.k;
-    w.log.gave = [];
     const mustShow = exec(w, cmd);
     const user = USER.has(cmd.k);
     if (user || asked || every) {
@@ -1077,7 +1088,9 @@ function run(
       seen.push(observe(w));
     }
   }
-  drain(w, commit);
+  if (opts.settle !== false) {
+    drain(w, commit);
+  }
   seen.push(observe(w));
   return { seen, w };
 }
@@ -1367,7 +1380,12 @@ describe("placement whatever order start failures, restarts, collapses and 409s 
         xFailed: fc.boolean(),
         k: fc.integer({ min: 1, max: 4 }),
         pos: fc.nat({ max: 4 }),
-        source: fc.constantFrom("stream" as const, "4001" as const, "list" as const),
+        source: fc.constantFrom(
+          "stream" as const,
+          "4001" as const,
+          "list" as const,
+          "poll" as const,
+        ),
         commits: fc.array(fc.boolean(), { minLength: 8, maxLength: 8 }),
       });
       type Spec = typeof spec extends fc.Arbitrary<infer T> ? T : never;
@@ -1376,6 +1394,8 @@ describe("placement whatever order start failures, restarts, collapses and 409s 
         if (s.xFailed) {
           p.stream(endedRec("X")).commit();
         }
+        // A poll requested before the arrivals and answered where the failure falls.
+        const token = p.request();
         const arrivals = Array.from({ length: s.k }, (_, i) => `Z${String(i + 1)}`);
         const at = Math.min(pos, s.k);
         let failed = false;
@@ -1387,11 +1407,16 @@ describe("placement whatever order start failures, restarts, collapses and 409s 
           } else if (s.source === "4001") {
             p.apply((m) => paneStartFailed(m, "Y", "start_failed"));
           } else {
-            p.list([
+            const rows = [
               s.xFailed ? endedRec("X") : rec("X"),
               endedRec("Y"),
               ...arrivals.slice(0, at).map((id) => rec(id)),
-            ]);
+            ];
+            if (s.source === "poll") {
+              p.answer(token, rows);
+            } else {
+              p.list(rows);
+            }
           }
         });
         steps.forEach((step, i) => {
@@ -1412,9 +1437,17 @@ describe("placement whatever order start failures, restarts, collapses and 409s 
           const generated = runIt(s, s.pos, s.commits);
           const late = runIt(s, s.k, all);
           const first = runIt(s, 0, all);
-          expect(panesKey(generated)).toEqual(panesKey(late));
-          expect(panesKey(late)).toEqual(panesKey(first));
-          expect([generated.lay.panes.left, generated.lay.panes.right]).toContain("Y");
+          // split-view.md "Which pane a tab opens in": an arrival takes the
+          // unselected pane, but never one showing a failed start, so with Y
+          // failed each one replaces the left tab, and with X failed too each
+          // only joins the row. Learned late, the failure gives the same.
+          const left = s.xFailed ? "X" : `Z${String(s.k)}`;
+          expect(panesKey(generated)).toEqual({
+            panes: { left, right: "Y" },
+            split: { open: true, selected: "left" },
+          });
+          expect(panesKey(late)).toEqual(panesKey(generated));
+          expect(panesKey(first)).toEqual(panesKey(generated));
         }),
         ORDERS,
       );
@@ -1638,5 +1671,154 @@ describe("placement whatever order start failures, restarts, collapses and 409s 
       }),
       ORDERS,
     );
+  });
+});
+
+describe("a failed start's pane, from known histories", () => {
+  // Each history starts at X|Y with X selected and W in the row; the commands
+  // pick sessions by position, so each comment names the session picked. The
+  // expected screen is the settled one, after every answer and delivery.
+  const screen = (cmds: readonly Cmd[], settle: boolean): unknown => {
+    const { w } = run(
+      cmds.map((cmd) => ({ cmd, commit: false })),
+      true,
+      { settle },
+    );
+    const l = w.page.lay;
+    return { panes: l.panes, open: l.split.open };
+  };
+  const settled = (cmds: readonly Cmd[]): unknown => screen(cmds, true);
+  // The screen the named answer left, before any other source supplies its facts.
+  const answered = (cmds: readonly Cmd[]): unknown => screen(cmds, false);
+  const twoArrivals: Cmd[] = [
+    { k: "create", cue: "" },
+    { k: "deliver", n: 1 },
+    // Y onto the left: Z1 no longer covers it.
+    { k: "snap", who: 5, side: "left", typing: false },
+    { k: "select", side: "right" },
+    { k: "create", cue: "" },
+    // Z2 takes the left pane over Y.
+    { k: "deliver", n: 1 },
+    { k: "fail", who: 1 },
+    { k: "deliver", n: 1 },
+    // Z2's removal, learned by the next list.
+    { k: "remove", who: 4 },
+  ];
+
+  it("gives a failed start its pane back from a list, and the arrival takes the other pane", () => {
+    // failure-handling.md "When a session ends": an arrival does not stay on a
+    // pane that shows a failed start, even when it arrived before the page
+    // learned of the failure; it goes to the other pane of a split.
+    const history: Cmd[] = [
+      { k: "create", cue: "" },
+      // Z1 takes the right pane over Y.
+      { k: "deliver", n: 1 },
+      { k: "show", who: 0 },
+      { k: "fail", who: 1 },
+      { k: "remove", who: 2 },
+      { k: "pollReq" },
+      { k: "pollAns" },
+    ];
+    const want = { panes: { left: "Z1", right: "Y" }, open: true };
+    expect(answered(history)).toEqual(want);
+    expect(settled(history)).toEqual(want);
+  });
+
+  it("closes the split onto the failed start when the arrival moved off its pane is removed", () => {
+    // split-view.md "Which pane a tab opens in": closing a shown tab closes
+    // the split, and the other pane's tab fills the view.
+    const want = { panes: { left: "Y", right: null }, open: false };
+    // The premise of the 409: the page's last layout write names Z2.
+    const wrote = run(
+      twoArrivals.map((cmd) => ({ cmd, commit: false })),
+      true,
+      { settle: false },
+    ).w.page.writes.at(-1)?.record;
+    expect([wrote?.left, wrote?.right]).toContain("Z2");
+    const answers: readonly (readonly Cmd[])[] = [
+      [{ k: "pollReq" }, { k: "pollAns" }],
+      // The page's layout write names Z2, which the server no longer has: the
+      // 409 makes the page list again.
+      [{ k: "layoutAns" }],
+    ];
+    for (const answer of answers) {
+      expect(answered([...twoArrivals, ...answer])).toEqual(want);
+      expect(settled([...twoArrivals, ...answer])).toEqual(want);
+    }
+  });
+
+  it("keeps an arrival on its pane when its own start fails", () => {
+    // failure-handling.md: a failed start's tab stays like any other, and
+    // showing it shows its end.
+    const arrive: Cmd[] = [
+      { k: "create", cue: "" },
+      { k: "deliver", n: 1 },
+    ];
+    const z1Fails: Cmd[] = [
+      { k: "fail", who: 3 },
+      { k: "deliver", n: 1 },
+    ];
+    expect(settled([...arrive, ...z1Fails])).toEqual({
+      panes: { left: "X", right: "Z1" },
+      open: true,
+    });
+    // The user closes the split onto Z1, which covered Y.
+    expect(settled([...arrive, { k: "split" }, ...z1Fails])).toEqual({
+      panes: { left: "Z1", right: null },
+      open: false,
+    });
+  });
+
+  it("gives the single view back to a failed start after the user closed the split onto its arrival", () => {
+    // split-view.md: an arrival moves off a failed start's pane when the page
+    // learns of the failure just after it landed, and with the split closed it
+    // only joins the row.
+    expect(
+      settled([
+        { k: "create", cue: "" },
+        { k: "deliver", n: 1 },
+        { k: "split" },
+        { k: "fail", who: 1 },
+        { k: "fail", who: 3 },
+        { k: "deliver", n: 2 },
+      ]),
+    ).toEqual({ panes: { left: "Y", right: null }, open: false });
+  });
+
+  it("gives a failed start its pane back past the user's own create", () => {
+    // Placement folds what the page learned in that order (tabs-and-panes.md,
+    // `layoutFor` "applies the events ... in stamp order"), so the arrival
+    // learned while the POST was out takes the unselected right pane over Y
+    // first, and the new tab then replaces the unselected left one
+    // (split-view.md). Learning Y failed gives Y the right pane, and Z2 only
+    // joins the row, since the left pane no longer shows X.
+    expect(
+      settled([
+        { k: "ownBegin", button: false },
+        { k: "create", cue: "" },
+        { k: "deliver", n: 2 },
+        { k: "ownAns" },
+        { k: "fail", who: 1 },
+        { k: "fail", who: 4 },
+        { k: "deliver", n: 2 },
+      ]),
+    ).toEqual({ panes: { left: "N1", right: "Y" }, open: true });
+  });
+
+  it("gives a failed start its pane back after the user showed another tab on the other pane", () => {
+    // Z1 takes the right pane over Y, Z2 the left over X; the user shows W on
+    // the right, then learns X failed. X gets the left pane back, and Z2 only
+    // joins the row: the right pane shows the user's newer pick.
+    expect(
+      settled([
+        { k: "create", cue: "" },
+        { k: "create", cue: "" },
+        { k: "deliver", n: 2 },
+        { k: "select", side: "right" },
+        { k: "show", who: 2 },
+        { k: "fail", who: 0 },
+        { k: "deliver", n: 1 },
+      ]),
+    ).toEqual({ panes: { left: "X", right: "W" }, open: true });
   });
 });
