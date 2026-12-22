@@ -1088,7 +1088,7 @@ describe("what a host can wait on before it sends", () => {
     wire().onOpen();
     let settled = false;
     let sentOnSettle = 0;
-    void pane.fontSettled.then(() => {
+    const observed = pane.fontSettled.then(() => {
       settled = true;
       sendResize.mockClear();
       pane.announceSize();
@@ -1104,6 +1104,7 @@ describe("what a host can wait on before it sends", () => {
 
     expect(settled).toBe(true);
     expect(sentOnSettle).toBe(1);
+    await observed;
   });
 
   it("resolves fontSettled when the pane is destroyed inside a stalled font wait", async () => {
@@ -1114,7 +1115,7 @@ describe("what a host can wait on before it sends", () => {
       throw new Error("no pane");
     }
     let settled = false;
-    void pane.fontSettled.then(() => {
+    const observed = pane.fontSettled.then(() => {
       settled = true;
     });
 
@@ -1122,6 +1123,7 @@ describe("what a host can wait on before it sends", () => {
     await tick();
 
     expect(settled).toBe(true);
+    await observed;
   });
 
   it("holds the shown session's input on its connection", async () => {

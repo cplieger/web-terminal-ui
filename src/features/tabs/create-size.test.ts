@@ -260,10 +260,12 @@ describe("a layout change during a create: the new tab starts at the pane it end
     await until(() => shown(m.ctx(), "left") === "A", 120);
     stripSplit(root).click();
     await until(() => shown(m.ctx(), "right") === "B", 120);
+    const closing: Promise<void>[] = [];
     await createWhile(m, () => {
-      void m.api.close("A");
+      closing.push(m.api.close("A"));
     });
     await until(() => !m.api.list().some((t) => t.id === "A"), 120);
+    await Promise.all(closing);
 
     expect(server.count("DELETE", "/api/sessions/A")).toBe(1);
     const { start, pane } = await startAndPane(m, root, "s-new");

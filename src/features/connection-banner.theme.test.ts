@@ -24,7 +24,10 @@ afterEach(() => {
 
 /** A banner in a `.wt-root` carrying `theme` as inline custom properties, the
  *  way createTerminal applies its `theme` option, shown in `state`. */
-function bannerIn(state: ConnState, theme: Record<string, string> = {}): HTMLElement {
+async function bannerIn(
+  state: ConnState,
+  theme: Record<string, string> = {},
+): Promise<HTMLElement> {
   const root = document.createElement("div");
   root.className = "wt-root";
   for (const [key, value] of Object.entries(theme)) {
@@ -42,7 +45,7 @@ function bannerIn(state: ConnState, theme: Record<string, string> = {}): HTMLEle
       return () => undefined;
     },
   } as unknown as TerminalContext;
-  connectionBanner().setup(ctx);
+  await connectionBanner().setup(ctx);
   handler?.(state);
   const banner = root.querySelector<HTMLElement>(".wt-conn-banner");
   if (!banner) {
@@ -52,27 +55,27 @@ function bannerIn(state: ConnState, theme: Record<string, string> = {}): HTMLEle
 }
 
 describe("connection banner theme tokens", () => {
-  it("keeps the dark defaults: #f55 offline and #fa5 restarted", () => {
-    expect(getComputedStyle(bannerIn("offline")).color).toBe("rgb(255, 85, 85)");
-    expect(getComputedStyle(bannerIn("restarted")).color).toBe("rgb(255, 170, 85)");
+  it("keeps the dark defaults: #f55 offline and #fa5 restarted", async () => {
+    expect(getComputedStyle(await bannerIn("offline")).color).toBe("rgb(255, 85, 85)");
+    expect(getComputedStyle(await bannerIn("restarted")).color).toBe("rgb(255, 170, 85)");
   });
 
-  it("paints the offline text from --banner-offline", () => {
-    const banner = bannerIn("offline", { "--banner-offline": "rgb(1, 2, 3)" });
+  it("paints the offline text from --banner-offline", async () => {
+    const banner = await bannerIn("offline", { "--banner-offline": "rgb(1, 2, 3)" });
     expect(getComputedStyle(banner).color).toBe("rgb(1, 2, 3)");
   });
 
-  it("paints the restarted text from --banner-restarted", () => {
-    const banner = bannerIn("restarted", { "--banner-restarted": "rgb(4, 5, 6)" });
+  it("paints the restarted text from --banner-restarted", async () => {
+    const banner = await bannerIn("restarted", { "--banner-restarted": "rgb(4, 5, 6)" });
     expect(getComputedStyle(banner).color).toBe("rgb(4, 5, 6)");
   });
 
-  it("leaves the other states on --text", () => {
+  it("leaves the other states on --text", async () => {
     const theme = {
       "--text": "rgb(7, 8, 9)",
       "--banner-offline": "rgb(1, 2, 3)",
       "--banner-restarted": "rgb(4, 5, 6)",
     };
-    expect(getComputedStyle(bannerIn("reconnecting", theme)).color).toBe("rgb(7, 8, 9)");
+    expect(getComputedStyle(await bannerIn("reconnecting", theme)).color).toBe("rgb(7, 8, 9)");
   });
 });

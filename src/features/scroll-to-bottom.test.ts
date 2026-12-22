@@ -52,40 +52,40 @@ const button = (slot: HTMLElement): HTMLButtonElement | null =>
   slot.querySelector<HTMLButtonElement>("button");
 
 describe("scrollToBottom feature", () => {
-  it("under reduced motion, activating the control follows the output without animating", () => {
+  it("under reduced motion, activating the control follows the output without animating", async () => {
     stubMatchMedia(true);
     const { ctx, slot, scrollToBottomSpy } = fakeCtx();
-    scrollToBottom().setup(ctx);
+    await scrollToBottom().setup(ctx);
     button(slot)?.click();
     expect(scrollToBottomSpy.mock.calls).toEqual([[{ smooth: false }]]);
   });
 
-  it("with motion allowed, activating the control asks the engine for an animated move", () => {
+  it("with motion allowed, activating the control asks the engine for an animated move", async () => {
     stubMatchMedia(false);
     const { ctx, slot, scrollToBottomSpy } = fakeCtx();
-    scrollToBottom().setup(ctx);
+    await scrollToBottom().setup(ctx);
     button(slot)?.click();
     expect(scrollToBottomSpy.mock.calls).toEqual([[{ smooth: true }]]);
   });
 
-  it("toggles the scrolled-up class on the region from the scroll:state event", () => {
+  it("toggles the scrolled-up class on the region from the scroll:state event", async () => {
     stubMatchMedia(false);
     const { ctx, slot, emitScroll } = fakeCtx();
-    scrollToBottom().setup(ctx);
+    await scrollToBottom().setup(ctx);
     emitScroll(true);
     expect(slot.classList.contains("scrolled-up")).toBe(true);
     emitScroll(false);
     expect(slot.classList.contains("scrolled-up")).toBe(false);
   });
 
-  it("jumps on the press and paints the press class while held", () => {
+  it("jumps on the press and paints the press class while held", async () => {
     // pointerdown, not click: the jump lands on the press. The class is what
     // gives the button a press state at all in Firefox, where cancelling the
     // pointerdown default (to keep the keyboard on the terminal) also suppresses
     // the browser's own :active.
     stubMatchMedia(true);
     const { ctx, slot, scrollToBottomSpy } = fakeCtx();
-    scrollToBottom().setup(ctx);
+    await scrollToBottom().setup(ctx);
     const btn = button(slot);
     btn?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true }));
     expect(scrollToBottomSpy).toHaveBeenCalledTimes(1);
@@ -104,10 +104,10 @@ describe("scrollToBottom feature", () => {
     expect(offSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("hands the press wiring's release to the terminal, so a press held across teardown ends with it", () => {
+  it("hands the press wiring's release to the terminal, so a press held across teardown ends with it", async () => {
     stubMatchMedia(false);
     const { ctx, slot, deferred } = fakeCtx();
-    scrollToBottom().setup(ctx);
+    await scrollToBottom().setup(ctx);
     const btn = button(slot);
     if (!btn) {
       throw new Error("no button");
@@ -123,7 +123,7 @@ describe("scrollToBottom feature", () => {
 });
 
 describe("scrollToBottom: an engine with no matchMedia at all", () => {
-  it("still smooth-scrolls, rather than failing on the media query", () => {
+  it("still smooth-scrolls, rather than failing on the media query", async () => {
     // window.matchMedia is feature-detected because the reduced-motion answer is
     // an optimisation, not a requirement: an engine (or an embedding webview)
     // without the media-query API must still get a working button. Calling it
@@ -131,7 +131,7 @@ describe("scrollToBottom: an engine with no matchMedia at all", () => {
     // whatever the handler would have done next.
     vi.stubGlobal("matchMedia", undefined);
     const { ctx, slot, scrollToBottomSpy } = fakeCtx();
-    scrollToBottom().setup(ctx);
+    await scrollToBottom().setup(ctx);
 
     button(slot)?.click();
 
@@ -140,7 +140,7 @@ describe("scrollToBottom: an engine with no matchMedia at all", () => {
 });
 
 describe("scrollToBottom: in a second document", () => {
-  it("reads reduced motion off the shell root's own window, not the importing one", () => {
+  it("reads reduced motion off the shell root's own window, not the importing one", async () => {
     // A same-origin iframe is a second document with a window of its own; a
     // terminal mounted there follows that window's media query.
     stubMatchMedia(false);
@@ -157,7 +157,7 @@ describe("scrollToBottom: in a second document", () => {
       const root = doc.createElement("div");
       doc.body.appendChild(root);
       (ctx as unknown as { shell: { root: HTMLElement } }).shell = { root };
-      scrollToBottom().setup(ctx);
+      await scrollToBottom().setup(ctx);
 
       button(slot)?.click();
 
@@ -176,7 +176,7 @@ describe("scrollToBottom: with the engine's scroll controller", () => {
     host?.remove();
   });
 
-  it("resumes following at the press when the move is animated", () => {
+  it("resumes following at the press when the move is animated", async () => {
     stubMatchMedia(false);
     host = document.createElement("div");
     host.style.cssText = "height: 300px; overflow-y: auto";
@@ -189,7 +189,7 @@ describe("scrollToBottom: with the engine's scroll controller", () => {
     controller.scrollByPage(-1);
     expect(controller.isUserScrolledUp()).toBe(true);
     const { ctx, slot } = fakeCtx(controller);
-    scrollToBottom().setup(ctx);
+    await scrollToBottom().setup(ctx);
 
     button(slot)?.click();
 

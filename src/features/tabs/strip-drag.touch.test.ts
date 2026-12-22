@@ -804,12 +804,13 @@ describe("a tab closed during a touch drag", () => {
     const to = pastChip(root, "three");
     liftAndDrag(root, "one", to);
 
-    void api.close("s2");
+    const closing = api.close("s2");
     expect(lifted(root)).toBe(true);
     pointer("pointerup", chipOf(root, "one"), to.x, to.y);
 
     expect(lifted(root)).toBe(false);
     expect(orderWrites()).toEqual([{ order: ["s3", "s1"] }]);
+    await closing;
   });
 
   it("ends the drag of its own chip, handing the strip back to panning at once", async () => {
@@ -818,7 +819,7 @@ describe("a tab closed during a touch drag", () => {
     const chip = chipOf(root, "two");
     const at = centre(chip);
 
-    void api.close("s1");
+    const closing = api.close("s1");
     const touch = new Touch({ identifier: FINGER, target: chip, clientX: at.x, clientY: at.y });
     const e = new TouchEvent("touchmove", {
       bubbles: true,
@@ -830,5 +831,6 @@ describe("a tab closed during a touch drag", () => {
 
     expect(e.defaultPrevented).toBe(false);
     expect(root.querySelectorAll(".wt-tab-ghost")).toHaveLength(0);
+    await closing;
   });
 });
