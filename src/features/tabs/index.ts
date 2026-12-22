@@ -4363,11 +4363,6 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         },
         teardown() {
           live = null;
-          // A create answered during a resync and never placed is this page's
-          // unfinished action, not a session anyone was shown.
-          if (model.pendingOwn !== null) {
-            closeOrphan(api, model.pendingOwn.id);
-          }
           if (layoutWrite !== null) {
             win.clearTimeout(layoutWrite);
             layoutWrite = null;

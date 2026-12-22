@@ -564,7 +564,7 @@ describe("a resync and a + create at once", () => {
     expect(surfacesOf(root).severityOf(toasts()[0] ?? "")).toBe("warning");
   });
 
-  it("a teardown while a + create waits on a resync closes both new sessions", async () => {
+  it("a teardown while a + create waits on a resync keeps the answered tab and closes the one answered after it", async () => {
     const X = row("X", "tab_X", "1");
     server.list = [ok([X])];
     const root = rootIn(1000);
@@ -598,7 +598,7 @@ describe("a resync and a + create at once", () => {
 
     await until(() => server.count("DELETE", "/api/sessions/R") === 1, 200);
 
-    expect(server.count("DELETE", "/api/sessions/s-new")).toBe(1);
+    expect(server.count("DELETE", "/api/sessions/s-new")).toBe(0);
     expect(server.count("DELETE", "/api/sessions/R")).toBe(1);
   });
 });
