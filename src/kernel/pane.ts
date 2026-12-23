@@ -623,8 +623,7 @@ function buildPaneInto(
   function requestedSize(measured: GridSize): GridSize {
     const last = engine.connection.lastAnnouncedSize();
     holdingRows =
-      last !== null &&
-      measured.cols === last.cols &&
+      last?.cols === measured.cols &&
       measured.rows > last.rows &&
       engine.scroll.isUserScrolledUp() &&
       !engine.renderer.boundStore().isAlt();

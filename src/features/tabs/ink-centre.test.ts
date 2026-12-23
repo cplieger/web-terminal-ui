@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { centreChipLabels, inkShiftPx, type InkMetrics } from "./ink-centre.js";
 
 /** Shadows `document.fonts` with `value` and returns the restore.
@@ -170,8 +170,8 @@ describe("inkShiftPx", () => {
     expect(inkShiftPx({ fontBoxPx: 20, baselinePx: 15, capInkEm: 1, fontSizePx: 10 })).toBe(0);
   });
 
-  it("centres the cap band by construction, for any metrics an engine can report", () => {
-    fc.assert(
+  it("centres the cap band by construction, for any metrics an engine can report", async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: 1, max: 200, noNaN: true }),
         fc.double({ min: 4, max: 400, noNaN: true }),

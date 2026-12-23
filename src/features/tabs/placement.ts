@@ -1280,14 +1280,10 @@ const SIDES = ["left", "right"] as const;
 const otherSide = (side: PaneSide): PaneSide => (side === "left" ? "right" : "left");
 
 function sameShown(a: PaneLayout | null, b: PaneLayout | null): boolean {
-  return (
-    a !== null &&
-    b !== null &&
-    a.left === b.left &&
-    a.right === b.right &&
-    a.open === b.open &&
-    a.selected === b.selected
-  );
+  if (a === null || b === null) {
+    return false;
+  }
+  return a.left === b.left && a.right === b.right && a.open === b.open && a.selected === b.selected;
 }
 
 // The fold of one stepFor call. Every rule reads a fact as it was at the event's

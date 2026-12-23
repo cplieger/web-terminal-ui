@@ -62,7 +62,7 @@
     "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-v8": "5.1.2",
     "eslint": "10.17.0",
-    "fast-check": "4.11.1",
+    "fast-check": "5.0.1",
     "html-validate": "11.29.0",
     "knip": "6.57.0",
     "playwright": "1.66.1",
@@ -70,7 +70,7 @@
     "stylelint": "18.2.0",
     "stylelint-config-standard": "41.1.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "typescript-eslint": "8.75.0",
+    "typescript-eslint": "8.76.0",
     "vitest": "5.1.2"
   },
   "publishConfig": {

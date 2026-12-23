@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { createBus } from "./bus.js";
 
 describe("createBus: fan-out and payload delivery", () => {
@@ -101,8 +101,8 @@ describe("createBus: clear", () => {
 });
 
 describe("createBus: property - every emit reaches every current subscriber", () => {
-  it("total delivery count equals subscriber count times emit count", () => {
-    fc.assert(
+  it("total delivery count equals subscriber count times emit count", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 20 }),
         fc.integer({ min: 0, max: 20 }),
