@@ -32,9 +32,9 @@ const banner = (slot: HTMLElement): HTMLElement | null =>
   slot.querySelector<HTMLElement>(".wt-conn-banner");
 
 describe("connectionBanner feature", () => {
-  it("shows the mapped text, data-state, and visible class for a known state", () => {
+  it("shows the mapped text, data-state, and visible class for a known state", async () => {
     const { ctx, emit, slot } = fakeCtx();
-    connectionBanner().setup(ctx);
+    await connectionBanner().setup(ctx);
     emit("offline");
     const b = banner(slot);
     expect(b?.textContent).toBe("Offline");
@@ -42,9 +42,9 @@ describe("connectionBanner feature", () => {
     expect(b?.classList.contains("visible")).toBe(true);
   });
 
-  it("renders 'Session ended' for the ended state (process exit is not 'Reconnecting…')", () => {
+  it("renders 'Session ended' for the ended state (process exit is not 'Reconnecting…')", async () => {
     const { ctx, emit, slot } = fakeCtx();
-    connectionBanner().setup(ctx);
+    await connectionBanner().setup(ctx);
     emit("ended");
     const b = banner(slot);
     expect(b?.textContent).toBe("Session ended");
@@ -52,9 +52,9 @@ describe("connectionBanner feature", () => {
     expect(b?.classList.contains("visible")).toBe(true);
   });
 
-  it("renders an actionable persistent message for wire incompatibility", () => {
+  it("renders an actionable persistent message for wire incompatibility", async () => {
     const { ctx, emit, slot } = fakeCtx();
-    connectionBanner().setup(ctx);
+    await connectionBanner().setup(ctx);
     emit("incompatible");
     const b = banner(slot);
     expect(b?.textContent).toBe(
@@ -64,9 +64,9 @@ describe("connectionBanner feature", () => {
     expect(b?.classList.contains("visible")).toBe(true);
   });
 
-  it("hides the banner and clears its text for a state with no mapped message", () => {
+  it("hides the banner and clears its text for a state with no mapped message", async () => {
     const { ctx, emit, slot } = fakeCtx();
-    connectionBanner().setup(ctx);
+    await connectionBanner().setup(ctx);
     emit("reconnecting");
     expect(banner(slot)?.classList.contains("visible")).toBe(true);
     emit("open");
@@ -75,9 +75,9 @@ describe("connectionBanner feature", () => {
     expect(b?.textContent).toBe("");
   });
 
-  it("announces once per real state change, not on a repeat of the same state", () => {
+  it("announces once per real state change, not on a repeat of the same state", async () => {
     const { ctx, emit, announce } = fakeCtx();
-    connectionBanner().setup(ctx);
+    await connectionBanner().setup(ctx);
     emit("reconnecting");
     emit("reconnecting");
     expect(announce).toHaveBeenCalledTimes(1);
@@ -117,7 +117,7 @@ describe("connectionBanner: the state -> message map is built at load", () => {
   ])("a freshly loaded module renders %s as its own message", async (state, text) => {
     const fresh = await loadFresh();
     const { ctx, emit, slot, announce } = fakeCtx();
-    fresh().setup(ctx);
+    await fresh().setup(ctx);
     emit(state);
     const b = banner(slot);
     expect(b?.textContent).toBe(text);
@@ -128,7 +128,7 @@ describe("connectionBanner: the state -> message map is built at load", () => {
   it("a freshly loaded module still hides the banner for 'open', which carries no message", async () => {
     const fresh = await loadFresh();
     const { ctx, emit, slot, announce } = fakeCtx();
-    fresh().setup(ctx);
+    await fresh().setup(ctx);
     emit("open");
     expect(banner(slot)?.classList.contains("visible")).toBe(false);
     expect(announce).not.toHaveBeenCalled();
@@ -185,9 +185,9 @@ describe("connectionBanner: teardown gives the subscription back", () => {
 });
 
 describe("connectionBanner: a repeated state writes nothing", () => {
-  it("leaves the banner untouched when a state repeats, shown or hidden", () => {
+  it("leaves the banner untouched when a state repeats, shown or hidden", async () => {
     const { ctx, emit, slot } = fakeCtx();
-    connectionBanner().setup(ctx);
+    await connectionBanner().setup(ctx);
     const b = banner(slot);
     if (b === null) {
       throw new Error("no banner");

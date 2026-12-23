@@ -59,24 +59,24 @@ function fakeCtx(): { ctx: TerminalContext; root: HTMLElement; drainDeferred: ()
 }
 
 describe("animations feature", () => {
-  it("adds wt-animate to the shell root when reduced motion is NOT requested", () => {
+  it("adds wt-animate to the shell root when reduced motion is NOT requested", async () => {
     stubMatchMedia(false);
     const { ctx, root } = fakeCtx();
-    animations().setup(ctx);
+    await animations().setup(ctx);
     expect(root.classList.contains("wt-animate")).toBe(true);
   });
 
-  it("does NOT add wt-animate when the user requests reduced motion", () => {
+  it("does NOT add wt-animate when the user requests reduced motion", async () => {
     stubMatchMedia(true);
     const { ctx, root } = fakeCtx();
-    animations().setup(ctx);
+    await animations().setup(ctx);
     expect(root.classList.contains("wt-animate")).toBe(false);
   });
 
-  it("re-applies live when the OS reduced-motion setting toggles on", () => {
+  it("re-applies live when the OS reduced-motion setting toggles on", async () => {
     const mm = stubMatchMedia(false);
     const { ctx, root } = fakeCtx();
-    animations().setup(ctx);
+    await animations().setup(ctx);
     expect(root.classList.contains("wt-animate")).toBe(true);
     mm.mq.matches = true;
     mm.fire();
@@ -94,7 +94,7 @@ describe("animations feature", () => {
     expect(mm.listenerCount()).toBe(0);
   });
 
-  it("asks the shell root's own window about reduced motion, not the importing one", () => {
+  it("asks the shell root's own window about reduced motion, not the importing one", async () => {
     // A same-origin iframe is a second document with a window of its own; a
     // terminal mounted there follows that window's media query.
     stubMatchMedia(false);
@@ -121,7 +121,7 @@ describe("animations feature", () => {
       doc.body.appendChild(root);
       const ctx = { shell: { root }, defer: () => undefined } as unknown as TerminalContext;
 
-      animations().setup(ctx);
+      await animations().setup(ctx);
 
       expect(root.classList.contains("wt-animate")).toBe(false);
       expect(innerListeners.size).toBe(1);

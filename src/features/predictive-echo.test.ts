@@ -53,21 +53,21 @@ function arm(f: ReturnType<typeof fakeCtx>, row: number, col: number): void {
 const DEL = 0x7f;
 
 describe("predictiveEcho: it never changes what is sent", () => {
-  it("lets a DEL at the top-left cell reach the program", () => {
+  it("lets a DEL at the top-left cell reach the program", async () => {
     // A full-screen program with its cursor there decides what Backspace does.
     const f = fakeCtx();
-    predictiveEcho().setup(f.ctx);
+    await predictiveEcho().setup(f.ctx);
     arm(f, 0, 0);
     expect(Array.from(f.transform(new Uint8Array([DEL])))).toEqual([DEL]);
   });
 });
 
 describe("predictiveEcho: prediction wiring", () => {
-  it("re-pushes the predicted cursor after a render flush", () => {
+  it("re-pushes the predicted cursor after a render flush", async () => {
     // The renderer rebuilds its overlay on every flush, so the prediction has to
     // be re-asserted or the ghost cursor disappears until the next keypress.
     const f = fakeCtx();
-    predictiveEcho().setup(f.ctx);
+    await predictiveEcho().setup(f.ctx);
     arm(f, 0, 3);
     f.setPredictedCursor.mockClear();
 
@@ -76,11 +76,11 @@ describe("predictiveEcho: prediction wiring", () => {
     expect(f.setPredictedCursor).toHaveBeenCalledWith(0, 3, true);
   });
 
-  it("gives the predictor the session's own width, so it parks at the screen's last column", () => {
+  it("gives the predictor the session's own width, so it parks at the screen's last column", async () => {
     // Predicting against a default 80 columns on a 4-column screen would put
     // the ghost cursor past the end of the row.
     const f = fakeCtx({ cols: 4, rows: 2 });
-    predictiveEcho().setup(f.ctx);
+    await predictiveEcho().setup(f.ctx);
     arm(f, 0, 2);
     f.observe(new Uint8Array([0x41]));
     expect(f.setPredictedCursor).toHaveBeenLastCalledWith(0, 3, true);
@@ -88,20 +88,20 @@ describe("predictiveEcho: prediction wiring", () => {
     expect(f.setPredictedCursor).toHaveBeenLastCalledWith(0, 3, false);
   });
 
-  it("advances the predicted cursor for observed printable input", () => {
+  it("advances the predicted cursor for observed printable input", async () => {
     const f = fakeCtx();
-    predictiveEcho().setup(f.ctx);
+    await predictiveEcho().setup(f.ctx);
     arm(f, 0, 0);
     f.setPredictedCursor.mockClear();
     f.observe(new Uint8Array([0x41]));
     expect(f.setPredictedCursor).toHaveBeenLastCalledWith(0, 1, true);
   });
 
-  it("drives one predicted cursor per pane, so typing in one pane leaves the other's alone", () => {
+  it("drives one predicted cursor per pane, so typing in one pane leaves the other's alone", async () => {
     const left = fakeCtx();
     const right = fakeCtx();
-    predictiveEcho().setup(left.ctx);
-    predictiveEcho().setup(right.ctx);
+    await predictiveEcho().setup(left.ctx);
+    await predictiveEcho().setup(right.ctx);
     arm(left, 0, 0);
     arm(right, 4, 4);
     right.setPredictedCursor.mockClear();
@@ -121,9 +121,9 @@ describe("predictiveEcho: prediction wiring", () => {
     expect(f.setPredictedCursor).toHaveBeenLastCalledWith(0, 0, false);
   });
 
-  it("resets on connection:state 'restarted' but not on a benign state", () => {
+  it("resets on connection:state 'restarted' but not on a benign state", async () => {
     const f = fakeCtx();
-    predictiveEcho().setup(f.ctx);
+    await predictiveEcho().setup(f.ctx);
     arm(f, 0, 5);
     f.setPredictedCursor.mockClear();
     f.emit("connection:state", "offline");

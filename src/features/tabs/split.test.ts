@@ -2065,12 +2065,13 @@ describe("the closing rules while the split is open", () => {
     await tick();
     term.split?.open();
     server.deleteGate = gate();
-    void api.close("s2");
+    const closing = api.close("s2");
     await until(() => server.deletes().includes("s2"));
     expect(term.split?.isOpen()).toBe(false);
     expect(shown(ctx, "left")).toBe("s3");
     expect(server.posts()).toBe(0);
     server.deleteGate.resolve();
+    await closing;
   });
 
   it("while the last tab's replacement POST is held, that tab stays shown and selected with the split open; no moment shows both panes empty", async () => {
