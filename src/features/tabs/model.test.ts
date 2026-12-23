@@ -5,7 +5,7 @@
  *  temporarily and say so (503 + Retry-After). Flattened into a message string,
  *  that is indistinguishable from a 500 and loses the retry hint. */
 import { describe, it, expect, afterEach, vi } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import layoutShapes from "@cplieger/web-terminal-engine/layout-shapes.json" with { type: "json" };
 import type { CueStatus, PaneLayout, TabOrderKey } from "./model.js";
 import {
@@ -383,9 +383,9 @@ describe("the strip's order follows the server, not arrival", () => {
     }
   });
 
-  it("converges on one strip from every arrival order, for any server order", () => {
+  it("converges on one strip from every arrival order, for any server order", async () => {
     const ids = ["a", "b", "c", "d"];
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.record({
           // A permutation of the ids is what the server's dense order is, so the

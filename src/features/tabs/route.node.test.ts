@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -99,16 +99,16 @@ const routeArb: fc.Arbitrary<TabRoute> = fc.oneof(
 );
 
 describe("round trip", () => {
-  it("parses every formatted route back to itself", () => {
-    fc.assert(
+  it("parses every formatted route back to itself", async () => {
+    await fc.assert(
       fc.property(routeArb, (route) => {
         expect(parseTabRoute(formatTabRoute(route))).toEqual(route);
       }),
     );
   });
 
-  it("formats every accepted fragment back to the same text", () => {
-    fc.assert(
+  it("formats every accepted fragment back to the same text", async () => {
+    await fc.assert(
       fc.property(
         fc.string({ unit: fc.constantFrom("a", "B", "7", "_", "-", ",", "%", ".", " ", "é") }),
         (body) => {

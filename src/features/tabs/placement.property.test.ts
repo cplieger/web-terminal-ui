@@ -3,7 +3,7 @@
 // to a reference page over the reducers, and after each one the screen, the
 // chrome and the requests must be what the reference's committed layout says.
 
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
 import type { SessionStatus } from "@cplieger/web-terminal-engine";
@@ -683,35 +683,31 @@ describe("the mounted tabs feature against the placement model", () => {
     SLOW,
     async () => {
       await fc.assert(
-        fc.asyncProperty(
-          bootRecord,
-          fc.commands(commands, { maxCommands: 8 }),
-          async (record, cmds) => {
-            fake.reset();
-            document.body.replaceChildren();
-            history.replaceState(null, "", basePath);
+        fc.property(bootRecord, fc.commands(commands, { maxCommands: 8 }), async (record, cmds) => {
+          fake.reset();
+          document.body.replaceChildren();
+          history.replaceState(null, "", basePath);
+          Reflect.deleteProperty(document, "visibilityState");
+          const w = new World(["X", "Y", "W"], record);
+          try {
+            await w.mount();
+            expectProjection(w, binds(w), w.puts.length, servedTitle);
+            await fc.asyncModelRun(() => ({ model: w, real: w }), cmds);
+            const requests = w.server.log.length;
+            w.m.term.destroy();
+            const html = w.root.innerHTML;
+            w.emit(rec("Z9", { status: "input", statusSeq: 1 }));
+            window.dispatchEvent(new Event("focus"));
+            await rest();
+            expect(w.server.log.slice(requests).filter((r) => r.method !== "DELETE")).toEqual([]);
+            expect(w.root.innerHTML).toBe(html);
+          } finally {
+            w.m.term.destroy();
+            w.root.remove();
+            vi.unstubAllGlobals();
             Reflect.deleteProperty(document, "visibilityState");
-            const w = new World(["X", "Y", "W"], record);
-            try {
-              await w.mount();
-              expectProjection(w, binds(w), w.puts.length, servedTitle);
-              await fc.asyncModelRun(() => ({ model: w, real: w }), cmds);
-              const requests = w.server.log.length;
-              w.m.term.destroy();
-              const html = w.root.innerHTML;
-              w.emit(rec("Z9", { status: "input", statusSeq: 1 }));
-              window.dispatchEvent(new Event("focus"));
-              await rest();
-              expect(w.server.log.slice(requests).filter((r) => r.method !== "DELETE")).toEqual([]);
-              expect(w.root.innerHTML).toBe(html);
-            } finally {
-              w.m.term.destroy();
-              w.root.remove();
-              vi.unstubAllGlobals();
-              Reflect.deleteProperty(document, "visibilityState");
-            }
-          },
-        ),
+          }
+        }),
         RUNS,
       );
     },

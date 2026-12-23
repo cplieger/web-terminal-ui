@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
 import type { PaneSide } from "../../kernel/types.js";
@@ -1098,8 +1098,8 @@ describe("placement over generated input orders", () => {
   it(
     "gives the same screens whichever frames the commits ran in, and shows a user's tab at once unless a resync holds it",
     SLOW,
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(stepsArb(24), (steps) => {
           const ref = run(steps, true);
           const sparse = run(steps, false);
@@ -1203,22 +1203,26 @@ describe("placement over generated input orders", () => {
     },
   );
 
-  it("raises each edge effect once while start failures re-fold a covering arrival", SLOW, () => {
-    const covering: Step[] = [
-      { cmd: { k: "create", cue: "" }, commit: false },
-      { cmd: { k: "deliver", n: 1 }, commit: true },
-    ];
-    fc.assert(
-      fc.property(stepsArb(24, REFOLD_KINDS), (steps) => {
-        const { w } = run([...covering, ...steps], false);
-        expect(w.page.log.length).toBeGreaterThan(covering.length);
-      }),
-      RUNS,
-    );
-  });
+  it(
+    "raises each edge effect once while start failures re-fold a covering arrival",
+    SLOW,
+    async () => {
+      const covering: Step[] = [
+        { cmd: { k: "create", cue: "" }, commit: false },
+        { cmd: { k: "deliver", n: 1 }, commit: true },
+      ];
+      await fc.assert(
+        fc.property(stepsArb(24, REFOLD_KINDS), (steps) => {
+          const { w } = run([...covering, ...steps], false);
+          expect(w.page.log.length).toBeGreaterThan(covering.length);
+        }),
+        RUNS,
+      );
+    },
+  );
 
-  it("acknowledges only cues the screen showed while bursts of arrivals land", SLOW, () => {
-    fc.assert(
+  it("acknowledges only cues the screen showed while bursts of arrivals land", SLOW, async () => {
+    await fc.assert(
       fc.property(
         fc.array(cueArb, { minLength: 3, maxLength: 3 }),
         stepsArb(16, BURST_KINDS),
@@ -1237,8 +1241,8 @@ describe("placement over generated input orders", () => {
   it(
     "converges every session's facts on the server's state once every delivery lands",
     SLOW,
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(stepsArb(24, SERVER_KINDS), (steps) => {
           const { w } = run(steps, false, { keep: "X", reducersOnly: true });
           const m = w.page.m;
@@ -1264,8 +1268,8 @@ describe("placement over generated input orders", () => {
     },
   );
 
-  it("paints the same selection chrome whichever frames the commits ran in", SLOW, () => {
-    fc.assert(
+  it("paints the same selection chrome whichever frames the commits ran in", SLOW, async () => {
+    await fc.assert(
       fc.property(stepsArb(16), (steps) => {
         const observe = (w: World): unknown => chromeOf(w.page.m, w.page.lay);
         const ref = run(steps, true, { observe, unchecked: true });
@@ -1338,8 +1342,8 @@ describe("cues over generated delivery orders", () => {
   it(
     "shows the most urgent unread cue out of view and loses none, in any delivery order",
     SLOW,
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           histories,
           schedule,
@@ -1381,7 +1385,7 @@ describe("placement whatever order start failures, restarts, collapses and 409s 
   it(
     "restores a failed start's pane and the selection wherever the failure falls among later arrivals",
     SLOW,
-    () => {
+    async () => {
       const spec = fc.record({
         xFailed: fc.boolean(),
         k: fc.integer({ min: 1, max: 4 }),
@@ -1437,7 +1441,7 @@ describe("placement whatever order start failures, restarts, collapses and 409s 
         p.stream(endedRec("Y")).commit();
         return p;
       };
-      fc.assert(
+      await fc.assert(
         fc.property(spec, (s) => {
           const all = Array<boolean>(8).fill(true);
           const generated = runIt(s, s.pos, s.commits);
@@ -1463,7 +1467,7 @@ describe("placement whatever order start failures, restarts, collapses and 409s 
   it(
     "places a restarted server's set only by its settle, with one resync, however the restart was seen",
     SLOW,
-    () => {
+    async () => {
       const spec = fc.record({
         path: fc.constantFrom("poll" as const, "reopen" as const, "conflict" as const),
         k: fc.integer({ min: 2, max: 4 }),
@@ -1534,7 +1538,7 @@ describe("placement whatever order start failures, restarts, collapses and 409s 
         p.commit();
         return p;
       };
-      fc.assert(
+      await fc.assert(
         fc.property(spec, (s) => {
           const generated = runIt(s, s.commits);
           const every = runIt(s, [true]);
@@ -1553,7 +1557,7 @@ describe("placement whatever order start failures, restarts, collapses and 409s 
   it(
     "keeps a failed start on screen after the split collapsed onto the arrival that covered it",
     SLOW,
-    () => {
+    async () => {
       const perms = [
         ["arrive", "remove", "fail"],
         ["arrive", "fail", "remove"],
@@ -1600,7 +1604,7 @@ describe("placement whatever order start failures, restarts, collapses and 409s 
         p.commit();
         return p;
       };
-      fc.assert(
+      await fc.assert(
         fc.property(spec, (s) => {
           const generated = runIt(s, s.commits);
           const every = runIt(s, [true]);
@@ -1612,72 +1616,78 @@ describe("placement whatever order start failures, restarts, collapses and 409s 
     },
   );
 
-  it("writes the reconciled record once after a 409, after a restart the settled set", SLOW, () => {
-    const spec = fc.record({
-      restart: fc.boolean(),
-      ratio: fc.constantFrom(0.3, 0.5, 0.7),
-      extra: fc.nat({ max: 3 }),
-      held: fc.nat({ max: 2 }),
-      commits: fc.array(fc.boolean(), { minLength: 8, maxLength: 8 }),
-    });
-    type Spec = typeof spec extends fc.Arbitrary<infer T> ? T : never;
-    const runIt = (s: Spec, commits: readonly boolean[]): { p: Page; after: number } => {
-      const p = bootPage(["X", "Y", "W"], splitRecord("X", "Y"));
-      p.apply((m) => splitRatio(m, s.ratio, false));
-      p.apply((m) => show(m, "W")).commit();
-      const after = p.writes.length;
-      let i = 0;
-      const maybe = (): void => {
-        if (commits[i++ % commits.length] === true) {
-          p.commit();
-        }
-      };
-      p.list(s.restart ? [rec("R1"), rec("R2")] : [rec("X"), rec("W")]);
-      p.apply(layoutStale);
-      maybe();
-      for (let j = 0; j < s.extra; j++) {
-        p.stream(
-          s.restart ? rec(`R${String(3 + j)}`) : rec("W", { status: "working", statusSeq: j + 1 }),
-        );
+  it(
+    "writes the reconciled record once after a 409, after a restart the settled set",
+    SLOW,
+    async () => {
+      const spec = fc.record({
+        restart: fc.boolean(),
+        ratio: fc.constantFrom(0.3, 0.5, 0.7),
+        extra: fc.nat({ max: 3 }),
+        held: fc.nat({ max: 2 }),
+        commits: fc.array(fc.boolean(), { minLength: 8, maxLength: 8 }),
+      });
+      type Spec = typeof spec extends fc.Arbitrary<infer T> ? T : never;
+      const runIt = (s: Spec, commits: readonly boolean[]): { p: Page; after: number } => {
+        const p = bootPage(["X", "Y", "W"], splitRecord("X", "Y"));
+        p.apply((m) => splitRatio(m, s.ratio, false));
+        p.apply((m) => show(m, "W")).commit();
+        const after = p.writes.length;
+        let i = 0;
+        const maybe = (): void => {
+          if (commits[i++ % commits.length] === true) {
+            p.commit();
+          }
+        };
+        p.list(s.restart ? [rec("R1"), rec("R2")] : [rec("X"), rec("W")]);
+        p.apply(layoutStale);
         maybe();
-      }
-      if (s.restart) {
-        p.commit();
-        const ids = p.resyncs.shift() ?? [];
-        p.apply((m) => resyncBegan(m, ids, false, 0));
-        for (let j = 0; j < s.held; j++) {
-          p.stream(rec(`R${String(10 + j)}`));
+        for (let j = 0; j < s.extra; j++) {
+          p.stream(
+            s.restart
+              ? rec(`R${String(3 + j)}`)
+              : rec("W", { status: "working", statusSeq: j + 1 }),
+          );
           maybe();
         }
-        const rows = p.lay.strip.filter((id) => id.startsWith("R")).map((id) => rec(id));
-        p.apply((m) =>
-          resyncSettled(m, {
-            sessions: [rec("R1"), rec("R2"), ...rows],
-            record: splitRecord("R1", "R2", "left", s.ratio),
-            route: null,
-            toastStale: false,
-            now: 0,
-          }),
-        );
-      }
-      p.commit();
-      p.commit();
-      return { p, after };
-    };
-    fc.assert(
-      fc.property(spec, (s) => {
-        const generated = runIt(s, s.commits);
-        const every = runIt(s, [true]);
-        const written = generated.p.writes.slice(generated.after).map((w) => w.record);
-        expect(written).toEqual([layoutRecord(generated.p.lay, s.ratio)]);
-        expect(generated.p.lay.panes).toEqual(
-          s.restart ? { left: "R1", right: "R2" } : { left: "W", right: null },
-        );
-        expect(written).toEqual(every.p.writes.slice(every.after).map((w) => w.record));
-      }),
-      ORDERS,
-    );
-  });
+        if (s.restart) {
+          p.commit();
+          const ids = p.resyncs.shift() ?? [];
+          p.apply((m) => resyncBegan(m, ids, false, 0));
+          for (let j = 0; j < s.held; j++) {
+            p.stream(rec(`R${String(10 + j)}`));
+            maybe();
+          }
+          const rows = p.lay.strip.filter((id) => id.startsWith("R")).map((id) => rec(id));
+          p.apply((m) =>
+            resyncSettled(m, {
+              sessions: [rec("R1"), rec("R2"), ...rows],
+              record: splitRecord("R1", "R2", "left", s.ratio),
+              route: null,
+              toastStale: false,
+              now: 0,
+            }),
+          );
+        }
+        p.commit();
+        p.commit();
+        return { p, after };
+      };
+      await fc.assert(
+        fc.property(spec, (s) => {
+          const generated = runIt(s, s.commits);
+          const every = runIt(s, [true]);
+          const written = generated.p.writes.slice(generated.after).map((w) => w.record);
+          expect(written).toEqual([layoutRecord(generated.p.lay, s.ratio)]);
+          expect(generated.p.lay.panes).toEqual(
+            s.restart ? { left: "R1", right: "R2" } : { left: "W", right: null },
+          );
+          expect(written).toEqual(every.p.writes.slice(every.after).map((w) => w.record));
+        }),
+        ORDERS,
+      );
+    },
+  );
 });
 
 describe("a failed start's pane, from known histories", () => {

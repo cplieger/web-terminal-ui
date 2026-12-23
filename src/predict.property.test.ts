@@ -1,10 +1,10 @@
 import { describe, it, expect } from "vitest";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { createPredictor } from "./predict.js";
 
 describe("predict: property - the predicted cursor never leaves the server's row or width", () => {
-  it("keeps the frame's row and a column inside the screen for any input bytes", () => {
-    fc.assert(
+  it("keeps the frame's row and a column inside the screen for any input bytes", async () => {
+    await fc.assert(
       fc.property(
         fc
           .integer({ min: 1, max: 200 })
@@ -31,8 +31,8 @@ describe("predict: property - the predicted cursor never leaves the server's row
 });
 
 describe("predict: property - printable advance and backspace are inverse within a row", () => {
-  it("n printable ASCII cells advance the column by exactly n; n backspaces return to the origin", () => {
-    fc.assert(
+  it("n printable ASCII cells advance the column by exactly n; n backspaces return to the origin", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 60, max: 200 }),
         fc.array(fc.integer({ min: 0x20, max: 0x7e }), { maxLength: 50 }),

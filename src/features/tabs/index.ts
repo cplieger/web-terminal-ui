@@ -961,7 +961,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // mirrored: the shell empties a pane on a close of the split without asking.
       function shownIn(side: PaneSide): string | null {
         const pane = ctx.shell.pane(side);
-        return pane !== null && pane.state() === "shown" ? pane.session.id : null;
+        return pane?.state() === "shown" ? pane.session.id : null;
       }
       function sideOf(id: string): PaneSide | null {
         for (const p of ctx.shell.panes()) {
