@@ -1306,6 +1306,31 @@ describe("the layout record", () => {
     expect(p.writes.at(-1)).toMatchObject({ owed: "rewrite", record: { handle: 0.3 } });
   });
 
+  it("keeps a divider drag's write owed while a restart resync empties both panes", () => {
+    const p = splitXY();
+    const before = p.writes.length;
+    p.list([rec("R1")]).commit();
+    p.apply((m) => splitRatio(m, 0.3, true)).commit();
+    expect(p.writes.length).toBe(before);
+    const ids = p.resyncs.shift() ?? [];
+    p.apply((m) => resyncBegan(m, ids, false, 0)).commit();
+    expect([p.panes, p.writes.length]).toEqual([[null, null], before]);
+    p.apply((m) =>
+      resyncSettled(m, {
+        sessions: [rec("R1")],
+        record: null,
+        route: null,
+        toastStale: false,
+        now: 0,
+      }),
+    )
+      .apply(ownReleased)
+      .commit();
+    expect(p.writes.slice(before).map((w) => w.record)).toEqual([
+      { left: "R1", right: null, handle: 0.3, selected: "left", open: false },
+    ]);
+  });
+
   it("writes a pane change made during a resync once the resync settles", () => {
     const p = splitXY();
     p.list([rec("R1")]).commit();
