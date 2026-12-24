@@ -41,10 +41,12 @@ function fakeCtx(): {
   drainScope: () => void;
   toast: ReturnType<typeof vi.fn>;
   paste: ReturnType<typeof vi.fn>;
+  session: { id: string | null };
 } {
   let keydownFn: ((ev: KeyboardEvent) => boolean) | undefined;
   const toast = vi.fn();
   const paste = vi.fn();
+  const session: { id: string | null } = { id: "s1" };
   const surfaceEl = connected();
   // The feature's cleanup scope, as the terminal keeps it: every release taken
   // through ctx lands here beside what the feature hands to ctx.defer, and the
@@ -78,6 +80,7 @@ function fakeCtx(): {
     shell: { root: surfaceEl },
     toast,
     paste,
+    session,
   } as unknown as TerminalContext;
   return {
     ctx,
@@ -93,6 +96,7 @@ function fakeCtx(): {
     },
     toast,
     paste,
+    session,
   };
 }
 
@@ -329,6 +333,19 @@ describe("clipboard: each clipboard outcome surfaces its own toast", () => {
     await vi.waitFor(() => {
       expect(toast).toHaveBeenCalledWith("Copy failed", undefined, "warning");
     });
+  });
+
+  it("a read that ends after the user switched tabs pastes nothing and says so", async () => {
+    const read = Promise.withResolvers<string>();
+    vi.stubGlobal("navigator", { clipboard: { readText: () => read.promise } });
+    const { api, toast, paste, session } = setup();
+    api.paste();
+    session.id = "s2";
+    read.resolve("for the first tab");
+    await vi.waitFor(() => {
+      expect(toast).toHaveBeenCalledWith("Paste cancelled", undefined, "warning");
+    });
+    expect(paste).not.toHaveBeenCalled();
   });
 
   it("a rejected read toasts 'Paste blocked' and pastes nothing", async () => {

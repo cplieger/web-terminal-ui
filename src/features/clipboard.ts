@@ -63,9 +63,16 @@ export function clipboard(): TerminalFeature<ClipboardApi> {
           ctx.toast("Clipboard unavailable", undefined, "warning");
           return;
         }
+        // The read can wait on the browser's permission prompt; the text belongs
+        // to the session the user asked in, never to one shown meanwhile.
+        const session = ctx.session.id;
         win.navigator.clipboard
           .readText()
           .then((text) => {
+            if (session !== null && ctx.session.id !== session) {
+              ctx.toast("Paste cancelled", undefined, "warning");
+              return;
+            }
             ctx.paste(text);
           })
           .catch(() => {
