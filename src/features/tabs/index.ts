@@ -2528,7 +2528,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             if (!isFull(refused)) {
               return;
             }
-            await removeTabs(closing, keyboardHeld);
+            await removeTabs(closing, keyboardHeld, true);
             if (!tornDown() && model.sessions.size === 0) {
               await create(null, "freed");
             }
@@ -2540,12 +2540,21 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
 
       // One removal from the strip for the whole set, then each close on the server. A
       // terminal the server could not close comes back.
-      async function removeTabs(closing: readonly string[], keyboardHeld: boolean): Promise<void> {
+      async function removeTabs(
+        closing: readonly string[],
+        keyboardHeld: boolean,
+        refilled = false,
+      ): Promise<void> {
         // Emptying a pane makes it inert, which drops a keyboard it held to the
         // body before the view moves; the keyboard follows the view instead.
         const typing = ctx.shell.split.isOpen() && closing.some(isShown) && keyboardInPaneInput();
         userInput((m) =>
-          sessionsRemoved(m, closing, { by: "user", keyboardHeld, typing }, win.Date.now()),
+          sessionsRemoved(
+            m,
+            closing,
+            { by: "user", keyboardHeld, typing, refilled },
+            win.Date.now(),
+          ),
         );
         // The person asked for these closes, so every DELETE still goes out past a
         // teardown.

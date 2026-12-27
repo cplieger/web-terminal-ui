@@ -152,6 +152,9 @@ const fetchMock = vi.fn((url: string | URL, init?: RequestInit) => {
     );
   }
   if (method === "DELETE") {
+    if (server.deleteStatus === 204) {
+      server.list = (server.list as { id: string }[]).filter((s) => !path.endsWith(`/${s.id}`));
+    }
     return Promise.resolve(
       jsonResponse(
         server.deleteStatus === 204 ? null : server.deleteErrorBody,
@@ -694,7 +697,9 @@ describe("tabs: closing one tab", () => {
     await vi.waitFor(() => {
       expect(labels(root)).toEqual(["fresh"]);
     });
+    await new Promise((r) => setTimeout(r, 400)); // past a retry: nobody else opens one for the empty strip
     expect(requests()).toEqual(["POST sessions", "DELETE s1", "POST sessions", "POST sessions"]);
+    expect(labels(root)).toEqual(["fresh"]);
     expect(toastText(root)).toBe("");
   });
 
