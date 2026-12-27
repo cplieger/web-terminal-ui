@@ -695,8 +695,9 @@ describe("tabs: closing one tab", () => {
     expect(toastText(root)).toBe("");
   });
 
-  it("closes all tabs of a full server, one of them ahead of the fresh one", async () => {
+  it("closes all tabs of a full server, the last of them after the fresh one", async () => {
     vi.stubGlobal("confirm", () => true);
+    server.list.push({ id: "s3", title: "three", createdAt: "3", status: "idle" });
     const root = document.createElement("div");
     await mount(root);
     fullServer();
@@ -707,12 +708,50 @@ describe("tabs: closing one tab", () => {
       expect(requests()).toEqual([
         "POST sessions",
         "DELETE s1",
-        "POST sessions",
-        "POST sessions",
         "DELETE s2",
+        "POST sessions",
+        "POST sessions",
+        "DELETE s3",
       ]);
     });
     expect(labels(root)).toEqual(["fresh"]);
+    expect(toastText(root)).toBe("");
+  });
+
+  it("a new tab asked for while the only one closes waits for the room it makes", async () => {
+    server.list = [{ id: "s1", title: "one", createdAt: "1", status: "idle" }];
+    const root = document.createElement("div");
+    await mount(root);
+    fullServer();
+    const answer = fetchMock.getMockImplementation()!;
+    let deleted: () => void = () => undefined;
+    let refuse: () => void = () => undefined;
+    let posts = 0;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method === "DELETE") {
+        await new Promise<void>((resolve) => (deleted = resolve));
+      } else if (init?.method === "POST" && ++posts === 2) {
+        await new Promise<void>((resolve) => (refuse = resolve));
+      }
+      return answer(url, init);
+    });
+    fetchMock.mockClear();
+
+    item(openMenu(root, 0), "Close")?.click();
+    await vi.waitFor(() => {
+      expect(requests()).toEqual(["POST sessions", "DELETE s1"]);
+    });
+    root.querySelector<HTMLElement>(".wt-tab-new")?.click();
+    await vi.waitFor(() => {
+      expect(posts).toBe(2);
+    });
+    // The close goes on, joins the open create, and that one is refused after all.
+    deleted();
+    await tick();
+    refuse();
+    await vi.waitFor(() => {
+      expect(labels(root)).toEqual(["fresh"]);
+    });
     expect(toastText(root)).toBe("");
   });
 

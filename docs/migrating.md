@@ -46,14 +46,14 @@ From v9.1.0-dev.23 the split-view divider is built on `@cplieger/ui/splitter`, w
 
 ## `@cplieger/ui` is a required peer, and import maps map `@cplieger/ui/link`
 
-`peerDependencies` gains `@cplieger/ui` at `~1.3.0-dev.106`, and the engine peer is `^6.6.0-dev.126`, up from `^6.5.0` in v9.0.0. The engine's renderer imports `@cplieger/ui/link` from that release, so a page that loads its modules through an import map fails to load without an entry for it. The [scaffold](../scaffold/index.html) and [Setting up the host page](host-page.md) carry the entry.
+`peerDependencies` gains `@cplieger/ui` at `~1.3.0-dev.110`, and the engine peer is `^6.6.0-dev.126`, up from `^6.5.0` in v9.0.0. The engine's renderer imports `@cplieger/ui/link` from that release, so a page that loads its modules through an import map fails to load without an entry for it. The [scaffold](../scaffold/index.html) and [Setting up the host page](host-page.md) carry the entry.
 
 1. In `package.json`, raise this package and the engine and add the peer in the same change:
 
    ```json
    "@cplieger/web-terminal-ui": "^9.1.0-dev.20",
    "@cplieger/web-terminal-engine": "^6.6.0-dev.126",
-   "@cplieger/ui": "~1.3.0-dev.106"
+   "@cplieger/ui": "~1.3.0-dev.110"
    ```
 
    A JSR install raises the engine to `^6.6.0-dev.126` and adds no `@cplieger/ui` entry, because the engine's `jsr.json` maps it.

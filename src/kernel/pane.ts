@@ -193,6 +193,8 @@ export interface PaneServices {
   pressedInsideShell(): boolean;
   /** This pane's base title (the served `<title>`, or its program's OSC 0/2). */
   titleBase(text: string): void;
+  /** `TerminalHandle.setShown`'s last word as this pane is built. */
+  shown(): boolean;
   readonly loading: PaneLoading;
   onSessionEnded(): void;
   /** This pane's tabpanel half of the ARIA seam, as soon as the panel exists. */
@@ -576,7 +578,7 @@ function buildPaneInto(
   let connectionInitiated = false;
   let failed = false;
   let hidden = false;
-  let shown = true;
+  let shown = services.shown();
   let rootReleased = false;
 
   let firstFrameRendered = false;
@@ -738,7 +740,11 @@ function buildPaneInto(
     engine.dispose();
   });
   services.registerConnection(engine.connection);
-  engine.renderer.updateFontMetrics();
+  if (shown) {
+    engine.renderer.updateFontMetrics();
+  } else {
+    engine.renderer.setShown?.(false);
+  }
   acquire(engine.modes.subscribe(updateMousePointer));
   updateMousePointer();
 
@@ -1614,8 +1620,10 @@ function buildPaneInto(
     held.drain();
   }
 
-  engine.renderer.updateFontMetrics();
-  composition.positionCompositionView();
+  if (shown) {
+    engine.renderer.updateFontMetrics();
+    composition.positionCompositionView();
+  }
   if (!services.managed) {
     // A single unmanaged pane has no feature to own its store, so the shell
     // hydrates the renderer's implicit one here, before connect(), because the
@@ -1661,7 +1669,7 @@ function buildPaneInto(
     notifySwitch: performSwitch,
     clearActiveSession,
     announceSize() {
-      if (!destroyed && fontsLoaded) {
+      if (!destroyed && fontsLoaded && shown) {
         engine.connection.sendResize();
       }
     },

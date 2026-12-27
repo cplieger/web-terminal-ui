@@ -145,10 +145,15 @@ it("builds the same terminal subtree under a shell root as on the consumer's roo
 it("a pane that is built while the terminal is off the screen rests from the start", async () => {
   const { term } = await mount({ split: true });
   term.setShown(false);
+  fake.connection.sendResize.mockClear();
   expect(term.split?.open()).toBe(true);
   await tick();
   const calls = fake.engines.map((e) => e.renderer.setShown.mock.calls);
   expect(calls).toEqual([[[false]], [[false]]]);
+  expect(fake.engines[1]?.renderer.updateFontMetrics).not.toHaveBeenCalled();
+  for (const e of fake.engines) {
+    expect(e.connection.sendResize).not.toHaveBeenCalled();
+  }
   term.setShown(true);
   expect(fake.engines.map((e) => e.renderer.setShown.mock.lastCall)).toEqual([[true], [true]]);
 });

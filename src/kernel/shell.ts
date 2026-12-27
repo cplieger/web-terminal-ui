@@ -936,6 +936,7 @@ function createShellInto(
         slot.baseTitle = text;
         paintTitle();
       },
+      shown: () => shown,
       loading: {
         reason: (message) => loadingStatus.reason(message),
         firstFrame: dismissLoadingOverlay,
@@ -1015,9 +1016,6 @@ function createShellInto(
   function buildKernel(slot: Slot): PaneKernel {
     const kernel = buildPane(slot.root, paneOpts, servicesFor(slot));
     slot.kernel = kernel;
-    if (!shown) {
-      kernel.setShown(false);
-    }
     held.push(() => {
       kernel.cleanupRuntime();
     });
