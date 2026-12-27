@@ -747,6 +747,13 @@ export function createFailed(m: TabsModel): TabsModel {
   return finish(d);
 }
 
+/** The server kept a session the person closed: its next record shows it again. */
+export function closeFailed(m: TabsModel, id: string): TabsModel {
+  const d = draft(m);
+  d.tombstones.delete(id);
+  return finish(d);
+}
+
 /** The commit's request of a resync; an owed one becomes the resync's own hold. */
 function resyncRequested(m: TabsModel): TabsModel {
   const d = draft(m);

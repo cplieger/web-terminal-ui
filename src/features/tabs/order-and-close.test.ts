@@ -695,7 +695,7 @@ describe("tabs: closing one tab", () => {
     expect(toastText(root)).toBe("");
   });
 
-  it("closes all tabs of a full server, the last of them after the fresh one", async () => {
+  it("closes all tabs of a full server first, and then opens the fresh one", async () => {
     vi.stubGlobal("confirm", () => true);
     server.list.push({ id: "s3", title: "three", createdAt: "3", status: "idle" });
     const root = document.createElement("div");
@@ -709,12 +709,14 @@ describe("tabs: closing one tab", () => {
         "POST sessions",
         "DELETE s1",
         "DELETE s2",
-        "POST sessions",
-        "POST sessions",
         "DELETE s3",
+        "POST sessions",
+        "POST sessions",
       ]);
     });
-    expect(labels(root)).toEqual(["fresh"]);
+    await vi.waitFor(() => {
+      expect(labels(root)).toEqual(["fresh"]);
+    });
     expect(toastText(root)).toBe("");
   });
 
@@ -753,6 +755,33 @@ describe("tabs: closing one tab", () => {
       expect(labels(root)).toEqual(["fresh"]);
     });
     expect(toastText(root)).toBe("");
+  });
+
+  it("shows the only tab of a full server again when the server could not close it", async () => {
+    server.list = [{ id: "s1", title: "one", createdAt: "1", status: "idle" }];
+    server.deleteStatus = 500;
+    const root = document.createElement("div");
+    await mount(root);
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) =>
+      init?.method === "POST"
+        ? Promise.resolve(jsonResponse({ code: "session_limit", message: "full" }, 409))
+        : answer(url, init),
+    );
+    onTestFinished(() => {
+      fetchMock.mockImplementation(answer);
+    });
+    const now = vi.spyOn(Date, "now");
+
+    item(openMenu(root, 0), "Close")?.click();
+    await vi.waitFor(() => {
+      expect(toastText(root)).toContain("Could not close the terminal on the server");
+    });
+    now.mockReturnValue(Date.now() + 60_000); // the room never comes
+    await vi.waitFor(() => {
+      expect(labels(root)).toEqual(["one"]);
+    });
+    now.mockRestore();
   });
 
   it("keeps the last tab when its replacement cannot be spawned", async () => {

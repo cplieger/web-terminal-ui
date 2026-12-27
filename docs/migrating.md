@@ -4,6 +4,14 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each section below names one change a consumer has to act on, newest first, and lists the edits in the order to make them. The sections cover every such change since the last stable release, v9.0.0. The engine's own changes, for code that calls `@cplieger/web-terminal-engine` directly and for the server's Go module, are in the engine's [migrating guide](https://github.com/cplieger/web-terminal-engine/blob/dev/docs/migrating.md).
 
+## The terminal's handle has `setShown`
+
+`TerminalHandle` gains `setShown(shown)`, and the engine peer is `^6.6.0-dev.126`.
+
+1. In `package.json`, raise the engine in the same change as this package.
+2. A page that puts the terminal in a panel it closes calls `setShown(false)` before the panel closes and `setShown(true)` once it is open again. A page that never hides the terminal does nothing.
+3. An object of your own that is typed as `TerminalHandle`, such as a fake in a test, needs the new method.
+
 ## The split divider runs on `@cplieger/ui/splitter`
 
 From v9.1.0-dev.23 the split-view divider is built on `@cplieger/ui/splitter`, which `@cplieger/ui` first ships in 1.3.0-dev.110. The terminal imports it statically, so every page that loads this package must resolve that specifier, whether or not it passes `split: true`. The [scaffold](../scaffold/index.html) and [Setting up the host page](host-page.md) carry the new entry.
