@@ -159,7 +159,8 @@ export interface TabsApi {
    *  on the other side; with no other tab, one is created and the split opens
    *  once it exists. A tab the other pane shows trades places with the one on
    *  that side; any other tab there becomes ordinary. In an open split, a tab
-   *  already shown on that side changes nothing. False when refused: an unknown
+   *  already shown on that side moves nothing, and a start failure learned
+   *  later no longer takes that pane from it. False when refused: an unknown
    *  id, an invalid side, or a split the pane row is too narrow to open. */
   snap(id: string, side: PaneSide): boolean;
   /** The current tabs, first-to-last by creation; `active` marks a tab a pane

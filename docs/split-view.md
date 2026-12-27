@@ -30,7 +30,7 @@ A snapped tab shows on the named side, and its pane is selected. When the snap o
 
 With a single tab, a snap that opens the split creates a new tab for the other pane, and the split opens once that tab exists. A failed create leaves the single view as it was.
 
-In an open split, a tab the other pane shows trades places with the tab on the named side, so both stay on screen. Into an empty pane, the tab moves without displacing another tab. Any other tab on the named side becomes an ordinary tab. Snapping a tab onto the side that already shows it changes nothing.
+In an open split, a tab the other pane shows trades places with the tab on the named side, so both stay on screen. Into an empty pane, the tab moves without displacing another tab. Any other tab on the named side becomes an ordinary tab. Snapping a tab onto the side that already shows it moves nothing, but a start failure the page learns later no longer takes that pane from the tab.
 
 ### Dragging a tab
 

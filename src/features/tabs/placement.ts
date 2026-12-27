@@ -1259,6 +1259,10 @@ interface Rule {
 
 const NOOP: Rule = { persist: false, moved: null, form: null };
 
+// A rule that changed only what a side gives back: nothing to write, move or
+// announce, yet not NOOP, so it ends a covering arrival's segment.
+const UNCOVERED: Rule = { persist: false, moved: null, form: null };
+
 /** The one-time effects an event raises when it is first folded. */
 interface Edge {
   readonly toasts: Toast[];
@@ -1714,8 +1718,23 @@ class Folder {
     }
     const opening = !this.s.open;
     const from = this.sideOf(id);
-    if ((from === side && !opening) || (opening && !this.s.fit)) {
+    if (opening && !this.s.fit) {
       return NOOP;
+    }
+    // The user's hand on the pane that already shows the tab binds the tab
+    // there: the session an arrival took that pane from no longer gets it back,
+    // and an arrival the other side gives back no longer moves onto it.
+    if (from === side && !opening) {
+      const o = otherSide(side);
+      const onto = this.s.covered[o];
+      if (this.s.covered[side] === undefined && onto?.other !== id) {
+        return NOOP;
+      }
+      this.uncover(side);
+      if (onto !== undefined && onto.other === id) {
+        this.s.covered[o] = { ...onto, other: null };
+      }
+      return UNCOVERED;
     }
     if (!opening && !this.usable(side)) {
       return NOOP;
