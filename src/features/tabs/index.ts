@@ -55,6 +55,7 @@ import {
   commitStep,
   createBegan,
   closeFailed,
+  refillFailed,
   createFailed,
   createModel,
   dragChanged,
@@ -2524,13 +2525,20 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           [...model.sessions.keys()].every((id) => closing.includes(id));
         if (leavesNone()) {
           const refused = await create(null, "ask");
+          if (!closing.some((id) => factOf(id) !== undefined)) {
+            return; // a second press on the same close, whose first one is at work
+          }
           if (leavesNone()) {
             if (!isFull(refused)) {
               return;
             }
-            const closed = await removeTabs(closing, keyboardHeld, true);
-            if (closed && !tornDown() && model.sessions.size === 0) {
+            await removeTabs(closing, keyboardHeld, true);
+            if (!tornDown() && model.sessions.size === 0) {
               await create(null, "freed");
+            }
+            const left = [...model.sessions.keys()];
+            if (!tornDown() && left.length > 0 && !left.some(isShown)) {
+              serverInput(refillFailed);
             }
             return;
           }
@@ -2539,12 +2547,12 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       }
 
       // One removal from the strip for the whole set, then each close on the server. A
-      // terminal the server could not close comes back; false says that there is one.
+      // terminal the server could not close comes back.
       async function removeTabs(
         closing: readonly string[],
         keyboardHeld: boolean,
         refilled = false,
-      ): Promise<boolean> {
+      ): Promise<void> {
         // Emptying a pane makes it inert, which drops a keyboard it held to the
         // body before the view moves; the keyboard follows the view instead.
         const typing = ctx.shell.split.isOpen() && closing.some(isShown) && keyboardInPaneInput();
@@ -2579,10 +2587,9 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             }
           }
         }
-        if (failed && model.sessions.size > 0) {
+        if (failed) {
           await inReconcileSlot(reconcileNow);
         }
-        return !failed;
       }
 
       async function close_(id: string): Promise<void> {

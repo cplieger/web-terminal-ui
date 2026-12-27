@@ -812,6 +812,81 @@ describe("tabs: closing one tab", () => {
     expect(toastText(root)).toBe("Could not close a terminal on the server");
   });
 
+  it("opens one terminal when a close of a full server fails that worked after all", async () => {
+    vi.stubGlobal("confirm", () => true);
+    const root = document.createElement("div");
+    await mount(root);
+    fullServer();
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      const r = await answer(url, init);
+      return init?.method === "DELETE" && String(url).endsWith("/s1")
+        ? jsonResponse({ code: "session_close_unsaved", message: "not saved" }, 503)
+        : r;
+    });
+    fetchMock.mockClear();
+
+    item(openMenu(root, 0), "Close all")?.click();
+    await vi.waitFor(() => {
+      expect(labels(root)).toEqual(["fresh"]);
+    });
+    await new Promise((r) => setTimeout(r, 400));
+    expect(requests().slice(0, 3)).toEqual(["POST sessions", "DELETE s1", "DELETE s2"]);
+    expect(labels(root)).toEqual(["fresh"]);
+    expect(chips(root)[0]?.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("shows a terminal that another device opens while a full server's tabs close", async () => {
+    server.list = [{ id: "s1", title: "one", createdAt: "1", status: "idle" }];
+    const monitor = fakeMonitor();
+    const root = document.createElement("div");
+    await mount(root, monitor.feature);
+    fullServer();
+    const answer = fetchMock.getMockImplementation()!;
+    let deleted: () => void = () => undefined;
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method === "DELETE") {
+        await new Promise<void>((resolve) => (deleted = resolve));
+      }
+      return answer(url, init);
+    });
+    fetchMock.mockClear();
+
+    item(openMenu(root, 0), "Close")?.click();
+    await vi.waitFor(() => {
+      expect(requests()).toEqual(["POST sessions", "DELETE s1"]);
+    });
+    const theirs = { id: "s9", title: "theirs", createdAt: "9", status: "idle" };
+    server.list.push(theirs);
+    monitor.emit(theirs);
+    await tick();
+    deleted();
+    await vi.waitFor(() => {
+      expect(labels(root)).toEqual(["theirs"]);
+      expect(chips(root)[0]?.getAttribute("aria-selected")).toBe("true");
+    });
+    expect(requests()).toEqual(["POST sessions", "DELETE s1"]);
+  });
+
+  it("a second press on the same close asks for nothing more", async () => {
+    server.list = [{ id: "s1", title: "one", createdAt: "1", status: "idle" }];
+    const root = document.createElement("div");
+    await mount(root);
+    fullServer();
+    fetchMock.mockClear();
+
+    const close = chips(root)[0]?.querySelector<HTMLElement>(".wt-tab-close");
+    expect(close).not.toBeNull();
+    close?.click();
+    close?.click();
+    await vi.waitFor(() => {
+      expect(labels(root)).toEqual(["fresh"]);
+    });
+    await new Promise((r) => setTimeout(r, 400));
+    expect(requests()).toEqual(["POST sessions", "DELETE s1", "POST sessions", "POST sessions"]);
+    expect(toastText(root)).toBe("");
+  });
+
   it("keeps the last tab when its replacement cannot be spawned", async () => {
     // create() adds nothing and toasts on failure, so dropping the old tab anyway
     // would strand the user on an empty strip with no way back.
