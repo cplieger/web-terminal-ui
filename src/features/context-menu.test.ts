@@ -8,9 +8,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
 import type {} from "@vitest/browser-playwright";
-import { cdp } from "vitest/browser";
+import { cdp, userEvent } from "vitest/browser";
 import { contextMenu } from "./context-menu.js";
 import { mountTerminal } from "../test-helpers/mount.js";
+import { shippedBundle } from "../test-helpers/stylesheet.js";
 import type {
   ModeReaders,
   RenderHandle,
@@ -1245,5 +1246,144 @@ describe("contextMenu — returning the keyboard without moving the page", () =>
     paste?.click();
 
     expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The menu as a user meets it, with the shipped stylesheet loaded, so "shown"
+// and every box read here are what a page shows, whatever element state
+// carries them.
+// ---------------------------------------------------------------------------
+
+describe("contextMenu — as a user meets it", () => {
+  let sheet: HTMLStyleElement;
+  beforeEach(() => {
+    sheet = document.createElement("style");
+    sheet.textContent = shippedBundle("MANIFEST.single");
+    document.head.append(sheet);
+  });
+  afterEach(() => {
+    sheet.remove();
+  });
+
+  const shownIn = (root: HTMLElement): boolean => menuIn(root)?.checkVisibility() ?? false;
+  const boxIn = (root: HTMLElement): DOMRect => {
+    const menu = menuIn(root);
+    if (!menu) {
+      throw new Error("no menu");
+    }
+    return menu.getBoundingClientRect();
+  };
+  const rightClickAt = (surface: HTMLElement, x: number, y: number): void => {
+    surface.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: x, clientY: y }),
+    );
+  };
+
+  it("opens at the pointer of a right-click", async () => {
+    const { root, surface } = await mount();
+
+    rightClickAt(surface, 300, 120);
+
+    expect(shownIn(root)).toBe(true);
+    expect(boxIn(root).left).toBeCloseTo(300, 0);
+    expect(boxIn(root).top).toBeCloseTo(120, 0);
+  });
+
+  it("flips above the press point near the bottom of the window", async () => {
+    const { root, surface } = await mount();
+    const y = window.innerHeight - 20;
+
+    rightClickAt(surface, 200, y);
+
+    expect(boxIn(root).bottom).toBeLessThanOrEqual(y - 16);
+    expect(boxIn(root).top).toBeGreaterThanOrEqual(8);
+  });
+
+  it("stays above an on-screen keyboard, inside what the visual viewport shows", async () => {
+    // A 400px visual viewport: the keyboard covers the rest of the 720px window.
+    // An EventTarget, since the kernel listens to the visual viewport's resizes.
+    vi.stubGlobal(
+      "visualViewport",
+      Object.assign(new EventTarget(), { offsetLeft: 0, offsetTop: 0, width: 1280, height: 400 }),
+    );
+    const { root, surface } = await mount();
+
+    rightClickAt(surface, 1270, 390);
+
+    const r = boxIn(root);
+    expect(r.bottom).toBeLessThanOrEqual(390 - 16);
+    expect(r.top).toBeGreaterThanOrEqual(8);
+    expect(r.right).toBeLessThan(1280 - 7); // 8px in, less a placement rounded to whole pixels
+  });
+
+  it("opens on a touch long press, and its own release neither dismisses it nor runs an item", async () => {
+    // The release of a long press emits a click at the press point once the
+    // finger lifts, however long it was held.
+    const { root, surface } = await mount();
+    const at = { x: 30, y: 40 };
+    surface.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        pointerType: "touch",
+        bubbles: true,
+        clientX: 30,
+        clientY: 40,
+      }),
+    );
+    longPress(surface, at, 5000);
+    expect(shownIn(root)).toBe(true);
+
+    surface.dispatchEvent(
+      new PointerEvent("pointerup", {
+        pointerType: "touch",
+        bubbles: true,
+        clientX: 30,
+        clientY: 40,
+      }),
+    );
+    (document.elementFromPoint(at.x, at.y) ?? document.body).dispatchEvent(
+      new MouseEvent("click", { bubbles: true, cancelable: true, clientX: at.x, clientY: at.y }),
+    );
+
+    expect(shownIn(root)).toBe(true);
+    expect(pasteSpy).not.toHaveBeenCalled();
+  });
+
+  it("moves through its items with the arrow keys and runs the one Enter lands on", async () => {
+    // Opening focuses the first item (Select All), so one step lands on Paste.
+    const { root, surface } = await mount();
+    root.querySelector<HTMLTextAreaElement>(".term-input")?.focus();
+    rightClickAt(surface, 200, 100);
+
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+
+    expect(pasteSpy).toHaveBeenCalledTimes(1);
+    expect(shownIn(root)).toBe(false);
+  });
+
+  it("closes on Escape and gives focus back to what had it", async () => {
+    const { root, surface } = await mount();
+    const input = root.querySelector<HTMLTextAreaElement>(".term-input");
+    input?.focus();
+    rightClickAt(surface, 200, 100);
+    expect(shownIn(root)).toBe(true);
+
+    await userEvent.keyboard("{Escape}");
+
+    expect(shownIn(root)).toBe(false);
+    expect(document.activeElement).toBe(input);
+    expect(sendBinary).not.toHaveBeenCalled();
+  });
+
+  it("is a menu of menu items", async () => {
+    const { root, surface } = await mount();
+
+    rightClickAt(surface, 200, 100);
+
+    expect(menuIn(root)?.getAttribute("role")).toBe("menu");
+    const roles = [...(menuIn(root)?.querySelectorAll("button") ?? [])].map((b) =>
+      b.getAttribute("role"),
+    );
+    expect(roles).toEqual(["menuitem", "menuitem"]);
   });
 });
