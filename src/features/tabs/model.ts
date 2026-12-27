@@ -523,6 +523,7 @@ export const SESSION_ERROR_CODES = {
   session_layout_stale: true,
   session_layout_invalid: true,
   session_restoring: true,
+  session_limit: true,
   session_shutting_down: true,
   session_close_unsaved: true,
   session_events_full: true,

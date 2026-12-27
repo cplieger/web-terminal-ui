@@ -262,6 +262,7 @@ function isRefusal(err: unknown): err is SessionAPIError {
 const ERROR_WORDING: Partial<Record<SessionErrorCode, string>> = {
   session_restoring: "Restoring sessions",
   session_shutting_down: "Server is shutting down",
+  session_limit: "Too many are open, so close one first",
   cross_origin_refused: "Server does not accept changes from this page's address",
 };
 

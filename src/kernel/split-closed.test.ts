@@ -142,6 +142,17 @@ it("builds the same terminal subtree under a shell root as on the consumer's roo
   expect(shape(split.pane)).toEqual(reference);
 });
 
+it("a pane that is built while the terminal is off the screen rests from the start", async () => {
+  const { term } = await mount({ split: true });
+  term.setShown(false);
+  expect(term.split?.open()).toBe(true);
+  await tick();
+  const calls = fake.engines.map((e) => e.renderer.setShown.mock.calls);
+  expect(calls).toEqual([[[false]], [[false]]]);
+  term.setShown(true);
+  expect(fake.engines.map((e) => e.renderer.setShown.mock.lastCall)).toEqual([[true], [true]]);
+});
+
 describe.each(TOPOLOGIES)("$name", ({ opts }) => {
   it("builds the pane's engine from the consumer's options", async () => {
     await mount(opts);
@@ -174,6 +185,33 @@ describe.each(TOPOLOGIES)("$name", ({ opts }) => {
     term.focus();
     expect(document.activeElement).toBe(textarea);
     expect(pane.querySelector(".term")?.classList.contains("focus")).toBe(true);
+  });
+
+  it("rests while the host says it is off the screen, and sends its size once it is back", async () => {
+    const { term } = await mount(opts);
+    await vi.waitFor(() => {
+      expect(fake.callbacks().initialSize?.()).toEqual({ cols: 80, rows: 24 });
+    });
+
+    term.setShown(false);
+    term.setShown(false); // said twice, passed on once
+    expect(fake.renderer.setShown.mock.calls).toEqual([[false]]);
+    // A socket that opens now asks for no size: an element out of the layout has none.
+    fake.renderer.updateFontMetrics.mockClear();
+    expect(fake.callbacks().initialSize?.()).toBeNull();
+    expect(fake.renderer.updateFontMetrics).not.toHaveBeenCalled();
+
+    fake.connection.sendResize.mockClear();
+    fake.connection.sendResize.mockImplementation(() => {
+      // The renderer is back before it is measured.
+      expect(fake.renderer.setShown.mock.calls).toEqual([[false], [true]]);
+    });
+    term.setShown(true);
+    expect(fake.connection.sendResize).toHaveBeenCalledTimes(1);
+
+    term.destroy();
+    term.setShown(false);
+    expect(fake.renderer.setShown).toHaveBeenCalledTimes(2);
   });
 
   it("a program's title becomes the document title", async () => {

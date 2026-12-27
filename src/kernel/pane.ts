@@ -253,6 +253,8 @@ export interface PaneKernel extends PaneHandle {
    *  from the moment the split closes rather than from the class the display
    *  gets when the closing transition ends. */
   setHidden(value: boolean): void;
+  /** `TerminalHandle.setShown` for this pane. */
+  setShown(value: boolean): void;
   /** The shell is about to slide this pane's box: nothing it measures from now
    *  until its viewport settles after the returned release is final, and the
    *  settle sends the size. Live panes only: a failed pane is torn down before
@@ -574,6 +576,7 @@ function buildPaneInto(
   let connectionInitiated = false;
   let failed = false;
   let hidden = false;
+  let shown = true;
   let rootReleased = false;
 
   let firstFrameRendered = false;
@@ -603,9 +606,10 @@ function buildPaneInto(
     termWrap.classList.toggle("wt-mouse-app", engine.modes.getMouseMode() !== 0);
   }
   function measurableSize(): GridSize | null {
-    // A pane hidden by a closed split is `display: none`: the cell width it would
+    // A pane hidden by a closed split, or in a closed panel of the host, can be
+    // `display: none`: the cell width it would
     // measure is 0, and the first render after a reveal would lay out on it.
-    if (!fontsLoaded || hidden || viewport.isInTransition()) {
+    if (!fontsLoaded || hidden || !shown || viewport.isInTransition()) {
       return null;
     }
     engine.renderer.updateFontMetrics();
@@ -1725,6 +1729,16 @@ function buildPaneInto(
     },
     setHidden(value) {
       hidden = value;
+    },
+    setShown(value) {
+      shown = value;
+      if (destroyed) {
+        return;
+      }
+      engine.renderer.setShown?.(value);
+      if (value) {
+        announce();
+      }
     },
     holdGeometry() {
       return viewport.hold();

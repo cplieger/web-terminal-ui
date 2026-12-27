@@ -358,6 +358,8 @@ function createShellInto(
   let selectedSide: PaneSide = "left";
   const selectionListeners = new Set<(side: PaneSide) => void>();
   const panesListeners = new Set<() => void>();
+  // `TerminalHandle.setShown`'s last word, for a pane built while it says no.
+  let shown = true;
   let closing: ClosingTransition | null = null;
   let opening: Slide | null = null;
   held.push(() => {
@@ -1013,6 +1015,9 @@ function createShellInto(
   function buildKernel(slot: Slot): PaneKernel {
     const kernel = buildPane(slot.root, paneOpts, servicesFor(slot));
     slot.kernel = kernel;
+    if (!shown) {
+      kernel.setShown(false);
+    }
     held.push(() => {
       kernel.cleanupRuntime();
     });
@@ -1532,16 +1537,16 @@ function createShellInto(
     if (outcome.status === "aborted" || owner === undefined || isDestroyed()) {
       return;
     }
-    let shown = false;
+    let placed = false;
     try {
       if (owner.sessionOwner !== undefined) {
         const resolved = await owner.sessionOwner.resolveInitialSession();
         if (resolved && !isDestroyed()) {
           primaryKernel.notifySwitch(resolved);
-          shown = true;
+          placed = true;
         }
       } else if (owner.paneLayoutOwner !== undefined) {
-        shown = await owner.paneLayoutOwner.resolveInitialLayout();
+        placed = await owner.paneLayoutOwner.resolveInitialLayout();
       }
     } catch (err) {
       reportError(owner.name, err);
@@ -1549,7 +1554,7 @@ function createShellInto(
     if (isDestroyed()) {
       return;
     }
-    if (!shown && !builtPanes().some((p) => p.connectionInitiated())) {
+    if (!placed && !builtPanes().some((p) => p.connectionInitiated())) {
       dismissLoadingOverlay();
     }
   });
@@ -1566,6 +1571,15 @@ function createShellInto(
     },
     reattach() {
       selectedPane().reattach();
+    },
+    setShown(value) {
+      if (value === shown) {
+        return;
+      }
+      shown = value;
+      for (const p of builtPanes()) {
+        p.setShown(value);
+      }
     },
     destroy() {
       if (rootReleased) {
