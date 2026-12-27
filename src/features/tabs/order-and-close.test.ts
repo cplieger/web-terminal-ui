@@ -783,8 +783,33 @@ describe("tabs: closing one tab", () => {
       expect(toastText(root)).toBe("Could not close the terminal on the server");
       expect(labels(root)).toEqual(["one"]);
     });
-    await tick();
+    // Not only in the strip: it is shown again, and nothing else is opened.
+    expect(chips(root)[0]?.getAttribute("aria-selected")).toBe("true");
+    await new Promise((r) => setTimeout(r, 400));
     expect(requests()).toEqual(["POST sessions", "DELETE s1"]);
+  });
+
+  it("closes what it can of a full server, and shows the terminal that is still there", async () => {
+    vi.stubGlobal("confirm", () => true);
+    const root = document.createElement("div");
+    await mount(root);
+    fullServer();
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, init) =>
+      init?.method === "DELETE" && String(url).endsWith("/s1")
+        ? Promise.resolve(jsonResponse({ error: "gone wrong" }, 500))
+        : answer(url, init),
+    );
+    fetchMock.mockClear();
+
+    item(openMenu(root, 0), "Close all")?.click();
+    await vi.waitFor(() => {
+      expect(labels(root)).toEqual(["one"]);
+      expect(chips(root)[0]?.getAttribute("aria-selected")).toBe("true");
+    });
+    await new Promise((r) => setTimeout(r, 400));
+    expect(requests()).toEqual(["POST sessions", "DELETE s1", "DELETE s2"]);
+    expect(toastText(root)).toBe("Could not close a terminal on the server");
   });
 
   it("keeps the last tab when its replacement cannot be spawned", async () => {

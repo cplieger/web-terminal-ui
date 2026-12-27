@@ -2528,8 +2528,8 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             if (!isFull(refused)) {
               return;
             }
-            await removeTabs(closing, keyboardHeld, true);
-            if (!tornDown() && model.sessions.size === 0) {
+            const closed = await removeTabs(closing, keyboardHeld, true);
+            if (closed && !tornDown() && model.sessions.size === 0) {
               await create(null, "freed");
             }
             return;
@@ -2539,12 +2539,12 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       }
 
       // One removal from the strip for the whole set, then each close on the server. A
-      // terminal the server could not close comes back.
+      // terminal the server could not close comes back; false says that there is one.
       async function removeTabs(
         closing: readonly string[],
         keyboardHeld: boolean,
         refilled = false,
-      ): Promise<void> {
+      ): Promise<boolean> {
         // Emptying a pane makes it inert, which drops a keyboard it held to the
         // body before the view moves; the keyboard follows the view instead.
         const typing = ctx.shell.split.isOpen() && closing.some(isShown) && keyboardInPaneInput();
@@ -2579,9 +2579,10 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             }
           }
         }
-        if (failed) {
+        if (failed && model.sessions.size > 0) {
           await inReconcileSlot(reconcileNow);
         }
+        return !failed;
       }
 
       async function close_(id: string): Promise<void> {

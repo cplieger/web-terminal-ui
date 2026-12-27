@@ -760,10 +760,14 @@ export function createFailed(m: TabsModel): TabsModel {
   return finish(d);
 }
 
-/** The server kept a session the person closed: its next record shows it again. */
+/** The server kept a session the person closed: its next record shows it again. An
+ *  emptied strip owes the resync it was spared (`refilled`), which places it too. */
 export function closeFailed(m: TabsModel, id: string): TabsModel {
   const d = draft(m);
   d.tombstones.delete(id);
+  if (d.sessions.size === 0 && d.resyncOwed === null) {
+    d.resyncOwed = { at: tick(d), ids: [] };
+  }
   return finish(d);
 }
 
