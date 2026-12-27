@@ -5,7 +5,7 @@
 // browser. The setup idioms (real kernel, stubbed fetch, a fake activityMonitor
 // for the status stream) are index.test.ts's.
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from "vitest";
 import type { SessionStatus } from "@cplieger/web-terminal-engine";
 import { tabs } from "./index.js";
 import { mountTerminal } from "../../test-helpers/mount.js";
@@ -656,6 +656,64 @@ describe("tabs: closing one tab", () => {
       .filter((m) => m === "POST" || m === "DELETE");
     expect(order).toEqual(["POST", "DELETE"]);
     expect(labels(root)).toEqual(["fresh"]);
+  });
+
+  // At its limit the server refuses the replacement until a closed session's
+  // processes are gone, one refusal after the DELETE here.
+  function fullServer(): void {
+    const answer = fetchMock.getMockImplementation()!;
+    let refusals = Infinity;
+    fetchMock.mockImplementation((url, init) => {
+      if (init?.method === "DELETE") {
+        refusals = Math.min(refusals, 1);
+      } else if (init?.method === "POST" && refusals-- > 0) {
+        return Promise.resolve(jsonResponse({ code: "session_limit", message: "full" }, 409));
+      }
+      return answer(url, init);
+    });
+    onTestFinished(() => {
+      fetchMock.mockImplementation(answer);
+    });
+  }
+  const requests = (): string[] =>
+    fetchMock.mock.calls
+      .map((c) => `${c[1]?.method ?? "GET"} ${String(c[0]).split("/").at(-1) ?? ""}`)
+      .filter((r) => r.startsWith("POST") || r.startsWith("DELETE"));
+
+  it("closes the only tab of a full server first, and then opens the fresh one", async () => {
+    server.list = [{ id: "s1", title: "one", createdAt: "1", status: "idle" }];
+    const root = document.createElement("div");
+    await mount(root);
+    fullServer();
+    fetchMock.mockClear();
+
+    item(openMenu(root, 0), "Close")?.click();
+    await vi.waitFor(() => {
+      expect(labels(root)).toEqual(["fresh"]);
+    });
+    expect(requests()).toEqual(["POST sessions", "DELETE s1", "POST sessions", "POST sessions"]);
+    expect(toastText(root)).toBe("");
+  });
+
+  it("closes all tabs of a full server, one of them ahead of the fresh one", async () => {
+    vi.stubGlobal("confirm", () => true);
+    const root = document.createElement("div");
+    await mount(root);
+    fullServer();
+    fetchMock.mockClear();
+
+    item(openMenu(root, 0), "Close all")?.click();
+    await vi.waitFor(() => {
+      expect(requests()).toEqual([
+        "POST sessions",
+        "DELETE s1",
+        "POST sessions",
+        "POST sessions",
+        "DELETE s2",
+      ]);
+    });
+    expect(labels(root)).toEqual(["fresh"]);
+    expect(toastText(root)).toBe("");
   });
 
   it("keeps the last tab when its replacement cannot be spawned", async () => {
