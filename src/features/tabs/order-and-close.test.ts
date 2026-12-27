@@ -558,7 +558,7 @@ describe("tabs: adopting a session from elsewhere", () => {
 // --- Closing one tab ---
 
 describe("tabs: closing one tab", () => {
-  it("still removes the tab locally and says so when the server DELETE fails", async () => {
+  it("says so when the server DELETE fails, and shows the terminal that is still there", async () => {
     server.deleteStatus = 500;
     const monitor = fakeMonitor();
     const root = document.createElement("div");
@@ -566,14 +566,17 @@ describe("tabs: closing one tab", () => {
     expect(switchButtonHidden(root)).toBe("false");
 
     item(openMenu(root, 1), "Close")?.click();
-    await until(() => toastText(root) !== "");
+    // The strip reflects the close straight away: with one tab left there is
+    // nothing to switch to, so the switch button stands down.
+    expect(labels(root)).toEqual(["one"]);
+    expect(switchButtonHidden(root)).toBe("true");
 
-    expect(chips(root)).toHaveLength(1);
+    await vi.waitFor(() => {
+      expect(labels(root)).toEqual(["one", "two"]);
+    });
     expect(toastText(root)).toBe("Could not close the terminal on the server");
     expect(surfacesOf(root).severityOf(toastText(root))).toBe("danger");
-    // The chrome reflects the drop straight away: with one tab left there is
-    // nothing to switch to, so the switch button stands down.
-    expect(switchButtonHidden(root)).toBe("true");
+    expect(switchButtonHidden(root)).toBe("false");
   });
 
   it("words a cross-origin refusal of the DELETE", async () => {
@@ -747,7 +750,12 @@ describe("tabs: closing one tab", () => {
     await vi.waitFor(() => {
       expect(posts).toBe(2);
     });
-    // The close goes on, joins the open create, and that one is refused after all.
+    // Longer than a freed place is waited for, the close goes on, joins the open create,
+    // and that one is refused after all.
+    const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+    onTestFinished(() => {
+      now.mockRestore();
+    });
     deleted();
     await tick();
     refuse();
@@ -762,26 +770,16 @@ describe("tabs: closing one tab", () => {
     server.deleteStatus = 500;
     const root = document.createElement("div");
     await mount(root);
-    const answer = fetchMock.getMockImplementation()!;
-    fetchMock.mockImplementation((url, init) =>
-      init?.method === "POST"
-        ? Promise.resolve(jsonResponse({ code: "session_limit", message: "full" }, 409))
-        : answer(url, init),
-    );
-    onTestFinished(() => {
-      fetchMock.mockImplementation(answer);
-    });
-    const now = vi.spyOn(Date, "now");
+    fullServer();
+    fetchMock.mockClear();
 
     item(openMenu(root, 0), "Close")?.click();
     await vi.waitFor(() => {
-      expect(toastText(root)).toContain("Could not close the terminal on the server");
-    });
-    now.mockReturnValue(Date.now() + 60_000); // the room never comes
-    await vi.waitFor(() => {
+      expect(toastText(root)).toBe("Could not close the terminal on the server");
       expect(labels(root)).toEqual(["one"]);
     });
-    now.mockRestore();
+    await tick();
+    expect(requests()).toEqual(["POST sessions", "DELETE s1"]);
   });
 
   it("keeps the last tab when its replacement cannot be spawned", async () => {
@@ -922,14 +920,9 @@ describe("tabs: closing many tabs", () => {
 
     expect(toastText(root)).toBe("Could not close a terminal on the server");
     expect(surfacesOf(root).severityOf(toastText(root))).toBe("danger");
-    expect(labels(root)).toEqual(["one"]);
-    // The first toast is not the end of the bulk close: closeMany still has one
-    // DELETE to await and a final "did the strip empty?" check after it. Left
-    // in flight, that continuation runs during the NEXT test — against the next
-    // test's fetch stub, where it showed up as a POST /api/sessions nobody in
-    // that test asked for.
-    await until(() => labels(root).length === 1 && toastText(root) !== "");
-    await new Promise((r) => setTimeout(r, 0));
+    await vi.waitFor(() => {
+      expect(labels(root)).toEqual(["one", "two", "three"]);
+    });
   });
 
   it("re-homes onto the first survivor when the bulk close took the active tab", async () => {

@@ -2529,9 +2529,8 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
               return;
             }
             await removeTabs(closing, keyboardHeld);
-            const empty = !tornDown() && model.sessions.size === 0;
-            if (empty && (await create(null, "freed")) !== null && !tornDown()) {
-              void reconcileOnce(); // a close that failed left its terminal there
+            if (!tornDown() && model.sessions.size === 0) {
+              await create(null, "freed");
             }
             return;
           }
@@ -2539,7 +2538,8 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         await removeTabs(closing, keyboardHeld);
       }
 
-      // One removal from the strip for the whole set, then each close on the server.
+      // One removal from the strip for the whole set, then each close on the server. A
+      // terminal the server could not close comes back.
       async function removeTabs(closing: readonly string[], keyboardHeld: boolean): Promise<void> {
         // Emptying a pane makes it inert, which drops a keyboard it held to the
         // body before the view moves; the keyboard follows the view instead.
@@ -2549,11 +2549,13 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         );
         // The person asked for these closes, so every DELETE still goes out past a
         // teardown.
+        let failed = false;
         for (const id of closing) {
           try {
             await api.close(id);
           } catch (err) {
             if (!tornDown()) {
+              failed = true;
               serverInput((m) => closeFailed(m, id));
               ctx.toast(
                 failureText(
@@ -2567,6 +2569,9 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
               );
             }
           }
+        }
+        if (failed) {
+          await inReconcileSlot(reconcileNow);
         }
       }
 
