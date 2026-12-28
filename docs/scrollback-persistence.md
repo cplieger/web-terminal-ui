@@ -127,6 +127,8 @@ A store that only writes fills up, so four mechanisms remove entries, beside `cl
 - `localScrollbackStorage` sweeps at construction and after every write. It removes expired entries first, then the oldest until the byte budget fits.
 - A rejected entry is always dropped rather than left to be read again.
 
+None of them runs when a person signs out of your application. Take the terminal down and call `clearLocalScrollback()` then, as [Security of the page](security-model.md#what-stays-in-the-browser) shows.
+
 No mechanism can promptly catch a session that disappeared while the page was closed. Nothing runs then, and no reliable event says a tab is closing for good. That case is the sweep's, which is why a byte budget exists beside the age bound.
 
 The budget is in bytes because an entry count bounds the wrong thing. At the 200-line default, a plain 80-column session is about 24 K characters and a wide colored one about 112 K. A 20-entry allowance would have permitted over 4 MiB of a 5 MiB quota. A single snapshot larger than the whole budget is refused outright, rather than evicting everything for something that still would not fit.
