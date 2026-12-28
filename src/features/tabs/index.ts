@@ -22,6 +22,7 @@ import { MENU_CLICK_SWALLOW_MS, createClickSwallow, placeMenuAt } from "../menu-
 import { centreChipLabels } from "./ink-centre.js";
 import { SWITCH_ANIMATIONS, SWITCH_CLASSES } from "./switch-anim.js";
 import { createAddressBar, type AddressBar, type RouteOrigin } from "./address-bar.js";
+import { createArrangement } from "./arrangement.js";
 import { formatTabRoute, parseTabRoute, type TabAlias } from "./route.js";
 import type {
   CueStatus,
@@ -61,7 +62,6 @@ import {
   dragChanged,
   inSight,
   layoutFor,
-  layoutStale,
   mergeList,
   mergeRecord,
   ownCreated,
@@ -406,7 +406,7 @@ async function createSessionHonouringRetry(
 }
 
 /** What a settled server answered: its sessions, its layout record (null on a
- *  404, an unreadable or a malformed record, each warned), and whether the list
+ *  404, an unreadable or a malformed record), and whether the list
  *  itself succeeded. */
 interface Settled {
   readonly sessions: SessionInfo[];
@@ -440,7 +440,6 @@ async function settleSessionSet(
   api: SessionAPIClient,
   ctx: TerminalContext,
   signal: AbortSignal,
-  warnLayout: (what: string, err?: unknown) => void,
 ): Promise<Settled> {
   const win = windowOf(ctx.shell.root.ownerDocument);
   const wait: RefusalWait = { startedAt: win.Date.now(), lastAnnouncedAt: null };
@@ -462,9 +461,6 @@ async function settleSessionSet(
     try {
       layout = await api.getLayout();
       signal.throwIfAborted();
-      if (layout === null) {
-        warnLayout("this server has no GET/PUT /api/sessions/layout route");
-      }
     } catch (err) {
       if (isRefusal(err)) {
         if (await waited(err)) {
@@ -476,7 +472,6 @@ async function settleSessionSet(
         throw err;
       }
       signal.throwIfAborted();
-      warnLayout("could not read the pane layout", err);
     }
     let sessions: SessionInfo[];
     asking ??= win.Date.now();
@@ -1030,13 +1025,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       /** The tab that receives typing: the selected pane's. */
       const selectedId = (): string | null => shownIn(ctx.shell.selected());
       const otherSide = (side: PaneSide): PaneSide => (side === "left" ? "right" : "left");
-      // The coalesced layout write: one PUT per macrotask, one in flight at a
-      // time, and a record the commit decides during the flight is sent once it
-      // lands, so an older record can never become the server's.
-      let layoutWrite: number | null = null;
-      let layoutInFlight: Promise<void> | null = null;
-      let queuedRecord: { readonly record: PaneLayout; readonly retry: boolean } | null = null;
-      let warnedLayout = false;
+      const arrangement = createArrangement(win, apiBase);
       // The page address names the shown tabs only when the terminal owns the page.
       const address: AddressBar | null =
         ctx.shell.layoutMode === "viewport"
@@ -3091,7 +3080,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         update((m) =>
           resyncSettled(m, {
             sessions: settled.sessions,
-            record: settled.layout,
+            record: arrangement.read(settled.sessions) ?? settled.layout,
             route,
             toastStale: false,
             now: win.Date.now(),
@@ -3099,13 +3088,6 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         );
         commitNow();
         userInput(ownReleased);
-      }
-      function warnLayoutOnce(what: string, err?: unknown): void {
-        if (warnedLayout) {
-          return;
-        }
-        warnedLayout = true;
-        console.warn(`web-terminal-ui: ${what}; the pane layout is not persisted`, err);
       }
       /** The fragment naming what the panes show: `""` when a shown tab has no
        *  alias, null while no pane shows a tab. */
@@ -3137,52 +3119,6 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           userInput((m) => routeIntent(m, r, origin === "deeplink"));
         }
       }
-      async function writeLayout(layout: PaneLayout, retryOnStale: boolean): Promise<void> {
-        try {
-          await api.setLayout(layout);
-        } catch (err) {
-          if (tornDown()) {
-            return;
-          }
-          if (retryOnStale && refusedWith(err, "session_layout_stale", 409)) {
-            // A side names a session the server no longer has: this client's view
-            // is behind. The rewrite is owed only once the re-list is merged, so no
-            // commit sends the row the server just refused.
-            await reconcileOnce();
-            serverInput(layoutStale);
-            return;
-          }
-          if (err instanceof SessionAPIError && err.status === 404) {
-            warnLayoutOnce("this server has no GET/PUT /api/sessions/layout route");
-            return;
-          }
-          if (!warnedLayout && errorWording(err) !== undefined) {
-            ctx.toast(failureText("Could not save the pane layout", err), undefined, "warning");
-          }
-          warnLayoutOnce("could not write the pane layout", err);
-        }
-      }
-      function flushLayout(): void {
-        const q = queuedRecord;
-        queuedRecord = null;
-        if (q === null || tornDown()) {
-          return;
-        }
-        layoutInFlight = writeLayout(q.record, q.retry).finally(() => {
-          layoutInFlight = null;
-          flushLayout();
-        });
-      }
-      function scheduleLayoutWrite(record: PaneLayout, retry: boolean): void {
-        queuedRecord = { record, retry };
-        if (layoutInFlight !== null || layoutWrite !== null) {
-          return;
-        }
-        layoutWrite = win.setTimeout(() => {
-          layoutWrite = null;
-          flushLayout();
-        }, 0);
-      }
       // Only the committed share is the record's; a drag preview and a resize
       // clamp are not. A change outside a commit is the user's drag, committed
       // in its own task: a resync a later frame holds would otherwise defer its write.
@@ -3194,9 +3130,9 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           }
           lastRatio = st.committedRatio;
           if (applying === null) {
-            userInput((m) => splitRatio(m, st.committedRatio, true));
+            userInput((m) => splitRatio(m, st.committedRatio));
           } else {
-            update((m) => splitRatio(m, st.committedRatio, false));
+            update((m) => splitRatio(m, st.committedRatio));
           }
         }),
       );
@@ -4179,7 +4115,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         update((m) =>
           bootSettled(m, {
             sessions: settled.sessions,
-            record: settled.layout,
+            record: arrangement.read(settled.sessions) ?? settled.layout,
             route,
             toastStale: address?.bootOrigin() === "deeplink",
             now: win.Date.now(),
@@ -4207,7 +4143,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // and carrying on with whatever was listed.
       async function settleOrToast(): Promise<Settled> {
         try {
-          return await settleSessionSet(api, ctx, lifetime.signal, warnLayoutOnce);
+          return await settleSessionSet(api, ctx, lifetime.signal);
         } catch (err) {
           if (tornDown()) {
             return NOTHING_SETTLED;
@@ -4423,8 +4359,8 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         // so one read writes the badge once.
         const { count, worst } = next.indicators.attention;
         attention.report({ count, icon: worst === "" ? null : cueIconName(worst) });
-        if (step.write !== null) {
-          scheduleLayoutWrite(step.write, !step.rewrite);
+        if (step.keep !== null) {
+          arrangement.keep(step.keep, (id) => factOf(id)?.alias);
         }
         // A resync's drops write no history entry; its settle replaces the entry.
         const fragment = currentFragment();
@@ -4479,10 +4415,6 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         },
         teardown() {
           live = null;
-          if (layoutWrite !== null) {
-            win.clearTimeout(layoutWrite);
-            layoutWrite = null;
-          }
           varRoot.style.removeProperty("--wt-tabbar-h");
           root.classList.remove("wt-tabbed");
           varRoot.style.removeProperty("--wt-reserve-bottom");

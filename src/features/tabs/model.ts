@@ -438,14 +438,10 @@ interface SessionAPI {
    *  re-listing and sending again, not by telling the user. A server before the
    *  route answers 404. */
   setOrder(ids: readonly string[]): Promise<void>;
-  /** The pane layout every viewer of this server shares. Null on 404, a server
-   *  before the route, against which the layout runs unpersisted; a throw on any
-   *  other non-2xx. */
+  /** The arrangement an older page wrote, for a device that has kept none. Null on
+   *  404, a server without the route; a throw on any other non-2xx. The answer is
+   *  also the host's word that its set of sessions is complete. */
   getLayout(): Promise<PaneLayout | null>;
-  /** Replace the shared pane layout. Throws on non-2xx as `setOrder` does:
-   *  `session_layout_stale`, or a 409 without an engine code, means a side names
-   *  a session that is not live. */
-  setLayout(layout: PaneLayout): Promise<void>;
   /** Acknowledge `seq` for every reader. The server keeps the higher floor and
    *  caps it at its own statusSeq, so a resolve confirms the floor reached `seq`
    *  only for a `seq` this page received. Throws a SessionAPIError on non-2xx;
@@ -467,7 +463,7 @@ export interface PaneLayout {
 }
 
 /** A record read from the wire is a claim until its shape is checked. */
-function readPaneLayout(body: unknown): PaneLayout | null {
+export function readPaneLayout(body: unknown): PaneLayout | null {
   if (typeof body !== "object" || body === null) {
     return null;
   }
@@ -700,16 +696,6 @@ export function createSessionAPI(apiBase: string, realm: SessionAPIRealm): Sessi
         throw new Error("web-terminal-ui: session layout returned a malformed body");
       }
       return layout;
-    },
-    async setLayout(layout: PaneLayout): Promise<void> {
-      const r = await request(`${apiBase}/layout`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(layout),
-      });
-      if (!r.ok) {
-        throw await sessionError("set layout", r);
-      }
     },
     async markSeen(id: string, seq: number): Promise<void> {
       const r = await request(`${apiBase}/${encodeURIComponent(id)}/seen`, {
