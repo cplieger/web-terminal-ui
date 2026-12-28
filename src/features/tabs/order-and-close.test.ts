@@ -335,10 +335,10 @@ describe("tabs: the shared tab order", () => {
       server.orderStatus = status;
       server.orderErrorBody = body;
       server.list = [
-      { id: "s1", title: "one", createdAt: "1", status: "idle", order: 0 },
-      { id: "s2", title: "two", createdAt: "2", status: "idle", order: 1 },
-    ];
-    const monitor = fakeMonitor();
+        { id: "s1", title: "one", createdAt: "1", status: "idle", order: 0 },
+        { id: "s2", title: "two", createdAt: "2", status: "idle", order: 1 },
+      ];
+      const monitor = fakeMonitor();
       const root = document.createElement("div");
       await mount(root, monitor.feature);
 
