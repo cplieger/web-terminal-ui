@@ -66,17 +66,13 @@ export function createAddressBar(win: Window, opts: AddressBarOptions): AddressB
     }
     const url = new URL(win.location.href);
     url.hash = target;
-    // What the host page keeps in its entry stays, in a new entry too: it navigated nowhere.
-    const prior: unknown = win.history.state;
-    const state = {
-      ...(typeof prior === "object" && prior !== null ? prior : {}),
-      [ENTRY_MARK]: 1,
-    };
     // An entry for a page with no addressable tab is not one worth going back to.
     if (mode === "push" && target !== current && target !== "") {
-      win.history.pushState(state, "", url);
+      win.history.pushState({ [ENTRY_MARK]: 1 }, "", url);
     } else {
-      win.history.replaceState(state, "", url);
+      const prior: unknown = win.history.state;
+      const state = typeof prior === "object" && prior !== null ? { ...prior } : {};
+      win.history.replaceState({ ...state, [ENTRY_MARK]: 1 }, "", url);
     }
     known = win.location.hash;
   }
