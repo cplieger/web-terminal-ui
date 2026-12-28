@@ -9,7 +9,7 @@ import {
   compareTabOrder,
   foldedCueStatus,
   isEndedStatus,
-  isStartFailureStatus,
+  STATUS_ENDED,
   isUnread,
   normalizeActivity,
   normalizeActivityCount,
@@ -62,11 +62,6 @@ export interface SessionFact {
   /** The stream epoch of the last stream record, 0 when none: a list requested
    *  before it is older. */
   readonly streamAt: number;
-  readonly endReason: string;
-  /** The reason the session ended before its process started ("" when unknown);
-   *  meaningful only while failAt is set. Never cleared. */
-  readonly startFailure: string;
-  readonly failAt: number | null;
   /** The server-confirmed read floor; only rises, since a lower one is an older
    *  record, never a retraction. */
   readonly seenSeq: number;
@@ -203,14 +198,6 @@ interface SplitView {
   readonly selected: PaneSide;
 }
 
-/** The session an arrival took a side from, what the other side showed then,
- *  and the side selected before the arrival. Read only by the start-failure rule. */
-interface Covered {
-  readonly id: string;
-  readonly other: string | null;
-  readonly selected: PaneSide;
-}
-
 interface Indicators {
   /** The most severe unread cue among sessions out of view, "" for none. */
   readonly switchDot: CueStatus | "";
@@ -223,7 +210,6 @@ interface PaneState {
   readonly right: string | null;
   readonly open: boolean;
   readonly selected: PaneSide;
-  readonly covered: Partial<Record<PaneSide, Covered>>;
   readonly failed: Partial<Record<PaneSide, true>>;
   readonly closes: number;
   readonly repairArmed: boolean;
@@ -233,16 +219,6 @@ interface PaneState {
   readonly tray: boolean;
 }
 
-/** The server-only events folded since an arrival covered a session, from the
- *  pane state before it, so a start failure of a covered session can re-fold
- *  them as if the failure had been known first. A user, kernel, settle or
- *  removal event ends it, unless its rule did nothing, which carries it. */
-interface Segment {
-  readonly base: PaneState;
-  readonly events: readonly FoldEvent[];
-  readonly covers: readonly string[];
-}
-
 /** The folded state, and the memo the next layoutFor call starts from. */
 export interface Layout {
   readonly strip: readonly string[];
@@ -250,7 +226,6 @@ export interface Layout {
   readonly through: number;
   readonly panes: Panes;
   readonly split: SplitView;
-  readonly covered: Partial<Record<PaneSide, Covered>>;
   /** The selected pane's sessions, newest first. */
   readonly recent: readonly string[];
   /** Sides whose pane failed and has not been torn down. */
@@ -266,7 +241,6 @@ export interface Layout {
   /** The page's visibility and the open tray as of `through`. */
   readonly visible: boolean;
   readonly tray: boolean;
-  readonly segment: Segment | null;
   /** The sessions a reader can see: none on a hidden page, every one while the
    *  switcher lists them, else those of the panes the row has room for. */
   readonly inView: ReadonlySet<string>;
@@ -301,7 +275,6 @@ export const EMPTY_LAYOUT: Layout = {
   through: 0,
   panes: { left: null, right: null },
   split: { open: false, selected: "left" },
-  covered: {},
   recent: [],
   failed: {},
   closes: 0,
@@ -310,7 +283,6 @@ export const EMPTY_LAYOUT: Layout = {
   held: false,
   visible: true,
   tray: false,
-  segment: null,
   inView: new Set(),
   indicators: { switchDot: "", attention: { count: 0, worst: "" } },
 };
@@ -460,7 +432,7 @@ type RecordSource = { readonly stream: true } | { readonly listedAt: number };
 function addFact(d: Draft, rec: StatusRecord, origin: Origin, source: RecordSource): void {
   const born = tick(d);
   const status = statusOfRecord(rec);
-  const fact: Mutable<SessionFact> = {
+  const fact: SessionFact = {
     id: rec.id,
     createdAt: rec.createdAt,
     order: rec.order,
@@ -474,9 +446,6 @@ function addFact(d: Draft, rec: StatusRecord, origin: Origin, source: RecordSour
     activity: normalizeActivity(rec.activity),
     activityCount: normalizeActivityCount(rec.activityCount),
     streamAt: "stream" in source ? d.streamEpoch : 0,
-    endReason: isEndedStatus(status) ? (rec.endReason ?? "") : "",
-    startFailure: "",
-    failAt: null,
     seenSeq: normalizeSeq(rec.seenSeq) ?? 0,
     ackSeq: 0,
     failedSeq: 0,
@@ -486,10 +455,6 @@ function addFact(d: Draft, rec: StatusRecord, origin: Origin, source: RecordSour
     removedAt: null,
     endedAt: isEndedStatus(status) ? born : null,
   };
-  if (isStartFailureStatus(status)) {
-    fact.failAt = tick(d);
-    fact.startFailure = rec.endReason ?? "";
-  }
   d.sessions.set(fact.id, fact);
 }
 
@@ -521,12 +486,7 @@ function mergeInto(d: Draft, f: SessionFact, rec: StatusRecord, source: RecordSo
       next.activityCount = normalizeActivityCount(rec.activityCount);
     }
     if (isEndedStatus(status)) {
-      next.endReason = rec.endReason ?? next.endReason;
       next.endedAt ??= tick(d);
-    }
-    if (isStartFailureStatus(status) && next.failAt === null) {
-      next.failAt = tick(d);
-      next.startFailure = rec.endReason ?? "";
     }
     if (rec.order !== undefined) {
       next.order = rec.order;
@@ -933,15 +893,15 @@ export function ownReleased(m: TabsModel): TabsModel {
   return finish(d);
 }
 
-/** The pane's 4001 close carried a start-failure reason. */
-export function paneStartFailed(m: TabsModel, id: string, reason: string): TabsModel {
+/** The pane's 4001 close carried a start-failure reason: the record that says so too is
+ *  on its way. */
+export function paneStartFailed(m: TabsModel, id: string): TabsModel {
   const f = m.sessions.get(id);
-  if (f?.failAt !== null) {
+  if (f === undefined || f.status === STATUS_ENDED) {
     return m;
   }
   const d = draft(m);
-  const at = tick(d);
-  d.sessions.set(id, { ...f, failAt: at, startFailure: reason, endedAt: f.endedAt ?? at });
+  d.sessions.set(id, { ...f, status: STATUS_ENDED, endedAt: f.endedAt ?? tick(d) });
   return finish(d);
 }
 
@@ -1254,46 +1214,12 @@ export function layoutFor(m: TabsModel, prev: Layout): Layout {
 }
 
 type FoldEvent =
-  | { readonly at: number; readonly kind: "arrival"; readonly id: string }
-  | { readonly at: number; readonly kind: "failure"; readonly id: string }
-  | TimelineEntry;
+  { readonly at: number; readonly kind: "arrival"; readonly id: string } | TimelineEntry;
 
-type FoldState = Mutable<Omit<PaneState, "covered" | "failed">> & {
-  covered: Partial<Record<PaneSide, Covered>>;
+type FoldState = Mutable<Omit<PaneState, "failed">> & {
   failed: Partial<Record<PaneSide, true>>;
   recent: string[];
-  segment: Segment | null;
 };
-
-// Events a covering arrival's segment carries on through: they move no pane by
-// a user's or the kernel's hand, so re-folding them is what the server order
-// would have given had a start failure been known first.
-const SEGMENT_KEEPS: ReadonlySet<FoldEvent["kind"]> = new Set([
-  "arrival",
-  "failure",
-  "holdsChanged",
-  "syncPoint",
-  "splitFit",
-  "paneFailed",
-  "view",
-]);
-
-// Each writes its own Folder field and nothing else, so within a run of them
-// only the last of each kind reaches a replayed rule.
-const STATE_ONLY: ReadonlySet<FoldEvent["kind"]> = new Set(["view", "holdsChanged", "splitFit"]);
-
-/** The segment's events after `ev`: only what a refold's pane state can read. */
-function recorded(events: readonly FoldEvent[], ev: FoldEvent): readonly FoldEvent[] {
-  if (ev.kind === "syncPoint") {
-    return events;
-  }
-  if (!STATE_ONLY.has(ev.kind)) {
-    return [...events, ev];
-  }
-  const run = events.findLastIndex((e) => !STATE_ONLY.has(e.kind)) + 1;
-  const kept = events.slice(run).filter((e) => e.kind !== ev.kind);
-  return [...events.slice(0, run), ...kept, ev];
-}
 
 interface Rule {
   /** Whether a change this rule made is written to the shared record. */
@@ -1332,13 +1258,10 @@ function sameShown(a: PaneLayout | null, b: PaneLayout | null): boolean {
 }
 
 // The fold of one stepFor call. Every rule reads a fact as it was at the event's
-// own stamp (presentAt, failedAt, liveAt), never its current value: that is what
+// own stamp (presentAt, liveAt), never its current value: that is what
 // makes folding a run in one call or across many give the same layout.
 class Folder {
   readonly s: FoldState;
-  /** While a segment is re-folded, the stamp whose start failures count as known. */
-  private replayAt: number | null = null;
-  private lastCovered: string | null = null;
   private readonly facts = new Map<string, SessionFact[]>();
   /** The edge effects of every event this call folded for the first time. */
   readonly edge: Edge = noEdge();
@@ -1351,7 +1274,6 @@ class Folder {
       right: prev.panes.right,
       open: prev.split.open,
       selected: prev.split.selected,
-      covered: { ...prev.covered },
       recent: [...prev.recent],
       failed: { ...prev.failed },
       closes: prev.closes,
@@ -1360,7 +1282,6 @@ class Folder {
       held: prev.held,
       visible: prev.visible,
       tray: prev.tray,
-      segment: prev.segment,
     };
     for (const f of [...m.gone, ...m.sessions.values()]) {
       const list = this.facts.get(f.id);
@@ -1380,12 +1301,6 @@ class Folder {
 
   presentAt(id: string | null, t: number): id is string {
     return id !== null && this.factAt(id, t) !== undefined;
-  }
-
-  failedAt(id: string, t: number): boolean {
-    const f = this.factAt(id, t);
-    const asOf = this.replayAt ?? t;
-    return f !== undefined && f.failAt !== null && f.failAt <= asOf;
   }
 
   /** The sessions present at `t`, in strip order. */
@@ -1424,41 +1339,17 @@ class Folder {
     return this.s[side] !== null && this.s[o] !== null ? o : side;
   }
 
-  uncover(side: PaneSide): void {
-    const out: Partial<Record<PaneSide, Covered>> = {};
-    for (const k of SIDES) {
-      const c = this.s.covered[k];
-      if (k !== side && c !== undefined) {
-        out[k] = c;
-      }
-    }
-    this.s.covered = out;
-  }
-
-  /** The session the last folded arrival took a side from, or null. */
-  private takeCovered(): string | null {
-    const id = this.lastCovered;
-    this.lastCovered = null;
-    return id;
-  }
-
-  /** Shows `id` on `side`, emptying the other side if it showed `id`, and drops
-   *  the side's covered entry and any entry naming `id`: a shown session is
-   *  covered nowhere. An arrival writes its own entry back after. */
+  /** Shows `id` on `side`, emptying the other side if it showed `id`. */
   put(side: PaneSide, id: string): void {
     const o = otherSide(side);
-    if (this.s[o] === id || this.s.covered[o]?.id === id) {
-      this.uncover(o);
-    }
     if (this.s[o] === id) {
       this.s[o] = null;
     }
-    this.uncover(side);
     this.s[side] = id;
   }
 
-  /** Closes the split onto `kept` as the single view, carrying `covered` with it. */
-  closeTo(kept: string | null, covered?: Covered): void {
+  /** Closes the split onto `kept` as the single view. */
+  closeTo(kept: string | null): void {
     if (this.s.open) {
       this.s.closes += 1;
     }
@@ -1467,13 +1358,12 @@ class Folder {
     this.s.open = false;
     this.s.selected = "left";
     this.s.failed = {};
-    this.s.covered = covered === undefined ? {} : { left: covered };
   }
 
   /** The split's close keeps the selected pane's session (the kernel's close). */
   closeKeepingSelected(): void {
     const side = this.s[this.s.selected] !== null ? this.s.selected : otherSide(this.s.selected);
-    this.closeTo(this.s[side], this.s.covered[side]);
+    this.closeTo(this.s[side]);
   }
 
   splitPartner(of: string | null, t: number): string | null {
@@ -1486,37 +1376,10 @@ class Folder {
     return strip[at + 1] ?? strip[at - 1] ?? null;
   }
 
-  paneState(): PaneState {
-    const { recent: _recent, segment: _segment, ...rest } = this.s;
-    return { ...rest, covered: { ...rest.covered }, failed: { ...rest.failed } };
-  }
-
-  private load(p: PaneState): void {
-    Object.assign(this.s, p, { covered: { ...p.covered }, failed: { ...p.failed } });
-  }
-
-  /** Folds one event, keeping the covering arrivals' segment. */
+  /** Folds one event. */
   event(ev: FoldEvent): Rule {
-    const seg = this.s.segment;
-    if (ev.kind === "failure" && seg?.covers.includes(ev.id) === true) {
-      return this.refold(seg, ev);
-    }
-    const before = this.paneState();
     const { rule, edge } = this.apply(ev);
     this.raise(edge);
-    const covered = this.takeCovered();
-    if (covered !== null) {
-      const from = seg ?? { base: before, events: [], covers: [] };
-      this.s.segment = {
-        base: from.base,
-        events: [...from.events, ev],
-        covers: [...from.covers, covered],
-      };
-    } else if (seg !== null && (SEGMENT_KEEPS.has(ev.kind) || rule === NOOP)) {
-      this.s.segment = { ...seg, events: recorded(seg.events, ev) };
-    } else if (!SEGMENT_KEEPS.has(ev.kind)) {
-      this.s.segment = null;
-    }
     return rule;
   }
 
@@ -1528,34 +1391,6 @@ class Folder {
     this.edge.restored = e.restored ?? this.edge.restored;
   }
 
-  // A start failure of a session an arrival in the segment covered: the
-  // segment's events are folded again from its base with every start failure
-  // known by now counted from the start, so the panes are what the failure
-  // learned first would have given. No replayed arrival covers the failed
-  // session, so the failure itself has nothing left to restore.
-  private refold(seg: Segment, ev: FoldEvent & { readonly kind: "failure" }): Rule {
-    const selectedBefore = this.s[this.s.selected];
-    const recent = this.s.recent;
-    this.load(seg.base);
-    this.replayAt = ev.at;
-    const covers: string[] = [];
-    // Only pane state is replayed: each event raised its edge effects when it
-    // was first folded, and raising them again repeats a toast, a focus or an ack.
-    for (const e of seg.events) {
-      this.apply(e);
-      const covered = this.takeCovered();
-      if (covered !== null) {
-        covers.push(covered);
-      }
-    }
-    this.replayAt = null;
-    this.s.recent = recent;
-    this.s.segment = { base: seg.base, events: [...seg.events, ev], covers };
-    const selected = this.s[this.s.selected];
-    const moved = selected !== selectedBefore && selected !== ev.id;
-    return { persist: true, moved: "server", form: moved ? "announce" : null };
-  }
-
   private apply(ev: FoldEvent): { readonly rule: Rule; readonly edge: Edge } {
     const edge = noEdge();
     return { rule: this.ruleFor(ev, edge), edge };
@@ -1565,8 +1400,6 @@ class Folder {
     switch (ev.kind) {
       case "arrival":
         return this.arrival(ev.id, ev.at);
-      case "failure":
-        return this.restore(ev.id, ev.at);
       case "removal":
         return this.removal(ev, edge);
       case "show":
@@ -1614,69 +1447,24 @@ class Folder {
     }
   }
 
+  // A tab another device opened, or a program: it takes an empty half of an open split,
+  // else the half the person is not in. The selection and the keyboard stay, and the
+  // address, which names both halves, is rewritten in place.
   private arrival(id: string, t: number): Rule {
     if (!this.presentAt(id, t) || this.sideOf(id) !== null || !this.s.open) {
       return NOOP;
     }
-    const first = this.newTabSide();
-    for (const side of [first, otherSide(first)]) {
-      const cur = this.s[side];
-      if (!this.usable(side) || (cur !== null && this.failedAt(cur, t))) {
-        continue;
-      }
-      const entry: Covered | undefined =
-        this.s.covered[side] ??
-        (cur === null
-          ? undefined
-          : { id: cur, other: this.s[otherSide(side)], selected: this.s.selected });
-      this.put(side, id);
-      if (entry !== undefined) {
-        this.s.covered[side] = entry;
-      }
-      this.lastCovered = cur;
-      this.s.selected = side;
-      return { persist: true, moved: "server", form: "announce" };
+    const side =
+      SIDES.find((x) => this.usable(x) && this.s[x] === null) ?? otherSide(this.s.selected);
+    if (!this.usable(side)) {
+      return NOOP;
     }
-    return NOOP;
-  }
-
-  // A start failure gives back every side an arrival took from the failed
-  // session, and puts the arrival where it would have gone had the failure been
-  // known at its arrival: the other side when that still shows what it showed
-  // then, else only its chip, with the selection it would have left.
-  private restore(id: string, t: number): Rule {
-    let rule = NOOP;
-    for (const side of SIDES) {
-      const e = this.s.covered[side];
-      if (e?.id !== id) {
-        continue;
-      }
-      const arrival = this.s[side];
-      this.put(side, id);
-      rule = { persist: true, moved: "server", form: rule.form };
-      const o = otherSide(side);
-      if (this.s.open && e.other !== null && this.s[o] === e.other && !this.failedAt(e.other, t)) {
-        this.s[o] = arrival;
-        this.s.covered[o] = { id: e.other, other: id, selected: e.selected };
-        this.s.selected = o;
-        rule = { ...rule, form: "announce" };
-      } else if (this.s.selected === side && !this.s.open) {
-        this.s.selected = "left";
-      } else if (this.s.selected === side && this.usable(e.selected)) {
-        this.s.selected = e.selected;
-      }
-    }
-    return rule;
+    this.put(side, id);
+    return { persist: true, moved: "server", form: null };
   }
 
   private removal(ev: Extract<TimelineEntry, { kind: "removal" }>, edge: Edge): Rule {
     const gone = new Set(ev.ids);
-    for (const side of SIDES) {
-      const c = this.s.covered[side];
-      if (c !== undefined && gone.has(c.id)) {
-        this.uncover(side);
-      }
-    }
     this.s.recent = this.s.recent.filter((id) => !gone.has(id));
     if (ev.by === "user") {
       edge.retry = true;
@@ -1691,7 +1479,7 @@ class Folder {
     // A closed split's right pane is empty, so only an open split finds a keeper.
     const keep = SIDES.find((side) => this.s[side] !== null && !isGone(this.s[side]));
     if (keep !== undefined) {
-      this.closeTo(this.s[keep], this.s.covered[keep]);
+      this.closeTo(this.s[keep]);
       return { persist: true, moved, form: "focus" };
     }
     const sel = this.s[this.s.selected];
@@ -1844,7 +1632,6 @@ class Folder {
     for (const side of SIDES) {
       if (want[side] === null) {
         this.s[side] = null;
-        this.uncover(side);
       }
     }
     const sel = this.s.selected;
@@ -1876,7 +1663,6 @@ class Folder {
         return false;
       }
       this.s.open = true;
-      this.s.covered = {};
       this.s.left = sides.left;
       this.s.right = sides.right;
       this.s.selected = selected;
@@ -1951,12 +1737,6 @@ class Folder {
     const dropped = new Set(ev.ids);
     edge.typing ||= ev.typing;
     this.s.recent = this.s.recent.filter((id) => !dropped.has(id));
-    for (const side of SIDES) {
-      const c = this.s.covered[side];
-      if (c !== undefined && dropped.has(c.id)) {
-        this.uncover(side);
-      }
-    }
     // A begin that drops no shown tab keeps the panes: a split a settle restored
     // or the user made stays.
     if (!SIDES.some((side) => this.s[side] !== null && dropped.has(this.s[side]))) {
@@ -1998,7 +1778,6 @@ class Folder {
       case "paneDropped":
         if (this.s[change.side] === change.id) {
           this.s[change.side] = null;
-          this.uncover(change.side);
         }
         break;
       case "rehome": {
@@ -2008,7 +1787,6 @@ class Folder {
         const o = otherSide(change.side);
         this.s[change.side] = change.id;
         this.s[o] = null;
-        this.s.covered = {};
         this.s.selected = change.side;
         return { persist: true, moved: "user", form: "announce" };
       }
@@ -2044,9 +1822,6 @@ function eventsAfter(m: TabsModel, through: number): FoldEvent[] {
   for (const f of [...m.gone, ...m.sessions.values()]) {
     if (f.origin === "elsewhere" && inRange(f.placeableAt)) {
       out.push({ kind: "arrival", at: f.placeableAt, id: f.id });
-    }
-    if (inRange(f.failAt)) {
-      out.push({ kind: "failure", at: f.failAt, id: f.id });
     }
   }
   for (const e of m.timeline) {
@@ -2120,7 +1895,7 @@ export function stepFor(m: TabsModel, prev: Layout): { layout: Layout; effects: 
       : [],
   );
   // An ack is owed only for a session this layout shows: a frame paints only
-  // a commit, so a cue placed or covered between two commits was never seen.
+  // a commit, so a cue placed and moved away between two commits was never seen.
   const acks = [...m.sessions.values()]
     .filter(
       (f) => isUnread(f) && inView.has(f.id) && (fold.edge.retry || f.failedSeq !== f.statusSeq),
@@ -2140,7 +1915,6 @@ export function stepFor(m: TabsModel, prev: Layout): { layout: Layout; effects: 
     through: m.clock,
     panes: { left: s.left, right: s.right },
     split: { open: s.open, selected: s.selected },
-    covered: s.covered,
     recent: s.recent,
     failed: s.failed,
     closes: s.closes,
@@ -2149,7 +1923,6 @@ export function stepFor(m: TabsModel, prev: Layout): { layout: Layout; effects: 
     held: s.held,
     visible: s.visible,
     tray: s.tray,
-    segment: s.segment,
     inView,
     indicators: { switchDot, attention },
   };

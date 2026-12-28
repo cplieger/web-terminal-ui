@@ -254,8 +254,8 @@ const RETRIES: ReadonlySet<Log["step"]> = new Set([
   "resyncRun",
 ]);
 
-// The steps that meet an arrival covering a session whose start then fails.
-const REFOLD_KINDS: ReadonlySet<Cmd["k"]> = new Set([
+// The steps that meet an arrival and a session whose start fails.
+const ARRIVAL_KINDS: ReadonlySet<Cmd["k"]> = new Set([
   "create",
   "deliver",
   "fail",
@@ -572,7 +572,7 @@ function exec(w: World, cmd: Cmd): string | null {
       const id = failed[cmd.who % Math.max(1, failed.length)];
       if (id !== undefined) {
         w.log.failed.add(id);
-        page.apply((m) => paneStartFailed(m, id, "start_failed"));
+        page.apply((m) => paneStartFailed(m, id));
       }
       return null;
     }
@@ -910,12 +910,11 @@ function checkCommit(page: Page): void {
     expect(l.split.selected).toBe("left");
   }
   const again = stepFor(page.m, l);
-  expect([
-    again.layout.panes,
-    again.layout.split,
-    again.layout.covered,
-    again.layout.recent,
-  ]).toEqual([l.panes, l.split, l.covered, l.recent]);
+  expect([again.layout.panes, again.layout.split, again.layout.recent]).toEqual([
+    l.panes,
+    l.split,
+    l.recent,
+  ]);
   const fx = again.effects;
   expect([fx.acks, fx.moved, fx.persist, fx.focus, fx.toasts, fx.resync]).toEqual([
     [],
@@ -1155,7 +1154,25 @@ describe("placement over generated input orders", () => {
                 { cmd: { k: "show", who: 4 }, commit: false },
               ],
             ],
-            // After these, an arrival no longer covers the side a step put a session on.
+            [
+              [
+                { cmd: { k: "create", cue: "" }, commit: false },
+                { cmd: { k: "deliver", n: 1 }, commit: false },
+                { cmd: { k: "fail", who: 5 }, commit: false },
+                { cmd: { k: "snap", who: 5, side: "left", typing: false }, commit: false },
+              ],
+            ],
+            [
+              [
+                { cmd: { k: "create", cue: "" }, commit: false },
+                { cmd: { k: "pollReq" }, commit: false },
+                { cmd: { k: "fail", who: 5 }, commit: false },
+                { cmd: { k: "fail", who: 3 }, commit: false },
+                { cmd: { k: "pollAns" }, commit: false },
+                { cmd: { k: "resyncRun" }, commit: false },
+                { cmd: { k: "reopen", seed: 0, early: 0 }, commit: false },
+              ],
+            ],
             [
               [
                 { cmd: { k: "create", cue: "" }, commit: false },
@@ -1203,23 +1220,19 @@ describe("placement over generated input orders", () => {
     },
   );
 
-  it(
-    "raises each edge effect once while start failures re-fold a covering arrival",
-    SLOW,
-    async () => {
-      const covering: Step[] = [
-        { cmd: { k: "create", cue: "" }, commit: false },
-        { cmd: { k: "deliver", n: 1 }, commit: true },
-      ];
-      await fc.assert(
-        fc.property(stepsArb(24, REFOLD_KINDS), (steps) => {
-          const { w } = run([...covering, ...steps], false);
-          expect(w.page.log.length).toBeGreaterThan(covering.length);
-        }),
-        RUNS,
-      );
-    },
-  );
+  it("raises each edge effect once while arrivals and start failures land", SLOW, async () => {
+    const arrival: Step[] = [
+      { cmd: { k: "create", cue: "" }, commit: false },
+      { cmd: { k: "deliver", n: 1 }, commit: true },
+    ];
+    await fc.assert(
+      fc.property(stepsArb(24, ARRIVAL_KINDS), (steps) => {
+        const { w } = run([...arrival, ...steps], false);
+        expect(w.page.log.length).toBeGreaterThan(arrival.length);
+      }),
+      RUNS,
+    );
+  });
 
   it("acknowledges only cues the screen showed while bursts of arrivals land", SLOW, async () => {
     await fc.assert(
@@ -1253,12 +1266,10 @@ describe("placement over generated input orders", () => {
               status: f?.status,
               statusSeq: f?.statusSeq,
               seenSeq: f?.seenSeq,
-              startFailure: f?.failAt == null ? "" : f.startFailure,
             }).toEqual({
               status: r.status,
               statusSeq: r.statusSeq ?? 0,
               seenSeq: r.seenSeq ?? 0,
-              startFailure: r.status === "ended" ? r.endReason : "",
             });
           }
           expect([m.holds, m.resyncOwed]).toEqual([{ sync: 0, create: false, resync: 0 }, null]);
@@ -1383,81 +1394,94 @@ describe("placement whatever order start failures, restarts, collapses and 409s 
   const panesKey = (p: Page): unknown => ({ panes: p.lay.panes, split: p.lay.split });
 
   it(
-    "restores a failed start's pane and the selection wherever the failure falls among later arrivals",
+    "leaves the person's half, the keyboard and the browser's history alone whatever comes from elsewhere",
     SLOW,
     async () => {
-      const spec = fc.record({
-        xFailed: fc.boolean(),
-        k: fc.integer({ min: 1, max: 4 }),
-        pos: fc.nat({ max: 4 }),
-        source: fc.constantFrom(
-          "stream" as const,
+      const step = fc.record({
+        what: fc.constantFrom(
+          "arrive" as const,
+          "arrive with a cue" as const,
+          "arrive ended" as const,
+          "fail" as const,
           "4001" as const,
+          "cue" as const,
           "list" as const,
-          "poll" as const,
+          "reopen" as const,
         ),
-        commits: fc.array(fc.boolean(), { minLength: 8, maxLength: 8 }),
+        who: fc.nat({ max: 9 }),
+        commit: fc.boolean(),
       });
-      type Spec = typeof spec extends fc.Arbitrary<infer T> ? T : never;
-      const runIt = (s: Spec, pos: number, commits: readonly boolean[]): Page => {
-        const p = bootPage(["X", "Y"], splitRecord("X", "Y"));
-        if (s.xFailed) {
-          p.stream(endedRec("X")).commit();
-        }
-        // A poll requested before the arrivals and answered where the failure falls.
-        const token = p.request();
-        const arrivals = Array.from({ length: s.k }, (_, i) => `Z${String(i + 1)}`);
-        const at = Math.min(pos, s.k);
-        let failed = false;
-        const steps: (() => void)[] = arrivals.map((id) => () => p.stream(rec(id)));
-        steps.splice(at, 0, () => {
-          failed = true;
-          if (s.source === "stream") {
-            p.stream(endedRec("Y"));
-          } else if (s.source === "4001") {
-            p.apply((m) => paneStartFailed(m, "Y", "start_failed"));
-          } else {
-            const rows = [
-              s.xFailed ? endedRec("X") : rec("X"),
-              endedRec("Y"),
-              ...arrivals.slice(0, at).map((id) => rec(id)),
-            ];
-            if (s.source === "poll") {
-              p.answer(token, rows);
-            } else {
-              p.list(rows);
-            }
-          }
-        });
-        steps.forEach((step, i) => {
-          step();
-          if (commits[i] === true) {
-            p.commit();
-            if (failed) {
-              expect([p.lay.panes.left, p.lay.panes.right], "Y once failed").toContain("Y");
-            }
-          }
-        });
-        p.stream(endedRec("Y")).commit();
-        return p;
-      };
+      const spec = fc.record({
+        side: sideArb,
+        split: fc.boolean(),
+        steps: fc.array(step, { minLength: 1, maxLength: 12 }),
+      });
       await fc.assert(
-        fc.property(spec, (s) => {
-          const all = Array<boolean>(8).fill(true);
-          const generated = runIt(s, s.pos, s.commits);
-          const late = runIt(s, s.k, all);
-          const first = runIt(s, 0, all);
-          // split-view.md "Which pane a tab opens in": an arrival takes the
-          // unselected pane, but never one showing a failed start, so with Y
-          // failed each one replaces the left tab, and with X failed too each
-          // only joins the row. Learned late, the failure gives the same.
-          const left = s.xFailed ? "X" : `Z${String(s.k)}`;
-          expect(panesKey(generated)).toEqual({
-            panes: { left, right: "Y" },
-            split: { open: true, selected: "left" },
-          });
-          expect(panesKey(late)).toEqual(panesKey(generated));
-          expect(panesKey(first)).toEqual(panesKey(generated));
+        fc.property(spec, ({ side, split, steps }) => {
+          const record = split ? splitRecord("X", "Y") : splitRecord("X", null);
+          const p = bootPage(["X", "Y"], split ? record : { ...record, open: false });
+          if (split) {
+            p.apply((m) => select(m, side)).commit();
+          }
+          const mine = split && side === "right" ? "right" : "left";
+          const before = p.lay.panes[mine];
+          const rows = new Map([
+            ["X", rec("X")],
+            ["Y", rec("Y")],
+          ]);
+          let n = 0;
+          let last: string | null = split ? (mine === "left" ? "Y" : "X") : null;
+          const check = (fx: Effects): void => {
+            expect([p.lay.split.selected, p.lay.panes[mine]]).toEqual([mine, before]);
+            expect(p.lay.panes[mine === "left" ? "right" : "left"]).toBe(last);
+            expect(fx.focus).toBeNull();
+            expect(fx.address).not.toBe("push");
+          };
+          for (const s of steps) {
+            const known = [...rows.keys()];
+            const id = known[s.who % known.length] ?? "X";
+            const seq = (rows.get(id)?.statusSeq ?? 0) + 1;
+            if (
+              s.what === "arrive" ||
+              s.what === "arrive with a cue" ||
+              s.what === "arrive ended"
+            ) {
+              n += 1;
+              const z = `Z${String(n).padStart(2, "0")}`;
+              const r =
+                s.what === "arrive"
+                  ? rec(z)
+                  : s.what === "arrive ended"
+                    ? endedRec(z)
+                    : rec(z, { status: "input", statusSeq: 1 });
+              rows.set(z, r);
+              p.stream(r);
+              last = split ? z : null;
+            } else if (s.what === "fail" || s.what === "cue") {
+              if (rows.get(id)?.status !== "ended") {
+                const r =
+                  s.what === "fail"
+                    ? endedRec(id, seq)
+                    : rec(id, { status: "done", statusSeq: seq });
+                rows.set(id, r);
+                p.stream(r);
+              }
+            } else if (s.what === "4001") {
+              p.apply((m) => paneStartFailed(m, id));
+            } else if (s.what === "list") {
+              p.list([...rows.values()]);
+            } else {
+              const open = p.open();
+              for (const r of rows.values()) {
+                p.stream(r);
+              }
+              p.opened(open, [...rows.values()]);
+            }
+            if (s.commit) {
+              check(p.commit());
+            }
+          }
+          check(p.commit());
         }),
         ORDERS,
       );
@@ -1555,68 +1579,6 @@ describe("placement whatever order start failures, restarts, collapses and 409s 
   );
 
   it(
-    "keeps a failed start on screen after the split collapsed onto the arrival that covered it",
-    SLOW,
-    async () => {
-      const perms = [
-        ["arrive", "remove", "fail"],
-        ["arrive", "fail", "remove"],
-        ["remove", "arrive", "fail"],
-        ["remove", "fail", "arrive"],
-        ["fail", "arrive", "remove"],
-        ["fail", "remove", "arrive"],
-      ] as const;
-      const spec = fc.record({
-        order: fc.constantFrom(...perms),
-        second: fc.nat({ max: 3 }),
-        source: fc.constantFrom("stream" as const, "4001" as const),
-        commits: fc.array(fc.boolean(), { minLength: 4, maxLength: 4 }),
-      });
-      type Spec = typeof spec extends fc.Arbitrary<infer T> ? T : never;
-      const runIt = (s: Spec, commits: readonly boolean[]): Page => {
-        const p = bootPage(["X", "Y"], splitRecord("X", "Y"));
-        const steps: string[] = [...s.order];
-        if (s.second < 3) {
-          steps.splice(s.second + 1, 0, "second");
-        }
-        let failed = false;
-        steps.forEach((step, i) => {
-          if (step === "arrive") {
-            p.stream(rec("Z"));
-          } else if (step === "second") {
-            p.stream(rec("Z2"));
-          } else if (step === "remove") {
-            p.gone("X");
-          } else if (s.source === "stream") {
-            p.stream(endedRec("Y"));
-            failed = true;
-          } else {
-            p.apply((m) => paneStartFailed(m, "Y", "start_failed"));
-            failed = true;
-          }
-          if (commits[i % commits.length] === true) {
-            p.commit();
-            if (failed) {
-              expect([p.lay.panes.left, p.lay.panes.right]).toContain("Y");
-            }
-          }
-        });
-        p.commit();
-        return p;
-      };
-      await fc.assert(
-        fc.property(spec, (s) => {
-          const generated = runIt(s, s.commits);
-          const every = runIt(s, [true]);
-          expect([generated.lay.panes.left, generated.lay.panes.right]).toContain("Y");
-          expect(panesKey(generated)).toEqual(panesKey(every));
-        }),
-        ORDERS,
-      );
-    },
-  );
-
-  it(
     "writes the reconciled record once after a 409, after a restart the settled set",
     SLOW,
     async () => {
@@ -1688,153 +1650,4 @@ describe("placement whatever order start failures, restarts, collapses and 409s 
       );
     },
   );
-});
-
-describe("a failed start's pane, from known histories", () => {
-  // Each history starts at X|Y with X selected and W in the row; the commands
-  // pick sessions by position, so each comment names the session picked. The
-  // expected screen is the settled one, after every answer and delivery.
-  const screen = (cmds: readonly Cmd[], settle: boolean): unknown => {
-    const { w } = run(
-      cmds.map((cmd) => ({ cmd, commit: false })),
-      true,
-      { settle },
-    );
-    const l = w.page.lay;
-    return { panes: l.panes, open: l.split.open };
-  };
-  const settled = (cmds: readonly Cmd[]): unknown => screen(cmds, true);
-  // The screen the named answer left, before any other source supplies its facts.
-  const answered = (cmds: readonly Cmd[]): unknown => screen(cmds, false);
-  const twoArrivals: Cmd[] = [
-    { k: "create", cue: "" },
-    { k: "deliver", n: 1 },
-    // Y onto the left: Z1 no longer covers it.
-    { k: "snap", who: 5, side: "left", typing: false },
-    { k: "select", side: "right" },
-    { k: "create", cue: "" },
-    // Z2 takes the left pane over Y.
-    { k: "deliver", n: 1 },
-    { k: "fail", who: 1 },
-    { k: "deliver", n: 1 },
-    // Z2's removal, learned by the next list.
-    { k: "remove", who: 4 },
-  ];
-
-  it("gives a failed start its pane back from a list, and the arrival takes the other pane", () => {
-    // failure-handling.md "When a session ends": an arrival does not stay on a
-    // pane that shows a failed start, even when it arrived before the page
-    // learned of the failure; it goes to the other pane of a split.
-    const history: Cmd[] = [
-      { k: "create", cue: "" },
-      // Z1 takes the right pane over Y.
-      { k: "deliver", n: 1 },
-      { k: "show", who: 0 },
-      { k: "fail", who: 1 },
-      { k: "remove", who: 2 },
-      { k: "pollReq" },
-      { k: "pollAns" },
-    ];
-    const want = { panes: { left: "Z1", right: "Y" }, open: true };
-    expect(answered(history)).toEqual(want);
-    expect(settled(history)).toEqual(want);
-  });
-
-  it("closes the split onto the failed start when the arrival moved off its pane is removed", () => {
-    // split-view.md "Which pane a tab opens in": closing a shown tab closes
-    // the split, and the other pane's tab fills the view.
-    const want = { panes: { left: "Y", right: null }, open: false };
-    // The premise of the 409: the page's last layout write names Z2.
-    const wrote = run(
-      twoArrivals.map((cmd) => ({ cmd, commit: false })),
-      true,
-      { settle: false },
-    ).w.page.writes.at(-1)?.record;
-    expect([wrote?.left, wrote?.right]).toContain("Z2");
-    const answers: readonly (readonly Cmd[])[] = [
-      [{ k: "pollReq" }, { k: "pollAns" }],
-      // The page's layout write names Z2, which the server no longer has: the
-      // 409 makes the page list again.
-      [{ k: "layoutAns" }],
-    ];
-    for (const answer of answers) {
-      expect(answered([...twoArrivals, ...answer])).toEqual(want);
-      expect(settled([...twoArrivals, ...answer])).toEqual(want);
-    }
-  });
-
-  it("keeps an arrival on its pane when its own start fails", () => {
-    // failure-handling.md: a failed start's tab stays like any other, and
-    // showing it shows its end.
-    const arrive: Cmd[] = [
-      { k: "create", cue: "" },
-      { k: "deliver", n: 1 },
-    ];
-    const z1Fails: Cmd[] = [
-      { k: "fail", who: 3 },
-      { k: "deliver", n: 1 },
-    ];
-    expect(settled([...arrive, ...z1Fails])).toEqual({
-      panes: { left: "X", right: "Z1" },
-      open: true,
-    });
-    // The user closes the split onto Z1, which covered Y.
-    expect(settled([...arrive, { k: "split" }, ...z1Fails])).toEqual({
-      panes: { left: "Z1", right: null },
-      open: false,
-    });
-  });
-
-  it("gives the single view back to a failed start after the user closed the split onto its arrival", () => {
-    // split-view.md: an arrival moves off a failed start's pane when the page
-    // learns of the failure just after it landed, and with the split closed it
-    // only joins the row.
-    expect(
-      settled([
-        { k: "create", cue: "" },
-        { k: "deliver", n: 1 },
-        { k: "split" },
-        { k: "fail", who: 1 },
-        { k: "fail", who: 3 },
-        { k: "deliver", n: 2 },
-      ]),
-    ).toEqual({ panes: { left: "Y", right: null }, open: false });
-  });
-
-  it("gives a failed start its pane back past the user's own create", () => {
-    // Placement folds what the page learned in that order (tabs-and-panes.md,
-    // `layoutFor` "applies the events ... in stamp order"), so the arrival
-    // learned while the POST was out takes the unselected right pane over Y
-    // first, and the new tab then replaces the unselected left one
-    // (split-view.md). Learning Y failed gives Y the right pane, and Z2 only
-    // joins the row, since the left pane no longer shows X.
-    expect(
-      settled([
-        { k: "ownBegin", button: false },
-        { k: "create", cue: "" },
-        { k: "deliver", n: 2 },
-        { k: "ownAns" },
-        { k: "fail", who: 1 },
-        { k: "fail", who: 4 },
-        { k: "deliver", n: 2 },
-      ]),
-    ).toEqual({ panes: { left: "N1", right: "Y" }, open: true });
-  });
-
-  it("gives a failed start its pane back after the user showed another tab on the other pane", () => {
-    // Z1 takes the right pane over Y, Z2 the left over X; the user shows W on
-    // the right, then learns X failed. X gets the left pane back, and Z2 only
-    // joins the row: the right pane shows the user's newer pick.
-    expect(
-      settled([
-        { k: "create", cue: "" },
-        { k: "create", cue: "" },
-        { k: "deliver", n: 2 },
-        { k: "select", side: "right" },
-        { k: "show", who: 2 },
-        { k: "fail", who: 0 },
-        { k: "deliver", n: 1 },
-      ]),
-    ).toEqual({ panes: { left: "X", right: "W" }, open: true });
-  });
 });

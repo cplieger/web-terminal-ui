@@ -54,7 +54,6 @@ const Y = row("Y", "b", "2");
 const X2 = row("X2", "a", "11");
 const N = row("N", "n", "20");
 const Z = row("Z", "z", "13");
-const Z2 = row("Z2", "z2", "14");
 const W = row("W", "w", "3");
 const ended = (r: ReturnType<typeof row>) => ({ ...r, status: "ended", endReason: startReason });
 const closed = (id: string) => ({
@@ -166,20 +165,6 @@ async function failOn(
     closeWithReason(m, side);
   }
   await ticks(10);
-}
-
-/** The status stream opens and sends its snapshot, one event per row, before
- *  the open's list, which names the same rows, answers. */
-async function openWithSnapshot(rows: readonly object[]): Promise<void> {
-  server.list = [ok(rows)];
-  const before = lists();
-  monitor.open();
-  for (const r of rows) {
-    monitor.emit(status(r));
-  }
-  await until(() => lists() > before);
-  await ticks(10);
-  await frames();
 }
 
 /** One stream event, and the frame that paints it. */
@@ -304,34 +289,22 @@ describe("a list that names a session made elsewhere and an ended one", () => {
     ["listed after the ended one", () => [X, ended(Y), Z]],
   ];
   describe.each(splitListers)("from %s", (_lister, { mount, listAgain }) => {
-    it.each(oneEnded)("places the arrival on the live pane when it is %s", async (_o, list) => {
-      const m = await mount();
-      m.ctx().shell.select("left");
-      closeWithReason(m, "right");
-      server.list = [ok(list())];
+    it.each(oneEnded)(
+      "gives the arrival the half of the ended tab when it is %s",
+      async (_o, list) => {
+        const m = await mount();
+        m.ctx().shell.select("left");
+        closeWithReason(m, "right");
+        server.list = [ok(list())];
 
-      await listAgain();
+        await listAgain();
 
-      expect(posts()).toBe(0);
-      expect(strip(m)).toEqual(["X", "Y", "Z"]);
-      expect(panes(m)).toEqual(["Z", "Y"]);
-      expect(bannerOn(m, "right")).toBe("Session ended");
-    });
-
-    it("gives the arrival only its chip when both panes are ended", async () => {
-      const m = await mount();
-      closeWithReason(m, "left");
-      closeWithReason(m, "right");
-      server.list = [ok([Z, ended(X), ended(Y)])];
-
-      await listAgain();
-
-      expect(posts()).toBe(0);
-      expect(strip(m)).toEqual(["X", "Y", "Z"]);
-      expect(panes(m)).toEqual(["X", "Y"]);
-      expect(bannerOn(m, "left")).toBe("Session ended");
-      expect(bannerOn(m, "right")).toBe("Session ended");
-    });
+        expect(posts()).toBe(0);
+        expect(strip(m)).toEqual(["X", "Y", "Z"]);
+        expect(panes(m)).toEqual(["X", "Z"]);
+        expect(selectedSide(m)).toBe("left");
+      },
+    );
   });
 });
 
@@ -521,38 +494,29 @@ describe("a session that ended before its process started", () => {
     expect(bannerOn(m, "left")).toBe("Session ended");
   });
 
-  it("gives a session made elsewhere only its chip beside two ended panes", async () => {
-    const m = await splitPage();
-    server.list = [ok([ended(X), ended(Y)])];
-    await failOn(m, "left", X);
-    await failOn(m, "right", Y);
-
-    monitor.emit(status(Z));
-    await ticks(10);
-
-    expect(posts()).toBe(0);
-    expect(strip(m)).toEqual(["X", "Y", "Z"]);
-    expect(panes(m)).toEqual(["X", "Y"]);
-    expect(bannerOn(m, "left")).toBe("Session ended");
-    expect(bannerOn(m, "right")).toBe("Session ended");
-    expect(chipOf(m.root, "Y").querySelector(".wt-tab-dot")?.getAttribute("title")).toBe(
-      "could not start",
-    );
-  });
-
-  it("places a session made elsewhere on the live pane beside an ended one", async () => {
+  it("marks its tab with a red dot and says why, also once another tab has its half", async () => {
     const m = await splitPage();
     server.list = [ok([X, ended(Y)])];
-    await failOn(m, "right", Y);
     m.ctx().shell.select("left");
+    const mark = (): unknown => {
+      const dot = chipOf(m.root, "Y").querySelector<HTMLElement>(".wt-tab-dot");
+      return [dot?.getAttribute("title"), dot?.hidden];
+    };
+    closeWithReason(m, "right"); // before the server's record says so
+    await frames();
+    expect(mark()).toEqual(["could not start", false]);
 
-    monitor.emit(status(Z));
-    await ticks(10);
+    await arrive(ended(Y));
+    await arrive(Z);
 
     expect(posts()).toBe(0);
     expect(strip(m)).toEqual(["X", "Y", "Z"]);
-    expect(panes(m)).toEqual(["Z", "Y"]);
-    expect(bannerOn(m, "right")).toBe("Session ended");
+    expect(panes(m)).toEqual(["X", "Z"]);
+    expect(mark()).toEqual(["could not start", false]);
+
+    chipOf(m.root, "Y").click();
+    await until(() => bannerOn(m, "left") === "Session ended", 200);
+    expect(panes(m)).toEqual(["Y", "Z"]);
   });
 
   it("still shows the user's own new terminal in the unselected pane, as create documents", async () => {
@@ -674,201 +638,6 @@ describe("a session whose process ran", () => {
   );
 });
 
-describe("a snapshot from the status stream's first open after the panes are shown", () => {
-  const oneEnded: [string, object[]][] = [
-    ["between the live row and the ended one", [X, Z, ended(Y)]],
-    ["first", [Z, X, ended(Y)]],
-    ["after the ended one", [X, ended(Y), Z]],
-  ];
-  it.each(oneEnded)(
-    "places an arrival listed %s on the live pane beside the ended one",
-    async (_o, rows) => {
-      const m = await unopenedSplitPage();
-      m.ctx().shell.select("left");
-      closeWithReason(m, "right");
-
-      await openWithSnapshot(rows);
-
-      expect(posts()).toBe(0);
-      expect(strip(m)).toEqual(["X", "Y", "Z"]);
-      expect(panes(m)).toEqual(["Z", "Y"]);
-      expect(bannerOn(m, "right")).toBe("Session ended");
-    },
-  );
-
-  it("gives a snapshot arrival only its chip beside two ended panes", async () => {
-    const m = await unopenedSplitPage();
-    closeWithReason(m, "left");
-    closeWithReason(m, "right");
-
-    await openWithSnapshot([Z, ended(X), ended(Y)]);
-
-    expect(strip(m)).toEqual(["X", "Y", "Z"]);
-    expect(panes(m)).toEqual(["X", "Y"]);
-  });
-
-  it("places a snapshot arrival beside the ended pane when no pane ever changed state", async () => {
-    const m = await unopenedSplitPage();
-    m.ctx().shell.select("left");
-
-    await openWithSnapshot([X, ended(Y), Z]);
-
-    expect(panes(m)).toEqual(["Z", "Y"]);
-  });
-});
-
-describe("a session made elsewhere over a pane whose session failed to start", () => {
-  it("moves an arrival off a pane whose session the page then learns failed to start", async () => {
-    const m = await splitPage();
-    m.ctx().shell.select("left");
-    await arrive(Z);
-    expect(panes(m)).toEqual(["X", "Z"]);
-
-    await arrive(ended(Y));
-
-    expect(panes(m)).toEqual(["Z", "Y"]);
-    expect(strip(m)).toEqual(["X", "Y", "Z"]);
-    expect(posts()).toBe(0);
-  });
-
-  it("keeps a failed start's pane from an arrival when its 4001 lands before the listed end", async () => {
-    const m = await splitPage();
-    m.ctx().shell.select("left");
-    closeWithReason(m, "right");
-
-    await arrive(Z);
-
-    expect(panes(m)).toEqual(["Z", "Y"]);
-    expect(bannerOn(m, "right")).toBe("Session ended");
-  });
-
-  it("gives a failed start's pane back after the user clicked into the arrival that covered it", async () => {
-    const m = await splitPage();
-    m.ctx().shell.select("left");
-    await arrive(Z);
-    paneRoot(m.root, "right").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
-    await frames();
-    expect(selectedSide(m)).toBe("right");
-
-    await arrive(ended(Y));
-
-    expect(panes(m)).toEqual(["Z", "Y"]);
-  });
-
-  it.each(["learned last", "learned first"] as const)(
-    "puts an arrival back only where it would have gone when a start failure is %s among later arrivals",
-    async (when) => {
-      const m = await splitPage();
-      m.ctx().shell.select("left");
-      if (when === "learned first") {
-        await failOn(m, "right", Y);
-      }
-
-      await arrive(Z);
-      await arrive(Z2);
-      if (when === "learned last") {
-        await arrive(ended(Y));
-      }
-
-      expect(panes(m)).toEqual(["Z2", "Y"]);
-      expect(strip(m)).toEqual(["X", "Y", "Z", "Z2"]);
-    },
-  );
-
-  it("keeps the user's new terminal when a start failure is learned after it", async () => {
-    const m = await splitPage();
-    m.ctx().shell.select("left");
-    await arrive(Z);
-    server.post = [created(N)];
-    await m.api.create();
-    await frames();
-    expect(panes(m)).toEqual(["N", "Z"]);
-
-    await arrive(ended(Y));
-
-    expect(panes(m)).toEqual(["N", "Y"]);
-    expect(strip(m)).toEqual(["X", "Y", "N", "Z"]);
-  });
-
-  it("shows a failed start again after the split collapsed onto the arrival that covered it", async () => {
-    const m = await splitPage();
-    m.ctx().shell.select("left");
-    await arrive(Z);
-    await arrive(removed(X));
-    expect(panes(m)).toEqual(["Z", null]);
-
-    await arrive(ended(Y));
-
-    expect(m.term.split?.isOpen()).toBe(false);
-    expect(panes(m)).toEqual(["Y", null]);
-    expect(strip(m)).toEqual(["Y", "Z"]);
-    expect(posts()).toBe(0);
-  });
-
-  it.each(["learned last", "learned first"] as const)(
-    "keeps the selection where it was when a start failure %s sends an arrival to its chip",
-    async (when) => {
-      const m = await splitPage();
-      await failOn(m, "left", X);
-      m.ctx().shell.select("left");
-      if (when === "learned first") {
-        await failOn(m, "right", Y);
-      }
-
-      await arrive(Z);
-      if (when === "learned last") {
-        await arrive(ended(Y));
-      }
-
-      expect(panes(m)).toEqual(["X", "Y"]);
-      expect(selectedSide(m)).toBe("left");
-      expect(strip(m)).toEqual(["X", "Y", "Z"]);
-    },
-  );
-
-  it("gives a failed start's pane back during a stream reopen", async () => {
-    const m = await splitPage();
-    m.ctx().shell.select("left");
-    await arrive(Z);
-    const list = held(ok([X, ended(Y), Z]));
-    server.list = [list.answer];
-    const before = lists();
-    monitor.open();
-    await until(() => lists() > before);
-
-    await arrive(ended(Y));
-    expect(panes(m)).toEqual(["Z", "Y"]);
-
-    list.release();
-    await ticks(10);
-    await frames();
-    expect(panes(m)).toEqual(["Z", "Y"]);
-  });
-
-  it.each(["learned last", "learned first"] as const)(
-    "keeps the session a split close kept when a start failure is %s",
-    async (when) => {
-      const m = await splitPage();
-      m.ctx().shell.select("left");
-      if (when === "learned first") {
-        await failOn(m, "right", Y);
-      }
-      await arrive(Z);
-      const keep = selectedSide(m);
-
-      m.term.split?.closeSide(keep === "left" ? "right" : "left");
-      await frames();
-      if (when === "learned last") {
-        await arrive(ended(Y));
-      }
-
-      expect(m.term.split?.isOpen()).toBe(false);
-      expect(panes(m)).toEqual(["Z", null]);
-      expect(strip(m)).toEqual(["X", "Y", "Z"]);
-    },
-  );
-});
-
 describe("a session made elsewhere while panes are shown", () => {
   it("keeps a session made elsewhere in its pane through a stream reopen", async () => {
     const m = await splitPage();
@@ -889,7 +658,7 @@ describe("a session made elsewhere while panes are shown", () => {
     expect(panes(m)).toEqual(["X", "Z"]);
   });
 
-  it("keeps a session made elsewhere in its pane when the user presses +", async () => {
+  it("gives the half of a session made elsewhere to the terminal the user opens with +", async () => {
     const m = await splitPage();
     m.ctx().shell.select("left");
     await arrive(Z);
@@ -898,7 +667,7 @@ describe("a session made elsewhere while panes are shown", () => {
     await m.api.create();
     await frames();
 
-    expect(panes(m)).toEqual(["N", "Z"]);
+    expect(panes(m)).toEqual(["X", "N"]);
   });
 
   it.each(["one frame", "two frames"] as const)(
@@ -920,16 +689,31 @@ describe("a session made elsewhere while panes are shown", () => {
     },
   );
 
-  it("announces and focuses a session made elsewhere that takes the selected pane", async () => {
+  it("leaves the keyboard, the selection, the title and the browser's history to the person", async () => {
     const m = await splitPage();
-    await failOn(m, "right", Y);
     m.ctx().shell.select("left");
+    textareaOf(m.root, "left").focus();
+    await frames();
+    const before = {
+      said: said(m),
+      title: document.title,
+      steps: history.length,
+      chip: m.root.querySelector(".wt-tab-selected .wt-tab-label")?.textContent,
+      bar: m.root.querySelector(".wt-switcher-label")?.textContent,
+    };
 
     await arrive(Z);
 
-    expect(panes(m)).toEqual(["Z", "Y"]);
-    expect(said(m)).toBe("Switched to Z");
+    expect(panes(m)).toEqual(["X", "Z"]);
+    expect(selectedSide(m)).toBe("left");
     expect(document.activeElement).toBe(textareaOf(m.root, "left"));
+    expect({
+      said: said(m),
+      title: document.title,
+      steps: history.length,
+      chip: m.root.querySelector(".wt-tab-selected .wt-tab-label")?.textContent,
+      bar: m.root.querySelector(".wt-switcher-label")?.textContent,
+    }).toEqual(before);
   });
 
   it("places arrivals again after a stream open whose list fails", async () => {
@@ -982,27 +766,19 @@ describe("a session made elsewhere while panes are shown", () => {
     expect(marks).toEqual([true]);
   });
 
-  it.each(["a tab click", "an arrival"] as const)(
-    "moves the selected chip, the bottom bar and the page title with %s",
-    async (how) => {
-      server.layout = [ok(splitRecord("X", "Y"))];
-      server.list = [ok([X, Y, W])];
-      const m = await page("#a,b");
-      m.ctx().shell.select("left");
-      const target = how === "a tab click" ? "W" : "Z";
+  it("moves the selected chip, the bottom bar and the page title with a tab click", async () => {
+    server.layout = [ok(splitRecord("X", "Y"))];
+    server.list = [ok([X, Y, W])];
+    const m = await page("#a,b");
+    m.ctx().shell.select("left");
 
-      if (how === "a tab click") {
-        chipOf(m.root, "W").click();
-        await frames();
-      } else {
-        await arrive(Z);
-      }
+    chipOf(m.root, "W").click();
+    await frames();
 
-      expect(m.root.querySelector(".wt-tab-selected .wt-tab-label")?.textContent).toBe(target);
-      expect(m.root.querySelector(".wt-switcher-label")?.textContent).toBe(target);
-      expect(document.title.split(" · ")[0]).toBe(target);
-    },
-  );
+    expect(m.root.querySelector(".wt-tab-selected .wt-tab-label")?.textContent).toBe("W");
+    expect(m.root.querySelector(".wt-switcher-label")?.textContent).toBe("W");
+    expect(document.title.split(" · ")[0]).toBe("W");
+  });
 });
 
 describe("the switch button's dot when a session made elsewhere arrives with a cue", () => {

@@ -904,8 +904,9 @@
    animation would nag forever). That is the same axis that already separates
    working from done. Under prefers-reduced-motion the separation survives as
    SHAPE: failed degrades to a ringed donut (see the reduced-motion block), while
-   crashed stays a bare solid disc. */
-:where(.wt-root) .wt-status-dot[data-status="crashed"] {
+   crashed stays a bare solid disc. A session that never started (`ended`) is
+   the same news, so it has the same dot. */
+:where(.wt-root) .wt-status-dot:is([data-status="crashed"], [data-status="ended"]) {
   background: var(--status-failed);
   border-color: var(--status-failed);
 }

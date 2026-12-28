@@ -34,7 +34,7 @@ const STATUS_CRASHED = "crashed";
 /** A session that ended before its process started; the server keeps it listed,
  *  with its endReason, until a client closes it or the server removes it.
  *  Terminal, like "exited". */
-const STATUS_ENDED = "ended";
+export const STATUS_ENDED = "ended";
 
 /** An error the program reported: OSC 7501 state `error`, or OSC 9;4 progress
  *  state 2 (iTerm2 semantics). A STATE that persists until the program reports
@@ -52,16 +52,17 @@ export function isEndedStatus(status: string): boolean {
   return status === STATUS_EXITED || status === STATUS_CRASHED || status === STATUS_ENDED;
 }
 
-/** Whether the session ended before its process started. */
-export function isStartFailureStatus(status: string): boolean {
-  return status === STATUS_ENDED;
-}
-
 /** The statuses whose dot shows even without the sticky reportsActivity flag: a
- *  plain shell that dies badly has reported no activity in its life, and its red
- *  dot is the one thing the user most needs to see. A clean exit is not news. */
+ *  plain shell that dies badly, or never started, has reported no activity in its
+ *  life, and its red dot is the one thing the user most needs to see. A clean exit
+ *  is not news. */
 export function statusRevealsDot(status: string): boolean {
-  return status === STATUS_WARNING || status === STATUS_FAILED || status === STATUS_CRASHED;
+  return (
+    status === STATUS_WARNING ||
+    status === STATUS_FAILED ||
+    status === STATUS_CRASHED ||
+    status === STATUS_ENDED
+  );
 }
 
 /** The human wording for a status, for BOTH the dot's tooltip and the tab's
