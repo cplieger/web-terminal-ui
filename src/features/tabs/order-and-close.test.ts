@@ -782,9 +782,10 @@ describe("tabs: closing one tab", () => {
     await vi.waitFor(() => {
       expect(toastText(root)).toBe("Could not close the terminal on the server");
       expect(labels(root)).toEqual(["one"]);
+      // Not only in the strip: it is shown again.
+      expect(chips(root)[0]?.getAttribute("aria-selected")).toBe("true");
     });
-    // Not only in the strip: it is shown again, and nothing else is opened.
-    expect(chips(root)[0]?.getAttribute("aria-selected")).toBe("true");
+    // Nothing else is opened.
     await new Promise((r) => setTimeout(r, 400));
     expect(requests()).toEqual(["POST sessions", "DELETE s1"]);
   });

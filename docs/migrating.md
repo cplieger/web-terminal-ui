@@ -6,7 +6,7 @@ Each section below names one change a consumer has to act on, newest first, and 
 
 ## The terminal's handle has `setShown`
 
-`TerminalHandle` gains `setShown(shown)`, and the engine peer is `^6.6.0-dev.126`.
+`TerminalHandle` gains `setShown(shown)`, and the engine peer is `^6.6.0-dev.129`.
 
 1. In `package.json`, raise the engine in the same change as this package.
 2. A page that puts the terminal in a panel it closes calls `setShown(false)` before the panel closes and `setShown(true)` once it is open again. A page that never hides the terminal does nothing.
@@ -54,17 +54,17 @@ From v9.1.0-dev.23 the split-view divider is built on `@cplieger/ui/splitter`, w
 
 ## `@cplieger/ui` is a required peer, and import maps map `@cplieger/ui/link`
 
-`peerDependencies` gains `@cplieger/ui` at `~1.3.0-dev.110`, and the engine peer is `^6.6.0-dev.126`, up from `^6.5.0` in v9.0.0. The engine's renderer imports `@cplieger/ui/link` from 6.6.0-dev.69 on, so a page that loads its modules through an import map fails to load without an entry for it. The [scaffold](../scaffold/index.html) and [Setting up the host page](host-page.md) carry the entry.
+`peerDependencies` gains `@cplieger/ui` at `~1.3.0-dev.110`, and the engine peer is `^6.6.0-dev.129`, up from `^6.5.0` in v9.0.0. The engine's renderer imports `@cplieger/ui/link` from 6.6.0-dev.69 on, so a page that loads its modules through an import map fails to load without an entry for it. The [scaffold](../scaffold/index.html) and [Setting up the host page](host-page.md) carry the entry.
 
 1. In `package.json`, raise this package and the engine and add the peer in the same change:
 
    ```json
    "@cplieger/web-terminal-ui": "^9.1.0-dev.20",
-   "@cplieger/web-terminal-engine": "^6.6.0-dev.126",
+   "@cplieger/web-terminal-engine": "^6.6.0-dev.129",
    "@cplieger/ui": "~1.3.0-dev.110"
    ```
 
-   A JSR install raises the engine to `^6.6.0-dev.126` and adds no `@cplieger/ui` entry, because the engine's `jsr.json` maps it.
+   A JSR install raises the engine to `^6.6.0-dev.129` and adds no `@cplieger/ui` entry, because the engine's `jsr.json` maps it.
 
 2. A page on an import map adds an entry for the link module, pointing at wherever the page serves the compiled `./link` export of `@cplieger/ui`:
 

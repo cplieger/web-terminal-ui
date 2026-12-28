@@ -857,6 +857,7 @@ function createShellInto(
         },
       }
     : disabledSplit();
+  const retryQuestions = new Set<() => Promise<unknown>>();
   const shellContext: ShellContext = {
     root: shellRoot,
     layoutMode,
@@ -890,6 +891,10 @@ function createShellInto(
     },
     attention,
     subscribeStatus: (path, callbacks) => statusShare.subscribe(path, callbacks),
+    beforeRetry(ask) {
+      retryQuestions.add(ask);
+      return () => retryQuestions.delete(ask);
+    },
     notifications,
     split,
     restoreSplit: (committed, selected) =>
@@ -944,6 +949,9 @@ function createShellInto(
           slot.loadingFailed = true;
           settleLoading();
         },
+      },
+      async askBeforeRetry() {
+        await Promise.allSettled([...retryQuestions].map(async (ask) => ask()));
       },
       onSessionEnded() {
         // The host's turn is LAST and a throwing handler cannot take the banner

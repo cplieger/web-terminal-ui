@@ -517,6 +517,10 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       const doc = ctx.shell.root.ownerDocument;
       const win = windowOf(doc);
       const api = createSessionAPI(apiBase, win);
+      const forgetQuestion = ctx.shell.beforeRetry?.(() => api.list());
+      ctx.defer(() => {
+        forgetQuestion?.();
+      });
       // Every request continuation and retry wait checks this after its await, so
       // nothing this feature started can touch the chrome, a pane or the server
       // once the feature is gone.
