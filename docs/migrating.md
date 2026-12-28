@@ -4,6 +4,13 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each section below names one change a consumer has to act on, newest first, and lists the edits in the order to make them. The sections cover every such change since the last stable release, v9.0.0. The engine's own changes, for code that calls `@cplieger/web-terminal-engine` directly and for the server's Go module, are in the engine's [migrating guide](https://github.com/cplieger/web-terminal-engine/blob/dev/docs/migrating.md).
 
+## The terminal waits out two more answers of the server
+
+The engine peer is `^6.6.0-dev.131`, whose server limits by itself how fast sessions are created and can say that it is not ready. The tabbed presets wait as long as `Retry-After` says after `429` with `session_rate_limited` and after `503` with `session_not_ready`, and say why in their own words.
+
+1. Raise `@cplieger/web-terminal-engine` to `^6.6.0-dev.131`, and the server's Go module to the same version.
+2. A page that shows its own words for these answers can drop them.
+
 ## A page asks its server before it tries a refused connection again
 
 The engine peer is `^6.6.0-dev.129`, whose connection asks before it tries again. When the server refused a connection, the tabbed presets now read the list of sessions first, once for all panes. A server that keeps a cookie or a login for the WebSocket can renew it with that answer, and the browser can ask for the login.
