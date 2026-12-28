@@ -31,7 +31,8 @@ export function keptHere(): PaneLayout | null {
   return text === null ? null : parse(text);
 }
 
-/** Every arrangement kept from now on, oldest first. */
+/** Every arrangement the device was given from now on, oldest first: the changes, not what
+ *  a page load only shows again. */
 export function recordKept(): PaneLayout[] {
   const kept: PaneLayout[] = [];
   const store = localStorage;

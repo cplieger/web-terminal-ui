@@ -2747,9 +2747,8 @@ describe("a failed second pane", () => {
       // The removal's own resync begins after the settle and drops no shown tab.
       expect(term.split?.isOpen()).toBe(true);
       expect([shown(ctx, "left"), shown(ctx, "right")]).toEqual(["s4", "s5"]);
-      expect(kept.slice(before)).toEqual([
-        { left: "s4", right: "s5", handle: 0.5, selected: "left", open: true },
-      ]);
+      // It shows what the device had, so there is nothing new to keep.
+      expect(kept.slice(before)).toEqual([]);
     },
   );
 

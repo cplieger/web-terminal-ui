@@ -275,7 +275,7 @@ export interface Mounted {
   readonly ctx: TerminalContext;
   readonly api: TabsApi;
   readonly surfaces: Surfaces;
-  /** Every arrangement kept since the boot, oldest first. */
+  /** Every change of the arrangement since the boot, oldest first. */
   readonly kept: PaneLayout[];
 }
 
