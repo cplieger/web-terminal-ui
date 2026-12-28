@@ -54,6 +54,8 @@ import {
   bootSettled,
   commitStep,
   createBegan,
+  closeFailed,
+  refillFailed,
   createFailed,
   createModel,
   dragChanged,
@@ -207,6 +209,11 @@ const CREATE_RETRY_MAX_TOTAL_MS = 1200000;
 const CREATE_RETRY_FALLBACK_MS = 5000;
 const CREATE_RETRY_REANNOUNCE_MS = 60000;
 
+/** A closed session counts against the server's limit until its processes are
+ *  gone, so a create that follows the close asks again for this long. */
+const FREED_ROOM_MAX_MS = 10000;
+const FREED_ROOM_RETRY_MS = 250;
+
 /** A backlog that never drains (the socket drops mid-replay) must not leave a
  *  "Catching up" badge on screen forever. */
 const CATCHUP_MAX_MS = 30000;
@@ -257,11 +264,17 @@ function isRefusal(err: unknown): err is SessionAPIError {
   return refusedWith(err, "session_restoring", 503);
 }
 
+/** The server holds as many sessions as it takes: only a close makes room. */
+function isFull(err: unknown): boolean {
+  return err instanceof SessionAPIError && err.code === "session_limit";
+}
+
 /** This UI's wording for the codes it names to the user; any other code gets the
  *  caller's generic text. Never the server's own prose. */
 const ERROR_WORDING: Partial<Record<SessionErrorCode, string>> = {
   session_restoring: "Restoring sessions",
   session_shutting_down: "Server is shutting down",
+  session_limit: "Too many are open, so close one first",
   cross_origin_refused: "Server does not accept changes from this page's address",
 };
 
@@ -331,16 +344,16 @@ function closeOrphan(api: Pick<SessionAPIClient, "close">, id: string): void {
 /** Create a session, honouring the server's retry schedule, for as long as
  *  `signal` stays live: an abort ends the wait and throws its reason, and a
  *  create that finishes after the abort is closed rather than returned, because
- *  the page that asked for it has no tab left to hold it. */
+ *  the page that asked for it has no tab left to hold it. A full server is asked
+ *  again for a while after `freedAt`, when a close began to make room. */
 async function createSessionHonouringRetry(
   api: Pick<SessionAPIClient, "create" | "close">,
   ctx: TerminalContext,
   signal: AbortSignal,
+  freedAt: () => number | null = () => null,
 ): Promise<SessionInfo> {
-  const wait: RefusalWait = {
-    startedAt: windowOf(ctx.shell.root.ownerDocument).Date.now(),
-    lastAnnouncedAt: null,
-  };
+  const win = windowOf(ctx.shell.root.ownerDocument);
+  const wait: RefusalWait = { startedAt: win.Date.now(), lastAnnouncedAt: null };
   for (;;) {
     signal.throwIfAborted();
     let info: SessionInfo;
@@ -348,7 +361,10 @@ async function createSessionHonouringRetry(
       info = await api.create();
     } catch (err) {
       signal.throwIfAborted();
-      if (!(await waitOutRefusal(err, wait, ctx, signal))) {
+      const askAgainAt = win.Date.now() + FREED_ROOM_RETRY_MS;
+      if (isFull(err) && askAgainAt < (freedAt() ?? -Infinity) + FREED_ROOM_MAX_MS) {
+        await retryWait(win, FREED_ROOM_RETRY_MS, signal);
+      } else if (!(await waitOutRefusal(err, wait, ctx, signal))) {
         throw err;
       }
       continue;
@@ -2439,74 +2455,125 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // collapses into it, while a deliberate second tap still opens a second
       // terminal. The first coalesced caller asking for the split decides how it
       // opens.
-      let creating: Promise<void> | null = null;
+      let creating: Promise<unknown> | null = null;
       let createOpening: SplitOpening | null = null;
-      function create(opening: SplitOpening | null = null): Promise<void> {
+      let createRoom: "any" | "ask" | "freed" = "any";
+      let roomFreedAt: number | null = null;
+      // Resolves to why no terminal opened, or null. A caller that asks for room
+      // hears of a full server and says nothing yet; one that has freed room waits
+      // for it, also in a create it joins.
+      function create(
+        opening: SplitOpening | null = null,
+        room: "any" | "ask" | "freed" = "any",
+      ): Promise<unknown> {
         if (creating === null) {
           createOpening = opening;
+          createRoom = room;
+          roomFreedAt = null;
           creating = openNewSession().finally(() => {
             creating = null;
           });
         } else {
           createOpening ??= opening;
         }
+        if (room === "freed") {
+          roomFreedAt = win.Date.now();
+        }
         return creating;
       }
 
       // The create holds placement until its POST answers, so a session the
       // stream delivers first is never placed as another device's.
-      async function openNewSession(): Promise<void> {
+      async function openNewSession(): Promise<unknown> {
         update(createBegan);
         let info: SessionInfo;
         try {
-          info = await createSessionHonouringRetry(api, ctx, lifetime.signal);
+          info = await createSessionHonouringRetry(api, ctx, lifetime.signal, () => roomFreedAt);
         } catch (err) {
           if (tornDown()) {
-            return;
+            return err;
           }
           serverInput(createFailed);
           // A temporary refusal has already been retried on the server's own
           // schedule by this point, so reaching here means it never became ready.
-          toastCreateFailure(err);
-          return;
+          if (createRoom !== "ask" || !isFull(err)) {
+            toastCreateFailure(err);
+          }
+          return err;
         }
         if (tornDown()) {
           closeOrphan(api, info.id);
-          return;
+          return null;
         }
         const typing = keyboardInPaneInput();
         creatingId = info.id;
         userInput((m) => ownCreated(m, info, createOpening, typing));
         creatingId = null;
+        return null;
       }
 
-      // A user close of `ids`, one removal for the whole set. Closing every tab
-      // spawns the replacement first, so the strip never empties and the "+" never
-      // teleports while the POST is out; a failed create keeps the tabs.
+      // A user close of `ids`. Closing every tab spawns the replacement first, so
+      // the strip never empties and the "+" never teleports while the POST is out; a
+      // failed create keeps the tabs. A full server has no room for it, so there the
+      // tabs go first.
       async function closeTabs(ids: readonly string[], keyboardHeld = false): Promise<void> {
         const closing = ids.filter((id) => factOf(id) !== undefined);
         if (closing.length === 0) {
           return;
         }
-        if ([...model.sessions.keys()].every((id) => closing.includes(id))) {
-          await create();
-          if ([...model.sessions.keys()].every((id) => closing.includes(id))) {
+        const leavesNone = (): boolean =>
+          [...model.sessions.keys()].every((id) => closing.includes(id));
+        if (leavesNone()) {
+          const refused = await create(null, "ask");
+          if (!closing.some((id) => factOf(id) !== undefined)) {
+            return; // a second press on the same close, whose first one is at work
+          }
+          if (leavesNone()) {
+            if (!isFull(refused)) {
+              return;
+            }
+            await removeTabs(closing, keyboardHeld, true);
+            if (!tornDown() && model.sessions.size === 0) {
+              await create(null, "freed");
+            }
+            const left = [...model.sessions.keys()];
+            if (!tornDown() && left.length > 0 && !left.some(isShown)) {
+              serverInput(refillFailed);
+            }
             return;
           }
         }
+        await removeTabs(closing, keyboardHeld);
+      }
+
+      // One removal from the strip for the whole set, then each close on the server. A
+      // terminal the server could not close comes back.
+      async function removeTabs(
+        closing: readonly string[],
+        keyboardHeld: boolean,
+        refilled = false,
+      ): Promise<void> {
         // Emptying a pane makes it inert, which drops a keyboard it held to the
         // body before the view moves; the keyboard follows the view instead.
         const typing = ctx.shell.split.isOpen() && closing.some(isShown) && keyboardInPaneInput();
         userInput((m) =>
-          sessionsRemoved(m, closing, { by: "user", keyboardHeld, typing }, win.Date.now()),
+          sessionsRemoved(
+            m,
+            closing,
+            { by: "user", keyboardHeld, typing, refilled },
+            win.Date.now(),
+          ),
         );
         // The person asked for these closes, so every DELETE still goes out past a
         // teardown.
+        let failed = false;
         for (const id of closing) {
           try {
             await api.close(id);
           } catch (err) {
             if (!tornDown()) {
+              failed = true;
+              serverInput((m) => closeFailed(m, id));
               ctx.toast(
                 failureText(
                   closing.length === 1
@@ -2519,6 +2586,9 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
               );
             }
           }
+        }
+        if (failed) {
+          await inReconcileSlot(reconcileNow);
         }
       }
 
@@ -4347,7 +4417,9 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
 
       return {
         api: {
-          create: () => create(),
+          create: async () => {
+            await create();
+          },
           close: close_,
           switchTo,
           snap,

@@ -583,7 +583,12 @@ export function mergeRecord(
 function removeIds(
   d: Draft,
   ids: readonly string[],
-  how: { readonly by: "server" | "user"; readonly keyboardHeld: boolean; readonly typing: boolean },
+  how: {
+    readonly by: "server" | "user";
+    readonly keyboardHeld: boolean;
+    readonly typing: boolean;
+    readonly refilled?: boolean;
+  },
   now: number,
 ): void {
   const leaving = new Set(ids.filter((id) => d.sessions.has(id)));
@@ -623,7 +628,7 @@ function removeIds(
   });
   // Owed from the removal's own stamp, not by the commit that folds it, so a
   // create answered before that commit waits for the same settle (resyncHeld).
-  if (d.sessions.size === 0 && d.resyncOwed === null) {
+  if (d.sessions.size === 0 && d.resyncOwed === null && how.refilled !== true) {
     d.resyncOwed = { at, ids: [] };
   }
   closeEmptyTray(d);
@@ -646,6 +651,9 @@ export function removed(
     readonly by: "server" | "user";
     readonly keyboardHeld?: boolean;
     readonly typing?: boolean;
+    /** The caller opens the next terminal itself, so an emptied strip owes no resync,
+     *  which would open one as well. */
+    readonly refilled?: boolean;
   },
   now: number,
 ): TabsModel {
@@ -653,7 +661,12 @@ export function removed(
   removeIds(
     d,
     ids,
-    { by: how.by, keyboardHeld: how.keyboardHeld === true, typing: how.typing === true },
+    {
+      by: how.by,
+      keyboardHeld: how.keyboardHeld === true,
+      typing: how.typing === true,
+      refilled: how.refilled === true,
+    },
     now,
   );
   return finish(d);
@@ -744,6 +757,21 @@ export function ownCreated(
 export function createFailed(m: TabsModel): TabsModel {
   const d = draft(m);
   d.holds.create = false;
+  return finish(d);
+}
+
+/** The server kept a session the person closed: its next record shows it again. */
+export function closeFailed(m: TabsModel, id: string): TabsModel {
+  const d = draft(m);
+  d.tombstones.delete(id);
+  return finish(d);
+}
+
+/** The caller of a `refilled` removal opened no terminal, because there are others: the
+ *  resync it was spared is owed after all, and shows one of them. */
+export function refillFailed(m: TabsModel): TabsModel {
+  const d = draft(m);
+  d.resyncOwed ??= { at: tick(d), ids: [] };
   return finish(d);
 }
 

@@ -25,9 +25,12 @@ type Spied<T> = {
 /** The engine's connection always has `sendEphemeralOnly`, and so does the fake. */
 type FakeConnection = Spied<Connection & Pick<Required<Connection>, "sendEphemeralOnly">>;
 
+/** What createRenderer returns: the optional member of `Renderer` is there. */
+type ShownRenderer = Renderer & { setShown(shown: boolean): void };
+
 /** The collaborators one engine is built from, each a set of spies. */
 interface EngineParts {
-  readonly renderer: Spied<Renderer>;
+  readonly renderer: Spied<ShownRenderer>;
   readonly scroll: Spied<ScrollController>;
   readonly connection: FakeConnection;
   readonly mouse: Spied<MouseController>;
@@ -238,7 +241,7 @@ export function createEngineFake(fakeOpts: EngineFakeOptions = {}): EngineFake {
     // Derived from the bound store where the real renderer derives it, so a
     // missing reset or a wrong bind is visible; a constant would hide both. Every
     // default is given to `vi.fn` here, the one form the per-test `mockReset` keeps.
-    const renderer: Spied<Renderer> = {
+    const renderer: Spied<ShownRenderer> = {
       resetScreen: vi.fn(),
       resetScrollback: vi.fn(() => {
         store().reset();
@@ -275,6 +278,7 @@ export function createEngineFake(fakeOpts: EngineFakeOptions = {}): EngineFake {
       getCursorPx: vi.fn(() => ({ left: 0, top: 0, cellH: 16 })),
       cellSize: vi.fn(() => ({ width: 8, height: 17 })),
       setPredictedCursor: vi.fn(),
+      setShown: vi.fn(),
       dispose: vi.fn(),
     };
     const scroll: Spied<ScrollController> = {

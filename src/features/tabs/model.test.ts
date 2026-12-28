@@ -106,6 +106,7 @@ describe("SessionAPIError carries the facts of a refusal", () => {
     "session_layout_stale",
     "session_layout_invalid",
     "session_restoring",
+    "session_limit",
     "session_shutting_down",
     "session_close_unsaved",
     "session_events_full",

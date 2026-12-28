@@ -885,6 +885,12 @@ export interface TerminalHandle {
    *  it starts no process. Not for a live session: a needless full replay. No-op
    *  after destroy(). */
   reattach(): void;
+  /** Say whether the terminal is on the screen; it starts as shown. Call it with
+   *  false before a panel around it closes: output still arrives and is kept up to
+   *  `scrollbackLines`, but nothing is drawn, so it costs the page no layout. Call it with true once the panel is open again: each pane draws what
+   *  changed, at the line the reader was on if it is still kept, and sends its size. A hidden browser tab needs no call. No-op after
+   *  destroy(). */
+  setShown(shown: boolean): void;
   /** Tear down every feature in reverse order, dispose all subscriptions, and
    *  release the kernel's DOM and engine wiring. */
   destroy(): void;

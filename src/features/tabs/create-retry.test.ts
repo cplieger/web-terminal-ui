@@ -233,6 +233,19 @@ describe("session-create retry: the elapsed-time bound", () => {
     expect(surfacesOf(root).severityOf("Could not open a terminal")).toBe("danger");
   });
 
+  it("says why when the server holds as many sessions as it takes", async () => {
+    // Waiting would not help: only closing a terminal makes room.
+    script = [{ status: 409, code: "session_limit" }];
+    const root = await mount();
+
+    await until(() => toastText(root).startsWith("Could not open a terminal"), 120);
+    await settle();
+    expect(posts).toBe(1);
+    expect(toastText(root)).toBe(
+      "Could not open a terminal. Too many are open, so close one first",
+    );
+  });
+
   it("does not wait out a server that is shutting down", async () => {
     // Another 503, but the engine's code says the server is going away: waiting
     // on Retry-After would only spend the budget against a process that is ending.
