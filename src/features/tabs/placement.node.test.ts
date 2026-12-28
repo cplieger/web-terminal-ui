@@ -92,189 +92,57 @@ describe("close tombstones keep a closed tab from coming back", () => {
   });
 });
 
-describe("an arrival beside a failed start", () => {
-  it("keeps both panes when a covered session the user showed on the other pane fails to start", () => {
-    const p = splitXY();
-    p.stream(rec("Z")).commit();
-    expect(p.panes).toEqual(["X", "Z"]);
-    p.apply((m) => select(m, "left"))
-      .apply((m) => show(m, "Y"))
-      .commit();
-    expect(p.panes).toEqual(["Y", "Z"]);
-    p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["Y", "Z"]);
-  });
-  it.each([
-    ["the arrival listed before the live tab's row", ["Z", "X", "Y"]],
-    ["the arrival listed between the live row and the ended one", ["X", "Z", "Y"]],
-    ["the arrival listed after the ended one", ["X", "Y", "Z"]],
-  ])("places a snapshot arrival beside the ended pane, %s", (_name, order) => {
-    const p = splitXY();
-    const open = p.open();
-    const rows = {
-      X: rec("X", { status: "working", statusSeq: 1 }),
-      Y: endedRec("Y"),
-      Z: rec("Z"),
-    };
-    for (const id of order) {
-      p.stream(rows[id as keyof typeof rows]);
-    }
-    p.opened(open, [rows.X, rows.Y, rows.Z]).commit();
-    expect(p.panes).toEqual(["Z", "Y"]);
-  });
-
-  it("gives a snapshot arrival only its chip beside two ended panes", () => {
-    const p = splitXY();
-    const open = p.open();
-    p.stream(endedRec("X")).stream(endedRec("Y")).stream(rec("Z"));
-    p.opened(open, [endedRec("X"), endedRec("Y"), rec("Z")]).commit();
-    expect(p.panes).toEqual(["X", "Y"]);
-    expect(p.lay.strip).toContain("Z");
-  });
-
-  it("moves an arrival off a pane whose session the page then learns failed to start", () => {
-    const p = splitXY();
-    p.stream(rec("Z")).commit();
-    expect(p.panes).toEqual(["X", "Z"]);
-    p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["Z", "Y"]);
-  });
-
-  it("keeps a failed start's pane from an arrival when its 4001 lands before the listed end", () => {
-    const p = splitXY();
-    p.stream(rec("Z")).commit();
-    p.apply((m) => paneStartFailed(m, "Y", "start_failed")).commit();
-    p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["Z", "Y"]);
-    expect(p.m.sessions.get("Y")?.startFailure).toBe("start_failed");
-  });
-
-  it("gives a failed start's pane back after the user clicked into the arrival that covered it", () => {
-    const p = splitXY();
-    p.stream(rec("Z")).commit();
-    p.apply((m) => select(m, "right")).commit();
-    p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["Z", "Y"]);
-  });
-
-  it.each([
-    ["learned last", false],
-    ["learned first", true],
-  ])(
-    "puts an arrival back only where it would have gone when a start failure is %s among later arrivals",
-    (_name, first) => {
+describe("a tab from elsewhere", () => {
+  it.each(["left", "right"] as const)(
+    "takes the half the person is not in, with the %s one selected, and moves nothing else",
+    (side) => {
       const p = splitXY();
-      if (first) {
-        p.stream(endedRec("Y")).commit();
-      }
-      p.stream(rec("Z")).commit();
-      p.stream(rec("Z2")).commit();
-      if (!first) {
-        p.stream(endedRec("Y")).commit();
-      }
-      expect(p.panes).toEqual(["Z2", "Y"]);
-      expect(p.lay.split.selected).toBe("left");
+      p.apply((m) => select(m, side)).commit();
+      const fx = p.stream(rec("Z")).commit();
+      expect(p.panes).toEqual(side === "left" ? ["X", "Z"] : ["Z", "Y"]);
+      expect(p.lay.split).toEqual({ open: true, selected: side });
+      expect([fx.focus, fx.address]).toEqual([null, "replace"]);
+      expect(p.writes.at(-1)?.record).toEqual(layoutRecord(p.lay, 0.5));
     },
   );
 
-  it("keeps the user's new terminal when a start failure is learned after it", () => {
-    const p = splitXY();
-    p.stream(rec("Z")).commit();
-    p.apply(createBegan);
-    own(p, "N").commit();
-    expect(p.panes).toEqual(["N", "Z"]);
-    p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["N", "Y"]);
-  });
-
-  it("shows a failed start again after the split collapsed onto the arrival that covered it", () => {
-    const p = splitXY();
-    p.stream(rec("Z")).commit();
-    p.gone("X").commit();
-    expect(p.panes).toEqual(["Z", null]);
-    p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["Y", null]);
-    expect(p.lay.split.open).toBe(false);
-  });
-
-  it("opens the split a host opened, with the right pane empty and the selection kept", () => {
+  it("takes an empty half before the other one, the selected half included", () => {
     const p = bootPage(["X", "Y"], singleRecord("X"));
     p.apply((m) => shellChanged(m, { kind: "splitOpened", selected: "left" })).commit();
     expect(p.lay.split).toEqual({ open: true, selected: "left" });
     expect(p.panes).toEqual(["X", null]);
     p.stream(rec("Z")).commit();
     expect(p.panes).toEqual(["X", "Z"]);
+    p.apply((m) => shellChanged(m, { kind: "paneDropped", side: "left", id: "X" })).commit();
+    p.stream(rec("Z2")).commit();
+    expect(p.panes).toEqual(["Z2", "Z"]);
   });
 
-  it("keeps the session the narrowed window kept when a start failure is learned after", () => {
-    const p = splitXY();
-    p.stream(rec("Z")).commit();
-    p.apply((m) => shellChanged(m, { kind: "splitClosed", keptId: "Z" })).commit();
-    p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["Z", null]);
+  it("only joins the row beside a single view and beside a half whose pane failed", () => {
+    const single = bootPage(["X", "Y"], singleRecord("X"));
+    single.stream(rec("Z")).commit();
+    expect(single.panes).toEqual(["X", null]);
+    const failed = splitXY();
+    failed.apply((m) => paneFailed(m, "right")).commit();
+    failed.stream(rec("Z")).commit();
+    expect(failed.panes).toEqual(["X", "Y"]);
+    expect([single.lay.strip, failed.lay.strip]).toEqual([
+      ["X", "Y", "Z"],
+      ["X", "Y", "Z"],
+    ]);
   });
 
   it.each([
-    ["learned last", false],
-    ["learned first", true],
-  ])(
-    "keeps the selection where it was when a start failure %s sends an arrival to its chip",
-    (_name, first) => {
+    ["could not start", endedRec("Y")],
+    ["has ended", rec("Y", { status: "exited", statusSeq: 1 })],
+  ])("takes the half of a tab that %s, and the tab does not come back", (_name, gone) => {
+    for (const first of [true, false]) {
       const p = splitXY();
-      p.stream(endedRec("X")).commit();
-      if (first) {
-        p.stream(endedRec("Y")).commit();
-      }
-      p.stream(rec("Z")).commit();
-      if (!first) {
-        p.stream(endedRec("Y")).commit();
-      }
-      expect(p.panes).toEqual(["X", "Y"]);
-      expect(p.lay.split.selected).toBe("left");
-    },
-  );
-
-  it("returns the selection to the pane selected before the arrival when the user clicked into it and its covered start failed", () => {
-    const p = splitXY();
-    p.stream(endedRec("X")).commit();
-    p.stream(rec("Z")).commit();
-    expect(p.panes).toEqual(["X", "Z"]);
-    p.apply((m) => select(m, "right")).commit();
-    p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["X", "Y"]);
-    expect(p.lay.split.selected).toBe("left");
-  });
-
-  it("gives a failed start's pane back during a stream reopen", () => {
-    const p = splitXY();
-    p.stream(rec("Z")).commit();
-    const open = p.open();
-    p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["Z", "Y"]);
-    p.opened(open, [rec("X"), endedRec("Y"), rec("Z")]).commit();
-    expect(p.panes).toEqual(["Z", "Y"]);
-  });
-
-  it("still gives its pane to a session made elsewhere when the pane's process exited", () => {
-    const p = splitXY();
-    p.stream(rec("Y", { status: "exited", statusSeq: 1 })).commit();
-    p.stream(rec("Z")).commit();
-    expect(p.panes).toEqual(["X", "Z"]);
-  });
-
-  it("gives a session made elsewhere only its chip over a single view on an ended tab", () => {
-    const p = bootPage(["X", "Y"], singleRecord("X"));
-    p.stream(endedRec("X")).commit();
-    p.stream(rec("Z")).commit();
-    expect(p.panes).toEqual(["X", null]);
-  });
-
-  it("announces a session made elsewhere that takes the selected pane", () => {
-    const p = splitXY();
-    p.apply((m) => select(m, "right")).commit();
-    const fx = p.stream(rec("Z")).commit();
-    expect(p.panes).toEqual(["Z", "Y"]);
-    expect(fx.focus?.form).toBe("announce");
+      p.stream(first ? gone : rec("Z")).commit();
+      p.stream(first ? rec("Z") : gone).commit();
+      expect(p.panes).toEqual(["X", "Z"]);
+      expect(p.lay.strip).toEqual(["X", "Y", "Z"]);
+    }
   });
 });
 
@@ -289,7 +157,7 @@ describe("holds", () => {
     expect(p.panes).toEqual(["X", "Z"]);
     p.apply(createBegan);
     own(p, "N").commit();
-    expect(p.panes).toEqual(["N", "Z"]);
+    expect(p.panes).toEqual(["X", "N"]);
   });
 
   it.each([
@@ -334,7 +202,7 @@ describe("holds", () => {
       p.stream(rec(id));
     }
     p.opened(open, [rec("X"), rec("Y"), rec("Z1"), rec("Z2")]).commit();
-    expect(p.panes).toEqual(["Z2", "Z1"]);
+    expect(p.panes).toEqual(["X", "Z2"]);
     expect(p.lay.split.selected).toBe("left");
   });
 
@@ -760,7 +628,7 @@ describe("the switch dot and the reads", () => {
       .stream(rec("Z2"))
       .stream(rec("Z3"))
       .commit();
-    expect(p.panes).toEqual(["Z3", "Z2"]);
+    expect(p.panes).toEqual(["X", "Z3"]);
     expect(p.acks).toEqual([]);
     expect(p.lay.indicators.switchDot).toBe("done");
     expect(p.lay.indicators.attention.count).toBe(1);
@@ -885,7 +753,7 @@ describe("closes", () => {
 });
 
 describe("the user's placements", () => {
-  it("opens the split beside the tab shown before when two arrivals moved the selection", () => {
+  it("opens the split beside the next tab after two arrivals, which nobody has looked at", () => {
     for (const between of [false, true]) {
       const p = splitXY();
       p.stream(rec("Z1"));
@@ -895,7 +763,7 @@ describe("the user's placements", () => {
       p.stream(rec("Z2")).commit();
       p.apply((m) => splitIntent(m, false)).commit();
       p.apply((m) => splitIntent(m, true)).commit();
-      expect(p.panes).toEqual(["Z2", "Z1"]);
+      expect(p.panes).toEqual(["X", "Y"]);
     }
   });
 
@@ -979,27 +847,15 @@ describe("kernel pane changes", () => {
     expect(p.lay.failed.right).toBe(true);
   });
 
-  it.each([
-    ["in a later frame", true],
-    ["in the same frame", false],
-  ])(
-    "shows a clicked tab in the healthy pane after a start failure there, clicked %s",
-    (_name, frame) => {
-      const p = splitXY();
-      p.stream(rec("Z")).commit();
-      p.apply((m) => shellChanged(m, { kind: "paneDropped", side: "left", id: "X" }))
-        .apply((m) => paneFailed(m, "left"))
-        .commit();
-      expect([p.panes, p.lay.split.selected]).toEqual([[null, "Z"], "right"]);
-      p.stream(endedRec("Y"));
-      if (frame) {
-        p.commit();
-        expect([p.panes, p.lay.split.selected]).toEqual([[null, "Y"], "right"]);
-      }
-      p.apply((m) => show(m, "X")).commit();
-      expect([p.panes, p.lay.split.selected]).toEqual([[null, "X"], "right"]);
-    },
-  );
+  it("shows a clicked tab in the healthy pane beside a failed one", () => {
+    const p = splitXY();
+    p.apply((m) => shellChanged(m, { kind: "paneDropped", side: "left", id: "X" }))
+      .apply((m) => paneFailed(m, "left"))
+      .apply((m) => select(m, "right"))
+      .commit();
+    p.apply((m) => show(m, "X")).commit();
+    expect([p.panes, p.lay.split.selected]).toEqual([[null, "X"], "right"]);
+  });
 
   it("opens the split beside its partner after the second pane failed and the split was closed", () => {
     const p = splitXY();
@@ -1110,16 +966,7 @@ describe("session facts", () => {
   });
 });
 
-describe("arrivals and start failures", () => {
-  it("never covers a session that first appeared ended", () => {
-    const p = splitXY();
-    p.stream(endedRec("X")).commit();
-    p.stream(endedRec("Z")).commit();
-    expect(p.panes).toEqual(["X", "Z"]);
-    p.stream(rec("W")).commit();
-    expect(p.panes).toEqual(["X", "Z"]);
-  });
-
+describe("arrivals and what else lands with them", () => {
   it("places an arrival removed in the frame it arrived as two frames would", () => {
     const run = (between: boolean): unknown => {
       const p = splitXY();
@@ -1142,75 +989,6 @@ describe("arrivals and start failures", () => {
     expect(p.panes).toEqual(["X", "N"]);
     p.stream(endedRec("Y")).commit();
     expect(p.panes).toEqual(["X", "N"]);
-  });
-
-  it("keeps the selection the user moved off a pane a start failure gives back", () => {
-    const p = splitXY();
-    p.stream(endedRec("X")).commit();
-    p.apply((m) => select(m, "right")).commit();
-    p.stream(rec("Z")).commit();
-    expect(p.panes).toEqual(["X", "Z"]);
-    p.apply((m) => select(m, "left")).commit();
-    p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["X", "Y"]);
-    expect(p.lay.split.selected).toBe("left");
-  });
-
-  it("announces the tab a late start failure leaves selected when the arrival goes to its chip", () => {
-    const p = splitXY();
-    p.stream(endedRec("X")).commit();
-    p.stream(rec("Z")).commit();
-    const fx = p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["X", "Y"]);
-    expect(fx.focus?.form).toBe("announce");
-  });
-
-  it("moves the arrival without an announcement and writes the record when a late start failure keeps it selected", () => {
-    const p = splitXY();
-    p.stream(rec("Z")).commit();
-    const fx = p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["Z", "Y"]);
-    expect(fx.focus).toBeNull();
-    expect(p.writes.at(-1)?.record).toEqual(layoutRecord(p.lay, 0.5));
-  });
-
-  it("gives the same panes when both covered sessions fail after the arrivals as before them", () => {
-    const first = splitXY();
-    first.stream(endedRec("X")).stream(endedRec("Y")).commit();
-    first.stream(rec("Z1")).commit();
-    first.stream(rec("Z2")).commit();
-    const late = splitXY();
-    late.stream(rec("Z1")).commit();
-    late.stream(rec("Z2")).commit();
-    late.stream(endedRec("Y")).commit();
-    late.stream(endedRec("X")).commit();
-    expect(late.panes).toEqual(first.panes);
-  });
-
-  it("leaves a pane the user's address emptied empty when the session an arrival covered there fails", () => {
-    const p = splitXY();
-    p.stream(rec("Z")).commit();
-    p.apply((m) => route(m, { kind: "split", left: alias("X"), right: null }, false)).commit();
-    expect(p.panes).toEqual(["X", null]);
-    p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["X", null]);
-  });
-
-  it("keeps a tab the user clicked onto an arrival's pane when the session the arrival covered fails", () => {
-    const p = splitXY("W");
-    p.stream(rec("Z")).commit();
-    p.apply((m) => show(m, "W")).commit();
-    expect(p.panes).toEqual(["X", "W"]);
-    p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["X", "W"]);
-  });
-
-  it("leaves a pane the kernel dropped empty when the session an arrival covered there fails", () => {
-    const p = splitXY();
-    p.stream(rec("Z")).commit();
-    p.apply((m) => shellChanged(m, { kind: "paneDropped", side: "right", id: "Z" })).commit();
-    p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["X", null]);
   });
 
   it("keeps an arrival when the kernel drops the pane's previous session in the same frame", () => {
@@ -1630,16 +1408,6 @@ describe("more placement rules", () => {
     expect(fx.focus?.form).toBe("announce");
   });
 
-  it("still gives a failed start's pane back after an address that kept the arrival covering it", () => {
-    const p = splitXY();
-    p.stream(rec("Z")).commit();
-    p.apply((m) =>
-      route(m, { kind: "split", left: alias("X"), right: alias("Z") }, false),
-    ).commit();
-    p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["Z", "Y"]);
-  });
-
   it("shows the burst's first tab when it ends in the frame after the burst, as in the same frame", () => {
     const run = (between: boolean): unknown => {
       const p = bootPage([], null);
@@ -1691,16 +1459,6 @@ describe("writes of the user's own placements", () => {
     expect(p.writes.length).toBe(before);
   });
 
-  it("does not announce a failed start a late failure leaves selected", () => {
-    const p = splitXY();
-    p.stream(endedRec("X")).commit();
-    p.apply((m) => select(m, "right")).commit();
-    p.stream(rec("Z")).commit();
-    const fx = p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["X", "Y"]);
-    expect(fx.focus).toBeNull();
-  });
-
   it("skips a burst's session that ended before the burst was placed", () => {
     const p = bootPage([], null);
     const open = p.open();
@@ -1708,101 +1466,6 @@ describe("writes of the user's own placements", () => {
     p.stream(rec("A")).stream(endedA).stream(rec("B"));
     p.opened(open, [endedA, rec("B")]).commit();
     expect(p.panes).toEqual(["B", null]);
-  });
-});
-
-describe("start failures learned after several arrivals", () => {
-  it("shows both failed starts when the second fails after the first was given back", () => {
-    const p = splitXY();
-    p.stream(rec("Z")).commit();
-    p.apply((m) => select(m, "right")).commit();
-    p.stream(rec("Z2")).commit();
-    expect(p.panes).toEqual(["Z2", "Z"]);
-    p.stream(endedRec("Y")).commit();
-    p.stream(endedRec("X")).commit();
-    expect(p.panes).toEqual(["X", "Y"]);
-  });
-
-  it("gives an arrival's pane back when it fails to start after a failed start moved it", () => {
-    const p = splitXY();
-    p.stream(rec("Z1")).commit();
-    p.stream(rec("Z2")).commit();
-    p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["Z2", "Y"]);
-    p.stream(endedRec("Z1")).commit();
-    expect(p.panes).toEqual(["Z1", "Y"]);
-  });
-
-  it("keeps an arrival off a pane that failed while a later arrival covered a failed start", () => {
-    const p = splitXY();
-    p.stream(rec("Z1")).commit();
-    p.apply((m) => paneFailed(m, "left")).commit();
-    p.stream(rec("Z2")).commit();
-    expect(p.panes).toEqual(["X", "Z2"]);
-    p.stream(endedRec("Y")).commit();
-    expect(p.lay.failed.left).toBe(true);
-    expect(p.panes).toEqual(["Z1", "Y"]);
-  });
-});
-
-describe("a start failure that re-folds a covering arrival's events", () => {
-  it("does not show again a stale-address toast an earlier commit showed", () => {
-    const p = splitXY();
-    p.stream(rec("Z")).commit();
-    p.apply((m) => route(m, { kind: "single", tab: alias("Q") }, true));
-    expect(p.commit().toasts).toEqual(["stale"]);
-    p.apply((m) => paneStartFailed(m, "Y", "start_failed"));
-    expect(p.commit().toasts).toEqual([]);
-    expect(p.panes).toEqual(["Z", "Y"]);
-  });
-
-  it("does not take focus again for a keyboard close an earlier commit answered", () => {
-    const p = splitXY("W");
-    p.stream(rec("Z")).commit();
-    p.apply((m) => removed(m, ["W"], { by: "user", keyboardHeld: true }, 0));
-    expect(p.commit().focus?.keyboardHeld).toBe(true);
-    p.stream(endedRec("Y"));
-    expect(p.commit().focus?.keyboardHeld ?? false).toBe(false);
-    expect(p.panes).toEqual(["Z", "Y"]);
-  });
-
-  it("does not re-send an ack whose only retry already failed", () => {
-    const p = splitXY();
-    p.stream(rec("Z")).commit();
-    p.stream(rec("Z", { status: "done", statusSeq: 1 }));
-    expect(p.commit().acks).toEqual([{ id: "Z", seq: 1 }]);
-    p.apply((m) => ackFailed(m, "Z", 1, false));
-    expect(p.commit().acks).toEqual([]);
-    p.apply(windowFocused);
-    expect(p.commit().acks).toEqual([{ id: "Z", seq: 1 }]);
-    p.apply((m) => ackFailed(m, "Z", 1, false));
-    expect(p.commit().acks).toEqual([]);
-    p.stream(endedRec("Y"));
-    expect(p.commit().acks).toEqual([]);
-    expect(p.panes).toEqual(["Z", "Y"]);
-  });
-
-  it("keeps the covering segment's length through hide, show, tray and focus cycles", () => {
-    const p = splitXY();
-    p.stream(rec("Z")).commit();
-    p.stream(rec("Y", { status: "idle", statusSeq: 1 })).commit();
-    const cycle = (): void => {
-      p.apply((m) => pageVisibility(m, false)).commit();
-      p.apply((m) => pageVisibility(m, true)).commit();
-      p.apply((m) => switcherToggled(m, true)).commit();
-      p.apply((m) => switcherToggled(m, false)).commit();
-      p.apply((m) => splitFit(m, false)).commit();
-      p.apply((m) => splitFit(m, true)).commit();
-      p.apply(windowFocused).commit();
-    };
-    cycle();
-    const length = p.lay.segment?.events.length;
-    for (let i = 0; i < 20; i++) {
-      cycle();
-    }
-    expect(p.lay.segment?.events.length).toBe(length);
-    p.stream(endedRec("Y", 2)).commit();
-    expect(p.panes).toEqual(["Z", "Y"]);
   });
 });
 
@@ -1874,7 +1537,7 @@ describe("rules the mutation run found unpinned", () => {
         p.stream(rec(id));
       }
       p.opened(open, [rec("X"), rec("Y"), rec("Z1"), rec("Z2")]).commit();
-      expect(p.panes).toEqual(["Z2", "Z1"]);
+      expect(p.panes).toEqual(["X", "Z2"]);
     },
   );
 
@@ -1882,10 +1545,10 @@ describe("rules the mutation run found unpinned", () => {
     const p = splitXY();
     p.stream(rec("Z")).commit();
     p.apply((m) => show(m, "Y")).commit();
-    expect(p.panes).toEqual(["X", "Y"]);
+    expect(p.panes).toEqual(["Y", "Z"]);
     const open = p.open();
     p.opened(open, [rec("X"), rec("Y"), rec("Z")]).commit();
-    expect(p.panes).toEqual(["X", "Y"]);
+    expect(p.panes).toEqual(["Y", "Z"]);
   });
 
   it("does not acknowledge a new occurrence of a hidden tab's status the user read before", () => {
@@ -1987,29 +1650,6 @@ describe("rules the mutation run found unpinned", () => {
     expect(p.m.timeline.some((e) => e.kind === "own" && e.id === "N")).toBe(false);
   });
 
-  it("gives an arrival's pane back after the pane it moved to failed between two start failures", () => {
-    const p = splitXY();
-    p.stream(rec("Z1")).commit();
-    p.stream(rec("Z2")).commit();
-    p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["Z2", "Y"]);
-    p.apply((m) => paneFailed(m, "left")).commit();
-    p.stream(endedRec("Z1")).commit();
-    expect(p.panes).toEqual(["Z1", "Y"]);
-    expect(p.lay.failed.left).toBe(true);
-  });
-
-  it("writes the record when a failed start gets its pane back outside an arrival run", () => {
-    const p = splitXY();
-    p.stream(rec("Z")).commit();
-    p.apply((m) => select(m, "right")).commit();
-    const before = p.writes.length;
-    p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["Z", "Y"]);
-    expect(p.writes.length).toBe(before + 1);
-    expect(p.writes.at(-1)?.record).toEqual(layoutRecord(p.lay, 0.5));
-  });
-
   it("does not re-send a failed seen PUT when the server removes a hidden tab", () => {
     const p = splitXY("W");
     p.stream(rec("X", { status: "done", statusSeq: 1 })).commit();
@@ -2060,15 +1700,6 @@ describe("rules the mutation run found unpinned", () => {
     expect(wide.panes).toEqual(["X", "W"]);
   });
 
-  it("gives a failed start its pane back after an address closed the split onto the arrival covering it", () => {
-    const p = splitXY();
-    p.stream(rec("Z")).commit();
-    p.apply((m) => route(m, { kind: "single", tab: alias("Z") }, false)).commit();
-    expect(p.panes).toEqual(["Z", null]);
-    p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["Y", null]);
-  });
-
   it("writes the record after an address changes the split", () => {
     const p = splitXY("W");
     const before = p.writes.length;
@@ -2096,27 +1727,6 @@ describe("rules the second mutation run found unpinned", () => {
       m = mergeRecord(m, rec(id), { stream: true }, 0);
     }
     expect(splitPartner(m, EMPTY_LAYOUT, null)).toBe("A");
-  });
-
-  it("keeps an arrival off a failed pane after a click on a tab closed elsewhere", () => {
-    const p = splitXY("Q");
-    p.stream(rec("Z1")).commit();
-    p.apply((m) => paneFailed(m, "left")).commit();
-    p.gone("Q").commit();
-    p.apply((m) => show(m, "Q"));
-    p.stream(rec("Z2")).commit();
-    p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["Z1", "Y"]);
-  });
-
-  it("gives a failed start its pane back after an address to the arrival closed the split from the other pane", () => {
-    const p = splitXY();
-    p.stream(rec("Z")).commit();
-    p.apply((m) => select(m, "left")).commit();
-    p.apply((m) => route(m, { kind: "single", tab: alias("Z") }, false)).commit();
-    expect(p.panes).toEqual(["Z", null]);
-    p.stream(endedRec("Y")).commit();
-    expect(p.panes).toEqual(["Y", null]);
   });
 
   it("places no new terminal that was closed while a resync held it", () => {

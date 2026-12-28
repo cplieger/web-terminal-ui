@@ -638,7 +638,7 @@ describe("the tab-click rule", () => {
     expect(ctx.shell.selected()).toBe("left");
   });
 
-  it("a session created in another browser fills the empty pane first; with both panes shown it replaces the UNSELECTED pane and is selected", async () => {
+  it("a session created in another browser fills the empty pane first; with both panes shown it replaces the UNSELECTED pane, and the person stays where they are", async () => {
     stubMedia({ "(pointer: fine)": true });
     const monitor = fakeMonitor();
     const root = rootIn();
@@ -652,15 +652,15 @@ describe("the tab-click rule", () => {
     await nextCommit();
     expect(shown(ctx, "left")).toBe("s1");
     expect(shown(ctx, "right")).toBe("s7");
-    expect(ctx.shell.selected()).toBe("right");
+    expect(ctx.shell.selected()).toBe("left");
 
-    ctx.shell.select("left");
+    textareaOf(root, "left").focus();
     monitor.emit({ id: "s8", title: "eight", createdAt: "8", status: "idle" });
     await nextCommit();
     expect(shown(ctx, "left")).toBe("s1");
     expect(shown(ctx, "right")).toBe("s8");
-    expect(ctx.shell.selected()).toBe("right");
-    expect(document.activeElement).toBe(textareaOf(root, "right"));
+    expect(ctx.shell.selected()).toBe("left");
+    expect(document.activeElement).toBe(textareaOf(root, "left"));
     expect(activeLabels(root)).toEqual(["one", "eight"]);
     expect(chips(root)).toHaveLength(4);
   });
@@ -746,11 +746,11 @@ describe("the tab-click rule", () => {
     expect(shown(ctx, "right")).toBe("s2");
 
     held.resolve();
-    await until(() => shown(ctx, "left") === "s-new");
+    await until(() => shown(ctx, "right") === "s-new");
     await tick();
-    // The user's own terminal is placed after the arrival, so it ends selected.
-    expect(shown(ctx, "right")).toBe("s7");
-    expect(ctx.shell.selected()).toBe("left");
+    // The user's own terminal is placed after the arrival, so it has the half.
+    expect(shown(ctx, "left")).toBe("s1");
+    expect(ctx.shell.selected()).toBe("right");
   });
 
   it("with no physical keyboard, a new tab in the other pane takes the keyboard from the input that held it", async () => {

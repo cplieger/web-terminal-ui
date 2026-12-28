@@ -58,10 +58,16 @@ export function isStartFailureStatus(status: string): boolean {
 }
 
 /** The statuses whose dot shows even without the sticky reportsActivity flag: a
- *  plain shell that dies badly has reported no activity in its life, and its red
- *  dot is the one thing the user most needs to see. A clean exit is not news. */
+ *  plain shell that dies badly, or never started, has reported no activity in its
+ *  life, and its red dot is the one thing the user most needs to see. A clean exit
+ *  is not news. */
 export function statusRevealsDot(status: string): boolean {
-  return status === STATUS_WARNING || status === STATUS_FAILED || status === STATUS_CRASHED;
+  return (
+    status === STATUS_WARNING ||
+    status === STATUS_FAILED ||
+    status === STATUS_CRASHED ||
+    status === STATUS_ENDED
+  );
 }
 
 /** The human wording for a status, for BOTH the dot's tooltip and the tab's
