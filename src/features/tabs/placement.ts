@@ -492,7 +492,7 @@ function addFact(d: Draft, rec: StatusRecord, origin: Origin, source: RecordSour
 
 // The staleness rules of the stream-owned tuple: a list requested before the
 // stream's last record for the session, or a lower statusSeq, is older, and
-// applying it can hide a cue no later record restores.
+// applying it can hide a cue, or undo a move, that no later record restores.
 function mergeInto(d: Draft, f: SessionFact, rec: StatusRecord, source: RecordSource): void {
   const next: Mutable<SessionFact> = { ...f };
   if ("stream" in source) {
@@ -525,9 +525,9 @@ function mergeInto(d: Draft, f: SessionFact, rec: StatusRecord, source: RecordSo
       next.failAt = tick(d);
       next.startFailure = rec.endReason ?? "";
     }
-  }
-  if (rec.order !== undefined) {
-    next.order = rec.order;
+    if (rec.order !== undefined) {
+      next.order = rec.order;
+    }
   }
   if (rec.alias !== undefined) {
     next.alias = parseTabAlias(rec.alias) ?? undefined;

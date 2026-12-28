@@ -350,7 +350,7 @@ describe("tabs: the shared tab order", () => {
     },
   );
 
-  it("keeps a move the server took when the list a failed one asked for comes after it", async () => {
+  it("keeps a move the stream has told when an older list comes after it", async () => {
     const ordered = (ids: readonly string[]) =>
       ids.map((id, order) => ({ id, title: id, createdAt: id, status: "idle", order }));
     server.list = ordered(["s1", "s2", "s3"]);
@@ -366,15 +366,13 @@ describe("tabs: the shared tab order", () => {
     server.orderStatus = 204;
     item(openMenu(root, labels(root).indexOf("s1")), "Move right")?.click();
     await until(() => calls("PUT", "/order").length === 2);
-    const taken = ordered(["s2", "s3", "s1"]);
-    for (const s of taken) {
+    for (const s of ordered(["s2", "s3", "s1"])) {
       monitor.emit(s);
     }
+    await until(() => labels(root).at(-1) === "s1");
     listReleases[0]?.(); // read before the server took the second move
-    await until(() => listReleases.length === 2);
-    server.list = taken;
-    listReleases[1]?.();
-    await until(() => listsInFlight === 0 && labels(root).at(-1) === "s1");
+    await until(() => listsInFlight === 0);
+    await tick();
 
     expect(labels(root)).toEqual(["s2", "s3", "s1"]);
   });
