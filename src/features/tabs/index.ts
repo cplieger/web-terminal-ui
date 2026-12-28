@@ -59,6 +59,7 @@ import {
   createFailed,
   createModel,
   dragChanged,
+  inSight,
   layoutFor,
   layoutStale,
   mergeList,
@@ -443,8 +444,8 @@ async function settleSessionSet(
 ): Promise<Settled> {
   const win = windowOf(ctx.shell.root.ownerDocument);
   const wait: RefusalWait = { startedAt: win.Date.now(), lastAnnouncedAt: null };
-  // When the run of failed lists began, and its next pause.
-  let asking = win.Date.now();
+  // When the first list of a failing run was asked for, and the next pause.
+  let asking: number | null = null;
   let pause = LIST_RETRY_FIRST_MS;
   let last: Settled | null = null;
   // True to go round again; false once the refusals spent their budget.
@@ -452,7 +453,7 @@ async function settleSessionSet(
     signal.throwIfAborted();
     const again = await waitOutRefusal(err, wait, ctx, signal);
     signal.throwIfAborted();
-    asking = win.Date.now();
+    asking = null;
     return again;
   };
   for (;;) {
@@ -478,6 +479,7 @@ async function settleSessionSet(
       warnLayout("could not read the pane layout", err);
     }
     let sessions: SessionInfo[];
+    asking ??= win.Date.now();
     try {
       sessions = await api.list();
       signal.throwIfAborted();
@@ -3290,8 +3292,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       /** Whether the frame the model now holds shows `id`, for a notification's
        *  "the session's tab is on screen". */
       function onScreenNext(id: string): boolean {
-        const { panes } = layoutFor(model, committed);
-        return panes.left === id || panes.right === id;
+        return inSight(layoutFor(model, committed), id);
       }
       if (monitor) {
         const offStatus = monitor.onStatus((s) => {

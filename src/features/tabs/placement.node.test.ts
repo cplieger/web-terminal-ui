@@ -6,6 +6,7 @@ import {
   ackFailed,
   ackSettled,
   createBegan,
+  inSight,
   createFailed,
   createModel,
   dragChanged,
@@ -702,8 +703,10 @@ describe("the switch dot and the reads", () => {
       switchDot: "input",
       attention: { count: 1, worst: "input" },
     });
+    expect([inSight(p.lay, "X"), inSight(p.lay, "Y")]).toEqual([true, false]);
     p.apply((m) => splitFit(m, true)).commit();
     expect(p.acks).toContainEqual({ id: "Y", seq: 1 });
+    expect([inSight(p.lay, "X"), inSight(p.lay, "Y")]).toEqual([true, true]);
   });
 
   it("acknowledges a cue a frame showed before the page hides", () => {

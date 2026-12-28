@@ -242,6 +242,22 @@ describe("boot settles before it reads the address", () => {
     expect(toastText(m.root)).toBe("");
   });
 
+  it("asks again for a failed list also when the layout read before it took long", async () => {
+    const clock = vi.spyOn(Date, "now");
+    const began = Date.now();
+    server.layout = [notFound];
+    server.list = [{ status: 502 }, ok([A])];
+    server.onRequest = (_method, path) => {
+      if (path === "/api/sessions/layout") {
+        clock.mockReturnValue(began + 60_000);
+      }
+    };
+    const m = await boot();
+
+    await until(() => anyPaneShows(m), 2000);
+    expect(shown(m.ctx(), "left")).toBe("A");
+  });
+
   it("opens no terminal when the list is refused, and shows what the stream brings later", async () => {
     server.layout = [notFound];
     server.list = [{ status: 403, body: { message: "sign in" } }];

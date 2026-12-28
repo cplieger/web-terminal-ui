@@ -2066,6 +2066,16 @@ function stripFor(m: TabsModel, prev: Layout): string[] {
   return [...kept, ...sorted.filter((id) => !kept.includes(id))];
 }
 
+/** Whether a pane the reader can see shows `id`: either one of an open split, or the
+ *  selected one alone where the split is closed or the row is too narrow for it. */
+export function inSight(
+  at: { readonly panes: Panes; readonly split: SplitView; readonly fit: boolean },
+  id: string,
+): boolean {
+  const { panes, split, fit } = at;
+  return split.open && fit ? panes.left === id || panes.right === id : panes[split.selected] === id;
+}
+
 export function stepFor(m: TabsModel, prev: Layout): { layout: Layout; effects: Effects } {
   const fold = new Folder(m, prev);
   const s = fold.s;
@@ -2105,10 +2115,7 @@ export function stepFor(m: TabsModel, prev: Layout): { layout: Layout; effects: 
   const inView = new Set(
     m.page.visible
       ? [...m.sessions.keys()].filter(
-          (id) =>
-            m.page.switcherOpen ||
-            // Too narrow for a split, the row shows the selected pane alone.
-            (s.open && s.fit ? id === s.left || id === s.right : id === s[s.selected]),
+          (id) => m.page.switcherOpen || inSight({ panes: s, split: s, fit: s.fit }, id),
         )
       : [],
   );
