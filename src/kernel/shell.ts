@@ -113,6 +113,8 @@ function disabledSplit(): SplitController {
   };
 }
 
+/** How long a pane waits for `beforeRetry`; the engine waits no longer either. */
+const RETRY_ANSWER_MS = 10_000;
 const IMPLICIT_STORE_KEY = "\u0000implicit";
 const SESSION_ID_KEYS = ["vterm-session-id", "vterm-session-id:2"] as const;
 
@@ -952,8 +954,14 @@ function createShellInto(
         },
       },
       askBeforeRetry() {
-        // One question for every pane that waits: each could open a sign-in window.
-        asking ??= Promise.allSettled([...retryQuestions].map(async (ask) => ask())).then(() => {
+        // One question for every pane that waits: each could open a sign-in window. A
+        // feature that never answers must not keep the later ones from being asked.
+        asking ??= Promise.race([
+          Promise.allSettled([...retryQuestions].map(async (ask) => ask())),
+          new Promise((resolve) => {
+            win.setTimeout(resolve, RETRY_ANSWER_MS);
+          }),
+        ]).then(() => {
           asking = null;
         });
         return asking;
