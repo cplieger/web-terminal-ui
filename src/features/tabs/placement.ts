@@ -540,6 +540,12 @@ function mergeInto(d: Draft, f: SessionFact, rec: StatusRecord, source: RecordSo
     if (rec.pinnedTitle !== undefined) {
       next.pinnedTitle = rec.pinnedTitle;
     }
+  } else {
+    // It still tells what the stream has left out, as an older server's does.
+    next.order ??= rec.order;
+    next.alias ??= parseTabAlias(rec.alias) ?? undefined;
+    next.title ||= typeof rec.title === "string" ? rec.title : "";
+    next.pinnedTitle ??= rec.pinnedTitle;
   }
   const seen = normalizeSeq(rec.seenSeq);
   if (seen !== null && seen > next.seenSeq) {
@@ -743,7 +749,8 @@ export function ownCreated(
   const d = draft(m);
   const f = d.sessions.get(info.id);
   if (f === undefined && tombstoned(d, info.id, now)) {
-    // The stream brought it before this answer, and the person has closed it since.
+    // The stream brought it before this answer, and somebody has closed it since. A
+    // tombstone outlasts the time limit of the request, so no answer comes after it.
     d.holds.create = false;
     settleHolds(d);
     return finish(d);

@@ -1825,6 +1825,15 @@ describe("a list older than the stream's last word on a session", () => {
     ]).commit();
     expect(p.m.sessions.get("X")).toMatchObject({ ...newer, status: "done", seenSeq: 2 });
   });
+
+  it("still tells what the stream left out", () => {
+    const p = splitXY();
+    const asked = p.request();
+    p.stream({ id: "N", title: "", createdAt: "9", status: "idle" }).commit();
+    const told = { order: 2, title: "shell", pinnedTitle: "mine", alias: "tab-n" };
+    p.answer(asked, [rec("X"), rec("Y"), rec("N", told)]).commit();
+    expect(p.m.sessions.get("N")).toMatchObject(told);
+  });
 });
 
 describe("a terminal closed before the answer that opened it", () => {
@@ -1837,7 +1846,7 @@ describe("a terminal closed before the answer that opened it", () => {
     expect(p.m.sessions.has("N")).toBe(false);
     expect(p.panes).toEqual(["X", "Y"]);
     p.stream(rec("M")).commit();
-    expect(p.m.sessions.has("M"), "the next one is placed again").toBe(true);
+    expect(p.panes, "the next one is placed again").toContain("M");
   });
 });
 

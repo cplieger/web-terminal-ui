@@ -239,9 +239,10 @@ describe("session-create retry: the elapsed-time bound", () => {
   it("pauses before each new try, also when the server says 0 seconds", async () => {
     script = Array.from({ length: 200 }, () => ({ status: 503, retryAfter: "0", at: 10 }));
     await mount();
-    await new Promise((r) => setTimeout(r, 600));
-    expect(posts).toBeGreaterThan(1);
-    expect(posts).toBeLessThan(5);
+    await until(() => posts === 1);
+    const first = performance.now();
+    await until(() => posts === 4, 2000);
+    expect(performance.now() - first).toBeGreaterThanOrEqual(740); // three pauses of 250 ms
   });
 
   it("does not retry a refusal the server never called temporary", async () => {

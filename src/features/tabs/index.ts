@@ -210,8 +210,11 @@ const CREATE_RETRY_FALLBACK_MS = 5000;
 /** The shortest pause before a refused call goes out again: `Retry-After: 0` allows it at
  *  once, and a server that keeps saying so would be asked without end. */
 const REFUSED_RETRY_MIN_MS = 250;
-/** The pauses before the boot asks again for a list that failed. */
-const LIST_RETRY_MS = [500, 1500, 4000];
+/** The boot asks again for a list that failed after a pause that doubles from the first,
+ *  and stops where the next one would end past the second. A list that hangs until its
+ *  own time limit is past it at once. */
+const LIST_RETRY_FIRST_MS = 500;
+const LIST_RETRY_MAX_MS = 8000;
 const CREATE_RETRY_REANNOUNCE_MS = 60000;
 
 /** A closed session counts against the server's limit until its processes are
@@ -429,7 +432,7 @@ class SettleCreateFailed extends Error {
  *  it sees the whole restored set. Past `CREATE_RETRY_MAX_TOTAL_MS` a refused
  *  layout read or list returns the last good list, or rethrows the refusal. A list
  *  that fails says nothing about the sessions there are, so it is asked for again
- *  (`LIST_RETRY_MS`) and then thrown, and never read as "none, open one". A create
+ *  (`LIST_RETRY_MAX_MS`) and then thrown, and never read as "none, open one". A create
  *  that fails for good, a spent refusal included, throws `SettleCreateFailed`
  *  carrying the list, an abort its reason. */
 async function settleSessionSet(
@@ -440,13 +443,16 @@ async function settleSessionSet(
 ): Promise<Settled> {
   const win = windowOf(ctx.shell.root.ownerDocument);
   const wait: RefusalWait = { startedAt: win.Date.now(), lastAnnouncedAt: null };
-  const listPauses = LIST_RETRY_MS.values();
+  // When the run of failed lists began, and its next pause.
+  let asking = win.Date.now();
+  let pause = LIST_RETRY_FIRST_MS;
   let last: Settled | null = null;
   // True to go round again; false once the refusals spent their budget.
   const waited = async (err: unknown): Promise<boolean> => {
     signal.throwIfAborted();
     const again = await waitOutRefusal(err, wait, ctx, signal);
     signal.throwIfAborted();
+    asking = win.Date.now();
     return again;
   };
   for (;;) {
@@ -486,11 +492,11 @@ async function settleSessionSet(
         throw err;
       }
       signal.throwIfAborted();
-      const pause = isDefinitive(err) ? undefined : listPauses.next().value;
-      if (pause === undefined) {
+      if (isDefinitive(err) || win.Date.now() + pause - asking > LIST_RETRY_MAX_MS) {
         throw err;
       }
       await retryWait(win, pause, signal);
+      pause *= 2;
       continue;
     }
     const settled: Settled = { sessions, layout, listed: true };
