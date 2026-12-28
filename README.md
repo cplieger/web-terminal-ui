@@ -92,7 +92,7 @@ A session whose process exits shows "Session ended" and does not reconnect. If y
 
 The library has no login of its own. Authentication and origin checks belong to the server that serves the WebSocket and the session API. Paste reads the Clipboard API, which needs a secure context, so serve the page over HTTPS for touch paste.
 
-Scrollback persistence is off by default, because turning it on writes terminal output to browser storage. An open split view holds up to two WebSocket connections, one per shown pane.
+Scrollback persistence is off by default, because turning it on writes terminal output to browser storage. A page with a login deletes those lines when a person signs out, with `clearLocalScrollback()`. [Security of the page](docs/security-model.md) says what your page and server have to add, what a program's output can do and what stays in the browser. An open split view holds up to two WebSocket connections, one per shown pane.
 
 ## Related projects
 
@@ -108,6 +108,7 @@ Scrollback persistence is off by default, because turning it on writes terminal 
 - [Tabs, activity dots and notifications](docs/tabs.md) describes what the tabbed presets show.
 - [Split view](docs/split-view.md) covers two panes side by side.
 - [Keeping scrollback across a reload](docs/scrollback-persistence.md) covers the `persistScrollback` option.
+- [Security of the page](docs/security-model.md) covers what you have to add, untrusted output and what the browser stores.
 - [Startup failures and ended sessions](docs/failure-handling.md) covers the Reload panel and `reattach()`.
 - [Keyboard, mouse and touch input](docs/input.md) covers focus, paste and mouse reporting.
 - [Migrating](docs/migrating.md) lists, newest first, each edit a consumer makes when it raises this package.
