@@ -13,7 +13,7 @@ const STORES = ["sessionStorage", "localStorage"] as const;
 /** Named by the tabs' public names, which outlive a restart of the server. */
 type Kept = PaneLayout & { readonly version: typeof VERSION };
 
-export interface Arrangement {
+interface Arrangement {
   /** What was kept, with the sessions it names among `sessions`; null when it names none. */
   read(sessions: readonly StatusRecord[]): PaneLayout | null;
   /** Keeps `record`. A tab without a public name cannot be kept, so then nothing changes. */
