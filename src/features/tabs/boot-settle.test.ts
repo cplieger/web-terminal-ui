@@ -108,7 +108,7 @@ describe("boot settles before it reads the address", () => {
     };
     const m = await boot("#tab_B");
 
-    await until(() => shown(m.ctx(), "left") !== null, 120);
+    await until(() => shown(m.ctx(), "left") !== null, 1000);
     expect(shown(m.ctx(), "left")).toBe("B");
     expect(writesWhenListed).toBe(0);
     expect(server.count("GET", "/api/sessions/layout")).toBe(3);
@@ -121,7 +121,7 @@ describe("boot settles before it reads the address", () => {
     server.list = [ok([A, B])];
     const m = await boot();
 
-    await until(() => shown(m.ctx(), "right") !== null, 120);
+    await until(() => shown(m.ctx(), "right") !== null, 1000);
     expect(m.term.split?.isOpen()).toBe(true);
     expect(shown(m.ctx(), "left")).toBe("A");
     expect(shown(m.ctx(), "right")).toBe("B");
@@ -152,7 +152,7 @@ describe("boot settles before it reads the address", () => {
     };
     const m = await boot("", loading);
 
-    await until(() => anyPaneShows(m), 120);
+    await until(() => anyPaneShows(m), 1000);
     await tick();
     expect(server.count("POST", "/api/sessions")).toBe(1);
     expect(shown(m.ctx(), "left")).toBe("A");
@@ -165,7 +165,7 @@ describe("boot settles before it reads the address", () => {
     server.list = [ok([A, B])];
     const m = await boot("#tab_Z");
 
-    await until(() => anyPaneShows(m), 120);
+    await until(() => anyPaneShows(m), 1000);
     await tick();
     expect(shown(m.ctx(), "left")).toBe("B");
     expect(toastText(m.root)).toBe(STALE);
@@ -180,7 +180,7 @@ describe("boot settles before it reads the address", () => {
     server.list = [ok([A, B])];
     const m = await boot("#tab_Z");
 
-    await until(() => anyPaneShows(m), 120);
+    await until(() => anyPaneShows(m), 1000);
     await tick();
     expect(shown(m.ctx(), "left")).toBe("B");
     expect(toastText(m.root)).toBe("");
@@ -203,7 +203,7 @@ describe("boot settles before it reads the address", () => {
     const root = rootIn(1000);
     const m = await mountScripted(root, { tabsOpts: { pollMs: 3_600_000 }, opts: { loading } });
 
-    await until(() => anyPaneShows(m), 120);
+    await until(() => anyPaneShows(m), 1000);
     await tick();
     // PUTs are the page's own record writes; a POST would be a create beside A.
     const reads = server.log.filter((r) => r.method !== "PUT").map((r) => `${r.method} ${r.path}`);
@@ -220,15 +220,56 @@ describe("boot settles before it reads the address", () => {
   it("does not wait out a list refused by a server that is shutting down", async () => {
     server.layout = [notFound];
     server.list = [shuttingDown, ok([A])];
-    server.post = [shuttingDown];
     const m = await boot();
 
-    await until(() => toastText(m.root) !== "", 120);
+    await until(() => toastText(m.root) !== "", 1000);
     await tick();
     expect(server.count("GET", "/api/sessions/layout")).toBe(1);
     expect(server.count("GET", "/api/sessions")).toBe(1);
-    expect(server.count("POST", "/api/sessions")).toBe(1);
+    expect(server.count("POST", "/api/sessions")).toBe(0);
     expect(toastText(m.root)).toBe("Could not open a terminal. Server is shutting down");
+  });
+
+  it("asks again for a list that failed, and opens no terminal beside those there are", async () => {
+    server.layout = [notFound];
+    server.list = [{ status: 502 }, ok([A])];
+    const m = await boot();
+
+    await until(() => anyPaneShows(m), 2000);
+    expect(shown(m.ctx(), "left")).toBe("A");
+    expect(server.count("GET", "/api/sessions")).toBe(2);
+    expect(server.count("POST", "/api/sessions")).toBe(0);
+    expect(toastText(m.root)).toBe("");
+  });
+
+  it("asks again for a failed list also when the layout read before it took long", async () => {
+    const clock = vi.spyOn(Date, "now");
+    const began = Date.now();
+    server.layout = [notFound];
+    server.list = [{ status: 502 }, ok([A])];
+    server.onRequest = (_method, path) => {
+      if (path === "/api/sessions/layout") {
+        clock.mockReturnValue(began + 60_000);
+      }
+    };
+    const m = await boot();
+
+    await until(() => anyPaneShows(m), 2000);
+    expect(shown(m.ctx(), "left")).toBe("A");
+  });
+
+  it("opens no terminal when the list is refused, and shows what the stream brings later", async () => {
+    server.layout = [notFound];
+    server.list = [{ status: 403, body: { message: "sign in" } }];
+    const m = await boot();
+
+    await until(() => toastText(m.root) !== "", 1000);
+    expect(toastText(m.root)).toBe("Could not open a terminal");
+    expect(server.count("POST", "/api/sessions")).toBe(0);
+
+    await monitor.emit(A);
+    await until(() => anyPaneShows(m), 1000);
+    expect(shown(m.ctx(), "left")).toBe("A");
   });
 
   it("issues no list until a layout read has answered, and exactly one after it", async () => {
@@ -250,7 +291,7 @@ describe("boot settles before it reads the address", () => {
     expect(server.count("GET", "/api/sessions")).toBe(0);
 
     first.release();
-    await until(() => anyPaneShows(m), 120);
+    await until(() => anyPaneShows(m), 1000);
     expect(server.count("GET", "/api/sessions/layout")).toBe(2);
     expect(server.count("GET", "/api/sessions")).toBe(1);
   });

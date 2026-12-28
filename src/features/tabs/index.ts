@@ -59,6 +59,7 @@ import {
   createFailed,
   createModel,
   dragChanged,
+  inSight,
   layoutFor,
   layoutStale,
   mergeList,
@@ -207,6 +208,14 @@ export interface TabsOptions {
  *  loop, and the user is re-told periodically. */
 const CREATE_RETRY_MAX_TOTAL_MS = 1200000;
 const CREATE_RETRY_FALLBACK_MS = 5000;
+/** The shortest pause before a refused call goes out again: `Retry-After: 0` allows it at
+ *  once, and a server that keeps saying so would be asked without end. */
+const REFUSED_RETRY_MIN_MS = 250;
+/** The boot asks again for a list that failed after a pause that doubles from the first,
+ *  and stops where the next one would end past the second. A list that hangs until its
+ *  own time limit is past it at once. */
+const LIST_RETRY_FIRST_MS = 500;
+const LIST_RETRY_MAX_MS = 8000;
 const CREATE_RETRY_REANNOUNCE_MS = 60000;
 
 /** A closed session counts against the server's limit until its processes are
@@ -257,11 +266,27 @@ function refusedWith(err: unknown, code: SessionErrorCode, status: number): err 
   );
 }
 
-/** A temporary refusal: the engine restoring its sessions, or a 503 with no
- *  engine code (a host starting up). Any other engine code at 503,
- *  `session_shutting_down` among them, will not clear by waiting. */
+/** The engine's codes that clear by waiting. */
+const WAITED_OUT: ReadonlySet<SessionErrorCode> = new Set([
+  "session_restoring",
+  "session_not_ready",
+  "session_rate_limited",
+]);
+
+/** A temporary refusal: one of `WAITED_OUT`, or a 503 with no engine code (a host
+ *  starting up). Any other engine code at 503, `session_shutting_down` among them,
+ *  will not clear by waiting. */
 function isRefusal(err: unknown): err is SessionAPIError {
-  return refusedWith(err, "session_restoring", 503);
+  return (
+    err instanceof SessionAPIError &&
+    (err.code === undefined ? err.status === 503 : WAITED_OUT.has(err.code))
+  );
+}
+
+/** An answer that asking again soon does not change: one about the request itself (a
+ *  4xx), or one with a code of the engine's. */
+function isDefinitive(err: unknown): boolean {
+  return err instanceof SessionAPIError && (err.status < 500 || err.code !== undefined);
 }
 
 /** The server holds as many sessions as it takes: only a close makes room. */
@@ -273,6 +298,8 @@ function isFull(err: unknown): boolean {
  *  caller's generic text. Never the server's own prose. */
 const ERROR_WORDING: Partial<Record<SessionErrorCode, string>> = {
   session_restoring: "Restoring sessions",
+  session_not_ready: "Server is not ready yet",
+  session_rate_limited: "Too many were opened at once",
   session_shutting_down: "Server is shutting down",
   session_limit: "Too many are open, so close one first",
   cross_origin_refused: "Server does not accept changes from this page's address",
@@ -320,7 +347,8 @@ async function waitOutRefusal(
       ctx.announce(reason);
     }
   }
-  await retryWait(win, err.retryAfterMs ?? CREATE_RETRY_FALLBACK_MS, signal);
+  const hint = err.retryAfterMs ?? CREATE_RETRY_FALLBACK_MS;
+  await retryWait(win, Math.max(hint, REFUSED_RETRY_MIN_MS), signal);
   return true;
 }
 
@@ -403,25 +431,29 @@ class SettleCreateFailed extends Error {
  *  refused mid-restore never adds a tab beside the restored ones. A layout read
  *  that is not refused proves the host was not restoring, so a list issued after
  *  it sees the whole restored set. Past `CREATE_RETRY_MAX_TOTAL_MS` a refused
- *  layout read or list returns the last good list, or rethrows the refusal; a
- *  create that fails for good, a spent refusal included, throws
- *  `SettleCreateFailed` carrying the list, an abort its reason. */
+ *  layout read or list returns the last good list, or rethrows the refusal. A list
+ *  that fails says nothing about the sessions there are, so it is asked for again
+ *  (`LIST_RETRY_MAX_MS`) and then thrown, and never read as "none, open one". A create
+ *  that fails for good, a spent refusal included, throws `SettleCreateFailed`
+ *  carrying the list, an abort its reason. */
 async function settleSessionSet(
   api: SessionAPIClient,
   ctx: TerminalContext,
   signal: AbortSignal,
   warnLayout: (what: string, err?: unknown) => void,
 ): Promise<Settled> {
-  const wait: RefusalWait = {
-    startedAt: windowOf(ctx.shell.root.ownerDocument).Date.now(),
-    lastAnnouncedAt: null,
-  };
+  const win = windowOf(ctx.shell.root.ownerDocument);
+  const wait: RefusalWait = { startedAt: win.Date.now(), lastAnnouncedAt: null };
+  // When the first list of a failing run was asked for, and the next pause.
+  let asking: number | null = null;
+  let pause = LIST_RETRY_FIRST_MS;
   let last: Settled | null = null;
   // True to go round again; false once the refusals spent their budget.
   const waited = async (err: unknown): Promise<boolean> => {
     signal.throwIfAborted();
     const again = await waitOutRefusal(err, wait, ctx, signal);
     signal.throwIfAborted();
+    asking = null;
     return again;
   };
   for (;;) {
@@ -446,12 +478,11 @@ async function settleSessionSet(
       signal.throwIfAborted();
       warnLayout("could not read the pane layout", err);
     }
-    let sessions: SessionInfo[] = [];
-    let listed = false;
+    let sessions: SessionInfo[];
+    asking ??= win.Date.now();
     try {
       sessions = await api.list();
       signal.throwIfAborted();
-      listed = true;
     } catch (err) {
       if (isRefusal(err)) {
         if (await waited(err)) {
@@ -463,11 +494,15 @@ async function settleSessionSet(
         throw err;
       }
       signal.throwIfAborted();
+      if (isDefinitive(err) || win.Date.now() + pause - asking > LIST_RETRY_MAX_MS) {
+        throw err;
+      }
+      await retryWait(win, pause, signal);
+      pause *= 2;
+      continue;
     }
-    const settled: Settled = { sessions, layout, listed };
-    if (listed) {
-      last = settled;
-    }
+    const settled: Settled = { sessions, layout, listed: true };
+    last = settled;
     // An ended session is viewable history, not a working terminal.
     if (sessions.some((s) => !isEndedStatus(s.status))) {
       return settled;
@@ -486,7 +521,7 @@ async function settleSessionSet(
       closeOrphan(api, info.id);
       signal.throwIfAborted();
     }
-    return { sessions: [...sessions, info], layout, listed };
+    return { sessions: [...sessions, info], layout, listed: true };
   }
 }
 
@@ -517,6 +552,10 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       const doc = ctx.shell.root.ownerDocument;
       const win = windowOf(doc);
       const api = createSessionAPI(apiBase, win);
+      const forgetQuestion = ctx.shell.beforeRetry?.(() => api.list());
+      ctx.defer(() => {
+        forgetQuestion?.();
+      });
       // Every request continuation and retry wait checks this after its await, so
       // nothing this feature started can touch the chrome, a pane or the server
       // once the feature is gone.
@@ -2370,21 +2409,23 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // The write half of tab-order sync, called only from the paths that COMMIT
       // a reorder. It renumbers BEFORE sending: every session still carries the
       // server's old position, and the strip would sort straight back.
-      // `session_order_stale`, or a 409 without an engine code, means this
-      // client's list is stale, so the server's word is taken; any other failure
-      // leaves the arrangement local, and a code this UI words is toasted, since
-      // the next status record carries the server's order back.
+      // An order the server did not take is an order only this page has, so the list is
+      // asked for after the refusal and the server's word shows: one already on its way
+      // is older than the stream's word, which the move wrote over. `session_order_stale`, or a 409
+      // without an engine code, only means that this client's list was stale: no toast.
       function publishOrder(ids: readonly string[]): void {
         userInput((m) => reorder(m, ids));
         if (!started) {
           return;
         }
         void api.setOrder([...ids]).catch((err: unknown) => {
-          if (refusedWith(err, "session_order_stale", 409)) {
-            void reconcileOnce();
-          } else if (!tornDown() && errorWording(err) !== undefined) {
+          if (tornDown()) {
+            return;
+          }
+          if (!refusedWith(err, "session_order_stale", 409)) {
             ctx.toast(failureText("Could not save the tab order", err), undefined, "danger");
           }
+          void inReconcileSlot(reconcileNow);
         });
       }
 
@@ -2507,7 +2548,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         }
         const typing = keyboardInPaneInput();
         creatingId = info.id;
-        userInput((m) => ownCreated(m, info, createOpening, typing));
+        userInput((m) => ownCreated(m, info, createOpening, typing, win.Date.now()));
         creatingId = null;
         return null;
       }
@@ -2571,7 +2612,10 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           try {
             await api.close(id);
           } catch (err) {
-            if (!tornDown()) {
+            // Another page closed it first: that is what was asked for. Only the
+            // engine's own word says so; a proxy has a 404 too.
+            const gone = err instanceof SessionAPIError && err.code === "session_unknown";
+            if (!tornDown() && !gone) {
               failed = true;
               serverInput((m) => closeFailed(m, id));
               ctx.toast(
@@ -3248,8 +3292,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       /** Whether the frame the model now holds shows `id`, for a notification's
        *  "the session's tab is on screen". */
       function onScreenNext(id: string): boolean {
-        const { panes } = layoutFor(model, committed);
-        return panes.left === id || panes.right === id;
+        return inSight(layoutFor(model, committed), id);
       }
       if (monitor) {
         const offStatus = monitor.onStatus((s) => {
@@ -4309,7 +4352,8 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         }
         for (const [id, seq] of bannerSeq) {
           const f = factOf(id);
-          if (f !== undefined && Math.max(f.seenSeq, f.ackSeq) >= seq) {
+          // 0 is a server that numbers nothing: only the sight of the tab closes that one.
+          if (f !== undefined && seq > 0 && Math.max(f.seenSeq, f.ackSeq) >= seq) {
             ctx.shell.notifications.retract(id); // only this page can close its own banners
             bannerSeq.delete(id);
           }

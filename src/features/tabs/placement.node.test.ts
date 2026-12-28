@@ -6,6 +6,7 @@ import {
   ackFailed,
   ackSettled,
   createBegan,
+  inSight,
   createFailed,
   createModel,
   dragChanged,
@@ -54,7 +55,7 @@ function splitXY(...more: string[]): Page {
 }
 
 function own(p: Page, id: string, opening: SplitOpening | null = null): Page {
-  return p.apply((m) => ownCreated(m, rec(id), opening, false));
+  return p.apply((m) => ownCreated(m, rec(id), opening, false, 0));
 }
 
 describe("close tombstones keep a closed tab from coming back", () => {
@@ -692,6 +693,22 @@ describe("the switch dot and the reads", () => {
     expect(p.lay.indicators.attention.count).toBe(0);
   });
 
+  it("counts a cue on the half a narrow row hides, and acks it once both show", () => {
+    const p = splitXY();
+    p.apply((m) => splitFit(m, false)).commit();
+    p.stream(rec("X", { status: "done", statusSeq: 1 }));
+    p.stream(rec("Y", { status: "input", statusSeq: 1 })).commit();
+    expect(p.acks).toEqual([{ id: "X", seq: 1 }]);
+    expect(p.lay.indicators).toEqual({
+      switchDot: "input",
+      attention: { count: 1, worst: "input" },
+    });
+    expect([inSight(p.lay, "X"), inSight(p.lay, "Y")]).toEqual([true, false]);
+    p.apply((m) => splitFit(m, true)).commit();
+    expect(p.acks).toContainEqual({ id: "Y", seq: 1 });
+    expect([inSight(p.lay, "X"), inSight(p.lay, "Y")]).toEqual([true, true]);
+  });
+
   it("acknowledges a cue a frame showed before the page hides", () => {
     const p = splitXY("W");
     p.stream(rec("Y", { status: "input", statusSeq: 1 })).commit();
@@ -1247,7 +1264,7 @@ describe("reading cues", () => {
       "an address naming it",
       (m: TabsModel) => route(m, { kind: "single", tab: alias("X") }, false),
     ],
-    ["a new terminal", (m: TabsModel) => ownCreated(m, rec("N"), null, false)],
+    ["a new terminal", (m: TabsModel) => ownCreated(m, rec("N"), null, false, 0)],
     ["a snap", (m: TabsModel) => snap(m, "X", "right", false)],
   ])("re-sends a shown tab's failed seen PUT after %s", (_name, intent) => {
     const p = splitXY();
@@ -1278,7 +1295,7 @@ describe("the layout record", () => {
   it.each([
     ["a click on a hidden tab", (m: TabsModel) => show(m, "W")],
     ["a click on the other pane's tab", (m: TabsModel) => show(m, "Y")],
-    ["a new terminal", (m: TabsModel) => ownCreated(m, rec("N"), null, false)],
+    ["a new terminal", (m: TabsModel) => ownCreated(m, rec("N"), null, false, 0)],
     ["a snap", (m: TabsModel) => snap(m, "W", "right", false)],
     ["closing the split", (m: TabsModel) => splitIntent(m, false)],
     ["an address", (m: TabsModel) => route(m, { kind: "single", tab: alias("Y") }, false)],
@@ -1786,6 +1803,53 @@ describe("a start failure that re-folds a covering arrival's events", () => {
     expect(p.lay.segment?.events.length).toBe(length);
     p.stream(endedRec("Y", 2)).commit();
     expect(p.panes).toEqual(["Z", "Y"]);
+  });
+});
+
+describe("the browser's history", () => {
+  it("gets an entry for the person's own move and none for the server's", () => {
+    const p = splitXY("W");
+    expect(p.apply((m) => show(m, "W")).commit().address).toBe("push");
+    expect(p.stream(rec("Z")).commit()).toMatchObject({ moved: "server", address: "replace" });
+    p.apply((m) => show(m, "X")).stream(rec("Q"));
+    expect(p.commit().address).toBe("push");
+  });
+});
+
+describe("a list older than the stream's last word on a session", () => {
+  it("changes neither its place nor its names, and still raises what was read", () => {
+    const p = splitXY();
+    const asked = p.request();
+    const newer = { order: 1, title: "new title", pinnedTitle: "new name", alias: "new-alias" };
+    p.stream(rec("X", { ...newer, status: "done", statusSeq: 3 })).commit();
+    p.answer(asked, [
+      rec("X", { order: 0, title: "old", pinnedTitle: "", alias: "old-alias", seenSeq: 2 }),
+      rec("Y", { order: 1 }),
+    ]).commit();
+    expect(p.m.sessions.get("X")).toMatchObject({ ...newer, status: "done", seenSeq: 2 });
+  });
+
+  it("still tells what the stream left out", () => {
+    const p = splitXY();
+    const asked = p.request();
+    p.stream({ id: "N", title: "", createdAt: "9", status: "idle" }).commit();
+    const told = { order: 2, title: "shell", pinnedTitle: "mine", alias: "tab-n" };
+    p.answer(asked, [rec("X"), rec("Y"), rec("N", told)]).commit();
+    expect(p.m.sessions.get("N")).toMatchObject(told);
+  });
+});
+
+describe("a terminal closed before the answer that opened it", () => {
+  it("stays closed", () => {
+    const p = splitXY();
+    p.apply(createBegan);
+    p.stream(rec("N")).commit();
+    p.apply((m) => removed(m, ["N"], { by: "user" }, 1000)).commit();
+    p.apply((m) => ownCreated(m, rec("N"), null, false, 1200)).commit();
+    expect(p.m.sessions.has("N")).toBe(false);
+    expect(p.panes).toEqual(["X", "Y"]);
+    p.stream(rec("M")).commit();
+    expect(p.panes, "the next one is placed again").toContain("M");
   });
 });
 

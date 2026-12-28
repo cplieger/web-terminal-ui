@@ -196,6 +196,8 @@ export interface PaneServices {
   /** `TerminalHandle.setShown`'s last word as this pane is built. */
   shown(): boolean;
   readonly loading: PaneLoading;
+  /** `ShellContext.beforeRetry`: settles once every question has an answer. */
+  askBeforeRetry(): Promise<void>;
   onSessionEnded(): void;
   /** This pane's tabpanel half of the ARIA seam, as soon as the panel exists. */
   registerTablist(controller: PaneTablist): void;
@@ -707,6 +709,10 @@ function buildPaneInto(
       },
       onClose() {
         connState.closed();
+      },
+      async beforeReconnect() {
+        await services.askBeforeRetry();
+        return true;
       },
       onProcessExit({ code, reason }) {
         // The definitive 4001 close, or 4004 for a session the server does not

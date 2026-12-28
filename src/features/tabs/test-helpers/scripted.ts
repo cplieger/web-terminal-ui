@@ -83,8 +83,8 @@ function respond(a: Answer): Response {
 
 export const ok = (body: unknown): Answer => ({ status: 200, body });
 export const created = (body: unknown): Answer => ({ status: 201, body });
-/** A temporary refusal, as a restoring engine answers. Retry-After 0 keeps the
- *  wait to one task, so no test sleeps. */
+/** A temporary refusal, as a restoring engine answers. Retry-After 0 keeps
+ *  the wait at the page's shortest pause, a quarter of a second. */
 export const refuse = (): Answer => ({
   status: 503,
   body: { code: "session_restoring", message: "restoring sessions" },

@@ -57,6 +57,14 @@ export function clipboard(): TerminalFeature<ClipboardApi> {
         write(text, () => true);
       }
 
+      // A single terminal has no id that would change with its shell.
+      let shells = 0;
+      ctx.on("connection:state", (state) => {
+        if (state === "restarted") {
+          shells++;
+        }
+      });
+
       function paste(): void {
         // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- undefined outside secure contexts
         if (!win.navigator.clipboard) {
@@ -64,12 +72,13 @@ export function clipboard(): TerminalFeature<ClipboardApi> {
           return;
         }
         // The read can wait on the browser's permission prompt; the text belongs
-        // to the session the user asked in, never to one shown meanwhile.
+        // to the shell the user asked in, never to one shown or started meanwhile.
         const session = ctx.session.id;
+        const shell = shells;
         win.navigator.clipboard
           .readText()
           .then((text) => {
-            if (session !== null && ctx.session.id !== session) {
+            if ((session !== null && ctx.session.id !== session) || shells !== shell) {
               ctx.toast("Paste cancelled", undefined, "warning");
               return;
             }

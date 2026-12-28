@@ -113,6 +113,8 @@ function disabledSplit(): SplitController {
   };
 }
 
+/** How long a pane waits for `beforeRetry`; the engine waits no longer either. */
+const RETRY_ANSWER_MS = 10_000;
 const IMPLICIT_STORE_KEY = "\u0000implicit";
 const SESSION_ID_KEYS = ["vterm-session-id", "vterm-session-id:2"] as const;
 
@@ -857,6 +859,8 @@ function createShellInto(
         },
       }
     : disabledSplit();
+  const retryQuestions = new Set<() => Promise<unknown>>();
+  let asking: Promise<void> | null = null;
   const shellContext: ShellContext = {
     root: shellRoot,
     layoutMode,
@@ -890,6 +894,10 @@ function createShellInto(
     },
     attention,
     subscribeStatus: (path, callbacks) => statusShare.subscribe(path, callbacks),
+    beforeRetry(ask) {
+      retryQuestions.add(ask);
+      return () => retryQuestions.delete(ask);
+    },
     notifications,
     split,
     restoreSplit: (committed, selected) =>
@@ -944,6 +952,19 @@ function createShellInto(
           slot.loadingFailed = true;
           settleLoading();
         },
+      },
+      askBeforeRetry() {
+        // One question for every pane that waits: each could open a sign-in window. A
+        // feature that never answers must not keep the later ones from being asked.
+        asking ??= Promise.race([
+          Promise.allSettled([...retryQuestions].map(async (ask) => ask())),
+          new Promise((resolve) => {
+            win.setTimeout(resolve, RETRY_ANSWER_MS);
+          }),
+        ]).then(() => {
+          asking = null;
+        });
+        return asking;
       },
       onSessionEnded() {
         // The host's turn is LAST and a throwing handler cannot take the banner

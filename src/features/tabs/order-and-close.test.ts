@@ -327,29 +327,84 @@ describe("tabs: the shared tab order", () => {
     [500, { message: "boom" }],
     // Another engine code decides by itself, whatever the status.
     [409, { code: "session_body_invalid", message: "stale" }],
-  ])("leaves the strip as arranged when the order write fails with %i %j", async (status, body) => {
-    // Any failure but the stale code that this UI does not word: no re-list, no
-    // toast, and the arrangement stands for this page.
-    server.orderStatus = status;
-    server.orderErrorBody = body;
+  ])(
+    "shows the server's order again when the order write fails with %i %j",
+    async (status, body) => {
+      // An order only this page has is no order: the next status record would undo it
+      // without a word.
+      server.orderStatus = status;
+      server.orderErrorBody = body;
+      server.list = [
+        { id: "s1", title: "one", createdAt: "1", status: "idle", order: 0 },
+        { id: "s2", title: "two", createdAt: "2", status: "idle", order: 1 },
+      ];
+      const monitor = fakeMonitor();
+      const root = document.createElement("div");
+      await mount(root, monitor.feature);
+
+      item(openMenu(root, 0), "Move right")?.click();
+      await until(() => toastText(root) !== "" && labels(root)[0] === "one");
+
+      expect(labels(root)).toEqual(["one", "two"]);
+      expect(toastText(root)).toContain("Could not save the tab order");
+    },
+  );
+
+  it("keeps a move the stream has told when an older list comes after it", async () => {
+    const ordered = (ids: readonly string[]) =>
+      ids.map((id, order) => ({ id, title: id, createdAt: id, status: "idle", order }));
+    server.list = ordered(["s1", "s2", "s3"]);
+    server.orderStatus = 500;
+    server.orderErrorBody = { message: "boom" };
     const monitor = fakeMonitor();
     const root = document.createElement("div");
     await mount(root, monitor.feature);
-
-    const listsBefore = calls("GET", "/api/sessions").length;
-    server.list = [
-      ...(server.list as Record<string, unknown>[]),
-      { id: "s3", title: "three", createdAt: "3", status: "idle" },
-    ];
+    server.holdLists = true;
     item(openMenu(root, 0), "Move right")?.click();
-    await until(() => calls("PUT", "/order").length > 0);
-    // Give a reconcile that should not happen every chance to happen.
-    await new Promise((r) => setTimeout(r, 5));
+    await until(() => listReleases.length === 1);
 
-    expect(calls("GET", "/api/sessions").length).toBe(listsBefore);
-    expect(chips(root)).toHaveLength(2);
-    expect(labels(root)).toEqual(["two", "one"]);
-    expect(toastText(root)).toBe("");
+    server.orderStatus = 204;
+    item(openMenu(root, labels(root).indexOf("s1")), "Move right")?.click();
+    await until(() => calls("PUT", "/order").length === 2);
+    for (const s of ordered(["s2", "s3", "s1"])) {
+      monitor.emit(s);
+    }
+    await until(() => labels(root).at(-1) === "s1");
+    listReleases[0]?.(); // read before the server took the second move
+    await until(() => listsInFlight === 0);
+    await tick();
+
+    expect(labels(root)).toEqual(["s2", "s3", "s1"]);
+  });
+
+  it("shows the server's order after a refused move while an older list is on its way", async () => {
+    const ordered = ["s1", "s2", "s3"].map((id, order) => ({
+      id,
+      title: id,
+      createdAt: id,
+      status: "idle",
+      order,
+    }));
+    server.list = ordered;
+    const monitor = fakeMonitor();
+    const root = document.createElement("div");
+    await mount(root, monitor.feature);
+    server.holdLists = true;
+    monitor.open(); // the stream comes back: its list is asked for, then its records arrive
+    for (const s of ordered) {
+      monitor.emit(s);
+    }
+    await until(() => listReleases.length === 1);
+    server.orderStatus = 409;
+    item(openMenu(root, 0), "Move right")?.click();
+    await until(() => calls("PUT", "/order").length === 1);
+    expect(labels(root)).toEqual(["s2", "s1", "s3"]);
+
+    server.holdLists = false;
+    listReleases[0]?.();
+    await until(() => labels(root)[0] === "s1");
+
+    expect(labels(root)).toEqual(["s1", "s2", "s3"]);
   });
 
   it("words a cross-origin refusal of the order write", async () => {
@@ -362,11 +417,9 @@ describe("tabs: the shared tab order", () => {
     const root = document.createElement("div");
     await mount(root, monitor.feature);
 
-    const listsBefore = calls("GET", "/api/sessions").length;
     item(openMenu(root, 0), "Move right")?.click();
     await until(() => toastText(root) !== "");
 
-    expect(calls("GET", "/api/sessions").length).toBe(listsBefore);
     expect(toastText(root)).toBe(
       "Could not save the tab order. Server does not accept changes from this page's address",
     );
@@ -582,6 +635,36 @@ describe("tabs: closing one tab", () => {
     expect(switchButtonHidden(root)).toBe("false");
   });
 
+  it("brings the tab back when a 404 is not the server's own", async () => {
+    // A proxy in between can answer it while the terminal runs on.
+    server.deleteStatus = 404;
+    server.deleteErrorBody = { message: "not found" };
+    const root = document.createElement("div");
+    await mount(root);
+
+    item(openMenu(root, 0), "Close")?.click();
+    await until(() => toastText(root) !== "" && labels(root).length === 2);
+
+    expect(labels(root)).toEqual(["one", "two"]);
+    expect(toastText(root)).toBe("Could not close the terminal on the server");
+  });
+
+  it("takes a tab another page has closed first for closed", async () => {
+    server.deleteStatus = 404;
+    server.deleteErrorBody = { code: "session_unknown", message: "unknown session" };
+    const root = document.createElement("div");
+    await mount(root);
+    const listsBefore = calls("GET", "/api/sessions").length;
+
+    item(openMenu(root, 0), "Close")?.click();
+    await until(() => calls("DELETE", "/s1").length > 0);
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(labels(root)).toEqual(["two"]);
+    expect(toastText(root)).toBe("");
+    expect(calls("GET", "/api/sessions").length).toBe(listsBefore);
+  });
+
   it("words a cross-origin refusal of the DELETE", async () => {
     server.deleteStatus = 403;
     server.deleteErrorBody = {
@@ -782,9 +865,10 @@ describe("tabs: closing one tab", () => {
     await vi.waitFor(() => {
       expect(toastText(root)).toBe("Could not close the terminal on the server");
       expect(labels(root)).toEqual(["one"]);
+      // Not only in the strip: it is shown again.
+      expect(chips(root)[0]?.getAttribute("aria-selected")).toBe("true");
     });
-    // Not only in the strip: it is shown again, and nothing else is opened.
-    expect(chips(root)[0]?.getAttribute("aria-selected")).toBe("true");
+    // Nothing else is opened.
     await new Promise((r) => setTimeout(r, 400));
     expect(requests()).toEqual(["POST sessions", "DELETE s1"]);
   });
@@ -2206,15 +2290,13 @@ describe("tabs: a status record's position and title", () => {
 
 describe("tabs: activating a tab the bootstrap never saw", () => {
   it("prefers a live session over a corpse when it repairs the boot", async () => {
-    // The bootstrap total-failed (list AND create), so it activated nothing. When
+    // The bootstrap failed outright, so it activated nothing. When
     // the stream reopens and the reconcile adopts what the server has, an ENDED
     // session is exactly as unable to produce output as it looks: activating it
     // would wedge the page, so a live sibling outranks it. A corpse is only
-    // auto-activated when nothing else exists. Three rejections: the list, the
-    // layout record read beside it, and the create.
+    // auto-activated when nothing else exists.
     fetchMock.mockImplementationOnce(() => Promise.reject(new Error("server down")));
-    fetchMock.mockImplementationOnce(() => Promise.reject(new Error("server down")));
-    fetchMock.mockImplementationOnce(() => Promise.reject(new Error("server down")));
+    fetchMock.mockImplementationOnce(() => Promise.resolve(jsonResponse({}, 403)));
     server.list = [
       { id: "s-dead", title: "dead", createdAt: "1", status: "exited" },
       { id: "s-live", title: "live", createdAt: "2", status: "idle" },
@@ -2225,7 +2307,7 @@ describe("tabs: activating a tab the bootstrap never saw", () => {
     term = await mountTerminal(root, {
       features: () => [monitor.feature, tabs({ activityMonitor: monitor.feature })],
     });
-    await until(() => fetchMock.mock.calls.length >= 3);
+    await until(() => fetchMock.mock.calls.length >= 2);
     await new Promise((r) => setTimeout(r, 0));
     expect(chips(root)).toHaveLength(0);
 

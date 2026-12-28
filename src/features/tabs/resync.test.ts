@@ -263,8 +263,7 @@ describe("resync after a server restart", () => {
   });
 
   it("does not let a page that booted onto nothing switch to a held arrival before the settle ends", async () => {
-    server.list = [{ status: 500, body: { error: "down" } }];
-    server.post = [{ status: 500, body: { error: "down" } }];
+    server.list = [{ status: 403, body: { error: "refused" } }];
     const root = rootIn(1000);
     const m = await mountScripted(root, {
       before: [monitor.feature],

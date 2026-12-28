@@ -386,6 +386,13 @@ export interface ShellContext {
    *  that has already opened has its `onOpen` called at once, since the stream
    *  carries only future changes and the open is what a consumer resyncs on. */
   subscribeStatus(path: string, callbacks: StatusStreamCallbacks): Unsubscribe;
+  /** Name something to do before a pane tries a connection again that the server
+   *  refused. A browser does not say why a WebSocket was refused, and one reason is
+   *  that what let it in has run out, such as a cookie: a plain request to the server
+   *  renews that, or makes the browser ask for the sign-in. Every pane waits for all of
+   *  them, at most 10 seconds, whatever they answer. Optional, so a context written
+   *  before it still type-checks. */
+  beforeRetry?(ask: () => Promise<unknown>): Unsubscribe;
   /** The page's one browser notifier. A feature reports the events it sees
    *  through `deliver`, a notification-capable session through `arm` and a user
    *  gesture through `gesture`; the terminal decides whether to post and when to

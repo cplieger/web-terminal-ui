@@ -325,6 +325,20 @@ describe("clipboard: each clipboard outcome surfaces its own toast", () => {
     });
   });
 
+  it("a read that ends after a single terminal's shell was replaced pastes nothing", async () => {
+    const read = Promise.withResolvers<string>();
+    vi.stubGlobal("navigator", { clipboard: { readText: () => read.promise } });
+    const { api, toast, paste, session, emit } = setup();
+    session.id = null; // a single terminal keeps no id
+    api.paste();
+    emit("connection:state", "restarted");
+    read.resolve("for the first shell");
+    await vi.waitFor(() => {
+      expect(toast).toHaveBeenCalledWith("Paste cancelled", undefined, "warning");
+    });
+    expect(paste).not.toHaveBeenCalled();
+  });
+
   it("a rejected write toasts 'Copy failed'", async () => {
     const writeText = vi.fn().mockRejectedValue(new Error("denied"));
     vi.stubGlobal("navigator", { clipboard: { writeText } });

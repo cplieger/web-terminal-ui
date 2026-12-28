@@ -523,6 +523,8 @@ export const SESSION_ERROR_CODES = {
   session_layout_stale: true,
   session_layout_invalid: true,
   session_restoring: true,
+  session_not_ready: true,
+  session_rate_limited: true,
   session_limit: true,
   session_shutting_down: true,
   session_close_unsaved: true,
@@ -622,8 +624,7 @@ export function createSessionAPI(apiBase: string, realm: SessionAPIRealm): Sessi
         throw await sessionError("list", r);
       }
       const data: unknown = await r.json();
-      // A 200 with a non-array body (a proxy error object, a nil slice marshaled
-      // as `null`) is a throw the callers' catch paths already recover from.
+      // A 200 with another body, such as a proxy's, says nothing about the sessions.
       if (!Array.isArray(data)) {
         throw new Error("web-terminal-ui: session list returned a non-array body");
       }

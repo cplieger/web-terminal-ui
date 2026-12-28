@@ -718,7 +718,7 @@ function exec(w: World, cmd: Cmd): string | null {
       w.own = null;
       const r = server.rows.get(o.id) ?? rec(o.id);
       learn(w, [r], w.log.epoch);
-      page.apply((m) => ownCreated(m, r, o.opening, false));
+      page.apply((m) => ownCreated(m, r, o.opening, false, 0));
       return page.m.holds.resync === 0 && page.m.resyncOwed === null ? o.id : null;
     }
     case "split": {

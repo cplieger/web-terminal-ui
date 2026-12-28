@@ -562,20 +562,19 @@ describe("tabs feature", () => {
   });
 
   it("activates a tab adopted after the bootstrap failed (server down at load, then back)", async () => {
-    // The bootstrap fails outright (the list, the layout read and the create all
-    // reject), leaving the retry chrome up. When the status stream later adopts a
+    // The bootstrap fails outright (the layout read rejects, the list is refused),
+    // leaving the retry chrome up. When the status stream later adopts a
     // session, the boot repair must still show it, or the tab stays blank: the
     // repair is armed on every bootstrap exit, not only success.
     fetchMock.mockImplementationOnce(() => Promise.reject(new Error("server down")));
-    fetchMock.mockImplementationOnce(() => Promise.reject(new Error("server down")));
-    fetchMock.mockImplementationOnce(() => Promise.reject(new Error("server down")));
+    fetchMock.mockImplementationOnce(() => Promise.resolve(new Response("", { status: 403 })));
     const monitor = fakeMonitor();
     const root = document.createElement("div");
     document.body.appendChild(root);
     term = await mountTerminal(root, {
       features: () => [monitor.feature, tabs({ activityMonitor: monitor.feature })],
     });
-    await until(() => fetchMock.mock.calls.length >= 3);
+    await until(() => fetchMock.mock.calls.length >= 2);
     await new Promise((r) => setTimeout(r, 0));
     expect(root.querySelectorAll(".wt-tab").length).toBe(0);
     expect(setSession).not.toHaveBeenCalled();
