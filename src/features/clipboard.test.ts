@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { clipboard } from "./clipboard.js";
-import type { ClipboardApi } from "./clipboard.js";
+import type { ClipboardApi, ClipboardOptions } from "./clipboard.js";
 import type { TerminalContext, FeatureInstance, Unsubscribe } from "../kernel/types.js";
 
 const COPIED = ["Copied", undefined, "success"] as const;
@@ -121,12 +121,12 @@ function keyEvent(o: {
   } as unknown as KeyboardEvent;
 }
 
-function setup(): ReturnType<typeof fakeCtx> & {
+function setup(opts?: ClipboardOptions): ReturnType<typeof fakeCtx> & {
   api: ClipboardApi;
   inst: FeatureInstance<ClipboardApi>;
 } {
   const f = fakeCtx();
-  const inst = clipboard().setup(f.ctx) as FeatureInstance<ClipboardApi>;
+  const inst = clipboard(opts).setup(f.ctx) as FeatureInstance<ClipboardApi>;
   return { ...f, api: inst.api as ClipboardApi, inst };
 }
 
@@ -383,6 +383,23 @@ describe("clipboard: inbound OSC 52 mirrors to the system clipboard", () => {
     await vi.waitFor(() => {
       expect(writeText).toHaveBeenCalledWith("from-the-app");
     });
+  });
+});
+
+describe("clipboard: programs may not copy", () => {
+  it("leaves the system clipboard alone in silence, while the user still copies", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const { emit, api, toast } = setup({ programCopy: false });
+    emit("wire:clipboard", "from-the-app");
+    emit("wire:clipboardRefused", { session: "s1" });
+    expect(writeText).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+    api.copy("from-the-user");
+    await vi.waitFor(() => {
+      expect(toast).toHaveBeenCalledWith(...COPIED);
+    });
+    expect(writeText.mock.calls).toEqual([["from-the-user"]]);
   });
 });
 

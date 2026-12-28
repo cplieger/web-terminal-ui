@@ -9,9 +9,9 @@
 
 import type { TerminalFeature } from "../kernel/types.js";
 import { mobileToolbar } from "../features/mobile-toolbar.js";
-import { presetSingle } from "./single.js";
+import { presetSingle, type PresetOptions } from "./single.js";
 
 /** Touch-first UI: presetSingle plus the on-screen key toolbar. */
-export function presetTouch(): TerminalFeature<unknown>[] {
-  return [...presetSingle(), mobileToolbar()];
+export function presetTouch(opts: PresetOptions = {}): TerminalFeature<unknown>[] {
+  return [...presetSingle(opts), mobileToolbar()];
 }

@@ -227,7 +227,6 @@ export function localScrollbackStorage(
         } catch {
           throw err instanceof Error ? err : new Error(String(err));
         }
-        return;
       }
       sweep();
     },

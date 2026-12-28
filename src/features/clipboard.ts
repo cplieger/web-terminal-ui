@@ -18,13 +18,21 @@ export interface ClipboardApi {
   paste(): void;
 }
 
+/** Options for the clipboard feature. */
+export interface ClipboardOptions {
+  /** Let a program in the terminal write to the system clipboard with OSC 52 (default
+   *  true). With false its copies are ignored in silence; the user's own copy and
+   *  paste stay. */
+  readonly programCopy?: boolean;
+}
+
 /** Build the clipboard feature: Ctrl+Shift+C copies the browser selection,
  *  Ctrl+Shift+V pastes, a plain Ctrl+V is consumed WITHOUT preventDefault so the
  *  browser's own paste event reaches the hidden textarea, an application's OSC 52
  *  copy is mirrored to the system clipboard, one the server refused as too large
  *  toasts that the clipboard is unchanged, and a native copy of a selection inside the
  *  terminal toasts "Copied". Absent, inbound OSC 52 is a no-op. */
-export function clipboard(): TerminalFeature<ClipboardApi> {
+export function clipboard(opts: ClipboardOptions = {}): TerminalFeature<ClipboardApi> {
   return {
     name: "clipboard",
     setup(ctx) {
@@ -114,27 +122,29 @@ export function clipboard(): TerminalFeature<ClipboardApi> {
         return false;
       });
 
-      // This pane has one toast, so a write that settles after a later OSC 52
-      // event must not replace that event's toast (a refusal with "Copied").
-      let wireGeneration = 0;
-      const refusalQuietUntil = new Map<string, number>();
+      if (opts.programCopy !== false) {
+        // This pane has one toast, so a write that settles after a later OSC 52
+        // event must not replace that event's toast (a refusal with "Copied").
+        let wireGeneration = 0;
+        const refusalQuietUntil = new Map<string, number>();
 
-      // An OSC 52 copy is an async push, not a user gesture, so some browsers
-      // reject it and write() toasts "Copy failed".
-      ctx.on("wire:clipboard", (text) => {
-        refusalQuietUntil.clear();
-        const generation = ++wireGeneration;
-        write(text, () => generation === wireGeneration);
-      });
-      ctx.on("wire:clipboardRefused", ({ session }) => {
-        wireGeneration++;
-        const now = Date.now();
-        const quiet = now < (refusalQuietUntil.get(session) ?? 0);
-        refusalQuietUntil.set(session, now + REFUSAL_QUIET_MS);
-        if (!quiet) {
-          ctx.toast("Copy too large, clipboard unchanged", undefined, "warning");
-        }
-      });
+        // An OSC 52 copy is an async push, not a user gesture, so some browsers
+        // reject it and write() toasts "Copy failed".
+        ctx.on("wire:clipboard", (text) => {
+          refusalQuietUntil.clear();
+          const generation = ++wireGeneration;
+          write(text, () => generation === wireGeneration);
+        });
+        ctx.on("wire:clipboardRefused", ({ session }) => {
+          wireGeneration++;
+          const now = Date.now();
+          const quiet = now < (refusalQuietUntil.get(session) ?? 0);
+          refusalQuietUntil.set(session, now + REFUSAL_QUIET_MS);
+          if (!quiet) {
+            ctx.toast("Copy too large, clipboard unchanged", undefined, "warning");
+          }
+        });
+      }
 
       const onCopy = (): void => {
         if (selectionTextWithin(surface) !== "") {

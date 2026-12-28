@@ -421,6 +421,34 @@ describe("localScrollbackStorage: when storage is unavailable", () => {
     expect(loaded(store.load("sess-1")).snapshot.lines.length).toBe(5);
   });
 
+  it("stays in its budget also after a write that worked at the second try", () => {
+    const now = Date.now();
+    seed("oldest", entryFor(777, now - 2000, 20));
+    seed("older", entryFor(777, now - 1000, 20));
+    const chars = (id: string): number =>
+      (localStorage.getItem(`wt.scrollback.${id}`)?.length ?? 0) + `wt.scrollback.${id}`.length;
+    const maxBytes = chars("oldest") + chars("older") + 10;
+    const store = localScrollbackStorage({ maxBytes });
+    const real = window.localStorage;
+    let refused = false;
+    const setItem = vi.spyOn(real, "setItem").mockImplementation((k: string, v: string) => {
+      if (!refused) {
+        refused = true;
+        throw new Error("QuotaExceededError");
+      }
+      Storage.prototype.setItem.call(real, k, v);
+    });
+    try {
+      store.save("newest", entryFor(777, now, 20));
+    } finally {
+      setItem.mockRestore();
+    }
+    expect(refused).toBe(true);
+    expect(store.load("newest")).not.toBeNull();
+    expect(store.load("oldest")).toBeNull();
+    expect(chars("older") + chars("newest")).toBeLessThanOrEqual(maxBytes);
+  });
+
   it("sweeps an expired neighbour and retries once when a write is refused", () => {
     // A quota refusal is often transient, and what is in the way can be an entry
     // this store itself abandoned weeks ago. Sweeping and retrying once is the
