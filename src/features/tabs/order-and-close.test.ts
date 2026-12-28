@@ -350,6 +350,35 @@ describe("tabs: the shared tab order", () => {
     },
   );
 
+  it("keeps a move the server took when the list a failed one asked for comes after it", async () => {
+    const ordered = (ids: readonly string[]) =>
+      ids.map((id, order) => ({ id, title: id, createdAt: id, status: "idle", order }));
+    server.list = ordered(["s1", "s2", "s3"]);
+    server.orderStatus = 500;
+    server.orderErrorBody = { message: "boom" };
+    const monitor = fakeMonitor();
+    const root = document.createElement("div");
+    await mount(root, monitor.feature);
+    server.holdLists = true;
+    item(openMenu(root, 0), "Move right")?.click();
+    await until(() => listReleases.length === 1);
+
+    server.orderStatus = 204;
+    item(openMenu(root, labels(root).indexOf("s1")), "Move right")?.click();
+    await until(() => calls("PUT", "/order").length === 2);
+    const taken = ordered(["s2", "s3", "s1"]);
+    for (const s of taken) {
+      monitor.emit(s);
+    }
+    listReleases[0]?.(); // read before the server took the second move
+    await until(() => listReleases.length === 2);
+    server.list = taken;
+    listReleases[1]?.();
+    await until(() => listsInFlight === 0 && labels(root).at(-1) === "s1");
+
+    expect(labels(root)).toEqual(["s2", "s3", "s1"]);
+  });
+
   it("words a cross-origin refusal of the order write", async () => {
     server.orderStatus = 403;
     server.orderErrorBody = {

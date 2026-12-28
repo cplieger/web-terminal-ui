@@ -2389,12 +2389,19 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // An order the server did not take is an order only this page has, so the list is
       // read again at once and the server's word shows. `session_order_stale`, or a 409
       // without an engine code, only means that this client's list was stale: no toast.
+      // A list still on its way when the server takes an order may have been read before
+      // it, and would put the old order back: one more list follows it.
       function publishOrder(ids: readonly string[]): void {
         userInput((m) => reorder(m, ids));
         if (!started) {
           return;
         }
-        void api.setOrder([...ids]).catch((err: unknown) => {
+        const taken = (): void => {
+          if (reconciling !== null) {
+            void inReconcileSlot(reconcileNow);
+          }
+        };
+        const refused = (err: unknown): void => {
           if (tornDown()) {
             return;
           }
@@ -2402,7 +2409,8 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             ctx.toast(failureText("Could not save the tab order", err), undefined, "danger");
           }
           void reconcileOnce();
-        });
+        };
+        void api.setOrder([...ids]).then(taken, refused);
       }
 
       // WebKit renders NO automatic drag image under an ancestor with a filter or
