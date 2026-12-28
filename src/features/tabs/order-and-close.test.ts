@@ -327,30 +327,28 @@ describe("tabs: the shared tab order", () => {
     [500, { message: "boom" }],
     // Another engine code decides by itself, whatever the status.
     [409, { code: "session_body_invalid", message: "stale" }],
-  ])("leaves the strip as arranged when the order write fails with %i %j", async (status, body) => {
-    // Any failure but the stale code that this UI does not word: no re-list, no
-    // toast, and the arrangement stands for this page.
-    server.orderStatus = status;
-    server.orderErrorBody = body;
-    const monitor = fakeMonitor();
-    const root = document.createElement("div");
-    await mount(root, monitor.feature);
-
-    const listsBefore = calls("GET", "/api/sessions").length;
-    server.list = [
-      ...(server.list as Record<string, unknown>[]),
-      { id: "s3", title: "three", createdAt: "3", status: "idle" },
+  ])(
+    "shows the server's order again when the order write fails with %i %j",
+    async (status, body) => {
+      // An order only this page has is no order: the next status record would undo it
+      // without a word.
+      server.orderStatus = status;
+      server.orderErrorBody = body;
+      server.list = [
+      { id: "s1", title: "one", createdAt: "1", status: "idle", order: 0 },
+      { id: "s2", title: "two", createdAt: "2", status: "idle", order: 1 },
     ];
-    item(openMenu(root, 0), "Move right")?.click();
-    await until(() => calls("PUT", "/order").length > 0);
-    // Give a reconcile that should not happen every chance to happen.
-    await new Promise((r) => setTimeout(r, 5));
+    const monitor = fakeMonitor();
+      const root = document.createElement("div");
+      await mount(root, monitor.feature);
 
-    expect(calls("GET", "/api/sessions").length).toBe(listsBefore);
-    expect(chips(root)).toHaveLength(2);
-    expect(labels(root)).toEqual(["two", "one"]);
-    expect(toastText(root)).toBe("");
-  });
+      item(openMenu(root, 0), "Move right")?.click();
+      await until(() => toastText(root) !== "" && labels(root)[0] === "one");
+
+      expect(labels(root)).toEqual(["one", "two"]);
+      expect(toastText(root)).toContain("Could not save the tab order");
+    },
+  );
 
   it("words a cross-origin refusal of the order write", async () => {
     server.orderStatus = 403;
@@ -362,11 +360,9 @@ describe("tabs: the shared tab order", () => {
     const root = document.createElement("div");
     await mount(root, monitor.feature);
 
-    const listsBefore = calls("GET", "/api/sessions").length;
     item(openMenu(root, 0), "Move right")?.click();
     await until(() => toastText(root) !== "");
 
-    expect(calls("GET", "/api/sessions").length).toBe(listsBefore);
     expect(toastText(root)).toBe(
       "Could not save the tab order. Server does not accept changes from this page's address",
     );
@@ -580,6 +576,25 @@ describe("tabs: closing one tab", () => {
     expect(toastText(root)).toBe("Could not close the terminal on the server");
     expect(surfacesOf(root).severityOf(toastText(root))).toBe("danger");
     expect(switchButtonHidden(root)).toBe("false");
+  });
+
+  it.each([
+    { code: "session_unknown", message: "unknown session" },
+    { message: "not found" }, // a server before the error codes
+  ])("takes a tab another page has closed first for closed: %j", async (body) => {
+    server.deleteStatus = 404;
+    server.deleteErrorBody = body;
+    const root = document.createElement("div");
+    await mount(root);
+    const listsBefore = calls("GET", "/api/sessions").length;
+
+    item(openMenu(root, 0), "Close")?.click();
+    await until(() => calls("DELETE", "/s1").length > 0);
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(labels(root)).toEqual(["two"]);
+    expect(toastText(root)).toBe("");
+    expect(calls("GET", "/api/sessions").length).toBe(listsBefore);
   });
 
   it("words a cross-origin refusal of the DELETE", async () => {

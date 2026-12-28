@@ -2374,21 +2374,22 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // The write half of tab-order sync, called only from the paths that COMMIT
       // a reorder. It renumbers BEFORE sending: every session still carries the
       // server's old position, and the strip would sort straight back.
-      // `session_order_stale`, or a 409 without an engine code, means this
-      // client's list is stale, so the server's word is taken; any other failure
-      // leaves the arrangement local, and a code this UI words is toasted, since
-      // the next status record carries the server's order back.
+      // An order the server did not take is an order only this page has, so the list is
+      // read again at once and the server's word shows. `session_order_stale`, or a 409
+      // without an engine code, only means that this client's list was stale: no toast.
       function publishOrder(ids: readonly string[]): void {
         userInput((m) => reorder(m, ids));
         if (!started) {
           return;
         }
         void api.setOrder([...ids]).catch((err: unknown) => {
-          if (refusedWith(err, "session_order_stale", 409)) {
-            void reconcileOnce();
-          } else if (!tornDown() && errorWording(err) !== undefined) {
+          if (tornDown()) {
+            return;
+          }
+          if (!refusedWith(err, "session_order_stale", 409)) {
             ctx.toast(failureText("Could not save the tab order", err), undefined, "danger");
           }
+          void reconcileOnce();
         });
       }
 
@@ -2575,7 +2576,8 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           try {
             await api.close(id);
           } catch (err) {
-            if (!tornDown()) {
+            // Another page closed it first: that is what was asked for.
+            if (!tornDown() && !refusedWith(err, "session_unknown", 404)) {
               failed = true;
               serverInput((m) => closeFailed(m, id));
               ctx.toast(
