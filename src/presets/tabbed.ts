@@ -11,13 +11,13 @@ import { mobileToolbar } from "../features/mobile-toolbar.js";
 import { tabs } from "../features/tabs/index.js";
 import { activityMonitor } from "../features/activity-monitor.js";
 import { animations } from "../features/animations.js";
-import { presetSingle } from "./single.js";
+import { presetSingle, type PresetOptions } from "./single.js";
 
-/** Options shared by the two tabbed presets, passed through to the tabs feature.
+/** Options shared by the two tabbed presets, passed through to their features.
  *  A preset that takes arguments is called as `features: () =>
  *  presetTabbed({...})`, which keeps the call inside createTerminal's failure
  *  boundary (see CreateTerminalOptions.features). */
-export interface TabbedPresetOptions {
+export interface TabbedPresetOptions extends PresetOptions {
   /** Swap the page's icon links to a status variant while a background session
    *  wants the user. Off by default, and enabling it is a promise that the
    *  variant assets are served — see TabsOptions.attentionIcons for the naming
@@ -41,7 +41,7 @@ export function buildTabbed(
   const kb = mobileToolbar({ externalToggle: true });
   const monitor = activityMonitor();
   return [
-    ...presetSingle(),
+    ...presetSingle(opts),
     kb,
     monitor,
     tabs({

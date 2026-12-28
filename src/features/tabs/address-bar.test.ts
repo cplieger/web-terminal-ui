@@ -133,6 +133,19 @@ describe("createAddressBar", () => {
     expect(location.hash).toBe("#bbbb");
   });
 
+  it("keeps what the host page had put into its history entry, in a new entry too", async () => {
+    history.replaceState({ host: 7 }, "");
+    const shown = { value: "#aaaa" };
+    const b = mount(shown);
+    b.start(true);
+    expect(history.state).toEqual({ host: 7, wtTabs: 1 });
+    shown.value = "#bbbb";
+    b.schedule("push");
+    await nextTask();
+    expect(location.hash).toBe("#bbbb");
+    expect(history.state).toEqual({ host: 7, wtTabs: 1 });
+  });
+
   it("applies a typed fragment once, as a deep link, then canonicalises", async () => {
     const shown = { value: "#aaaa" };
     const applied: [string, RouteOrigin][] = [];

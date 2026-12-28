@@ -158,8 +158,7 @@ export interface TabsApi {
    *  already shown on that side changes nothing. False when refused: an unknown
    *  id, an invalid side, or a split the pane row is too narrow to open. */
   snap(id: string, side: PaneSide): boolean;
-  /** The current tabs, first-to-last by creation; `active` marks a tab a pane
-   *  shows. */
+  /** The current tabs in the order of the row; `active` marks a tab a pane shows. */
   list(): readonly { id: string; title: string; active: boolean }[];
 }
 
