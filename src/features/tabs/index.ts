@@ -2387,7 +2387,8 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // a reorder. It renumbers BEFORE sending: every session still carries the
       // server's old position, and the strip would sort straight back.
       // An order the server did not take is an order only this page has, so the list is
-      // read again at once and the server's word shows. `session_order_stale`, or a 409
+      // asked for after the refusal and the server's word shows: one already on its way
+      // is older than the stream's word, which the move wrote over. `session_order_stale`, or a 409
       // without an engine code, only means that this client's list was stale: no toast.
       function publishOrder(ids: readonly string[]): void {
         userInput((m) => reorder(m, ids));
@@ -2401,7 +2402,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           if (!refusedWith(err, "session_order_stale", 409)) {
             ctx.toast(failureText("Could not save the tab order", err), undefined, "danger");
           }
-          void reconcileOnce();
+          void inReconcileSlot(reconcileNow);
         });
       }
 
