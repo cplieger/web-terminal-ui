@@ -7,7 +7,7 @@ A terminal is a shell. Whoever can use the page can do on the server what the sh
 ## What you have to add
 
 - Ask for a login. The library has none. It calls the session API with `fetch` and opens its WebSocket on the page's own origin, so the browser sends your login's cookie with both. Your server refuses a request without one. The library does not tell people apart, so whoever is signed in sees and can use every terminal the server lists.
-- End the open connections when a login ends. A WebSocket that your server let in stays open after the cookie is gone, and typing in it still works. [Signing in](https://github.com/cplieger/web-terminal-engine/blob/main/docs/sign-in.md) shows how the engine closes them.
+- End the open connections when a login ends. A WebSocket that your server let in stays open after the cookie is gone, and typing in it still works. [Signing in](https://github.com/cplieger/web-terminal-engine/blob/dev/docs/sign-in.md) shows how the engine closes them.
 - Check the origin and the host of each request. Any page a person visits can open a WebSocket to your server with that cookie. [Security for embedders](https://github.com/cplieger/web-terminal-engine/blob/main/docs/security-model.md) lists the checks for the server.
 - Serve the page over HTTPS, except on `localhost`. The browser gives a page on plain HTTP no access to the clipboard, so paste from the menu does not work there.
 - Keep other people's pages, files and scripts off the terminal's origin. A script that runs on it can use the terminal with the person's login and read what the browser stores.
