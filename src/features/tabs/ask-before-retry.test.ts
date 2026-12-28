@@ -98,6 +98,26 @@ it("tries again also when the server refuses that request", async () => {
   expect(lists()).toBe(before + 1);
 });
 
+it("asks again for a later try after a feature that never answered", async () => {
+  const m = await page();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    m.ctx().shell.beforeRetry?.(() => new Promise(() => undefined));
+    const before = lists();
+
+    const first = fake.callbacks().beforeReconnect?.();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(first).resolves.toBe(true);
+    expect(lists()).toBe(before + 1);
+
+    void fake.callbacks().beforeReconnect?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(lists()).toBe(before + 2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("asks nothing for a terminal that is gone", async () => {
   const m = await page();
   const callbacks = fake.callbacks();

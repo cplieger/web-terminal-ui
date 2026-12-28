@@ -4,13 +4,13 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each section below names one change a consumer has to act on, newest first, and lists the edits in the order to make them. The sections cover every such change since the last stable release, v9.0.0. The engine's own changes, for code that calls `@cplieger/web-terminal-engine` directly and for the server's Go module, are in the engine's [migrating guide](https://github.com/cplieger/web-terminal-engine/blob/dev/docs/migrating.md).
 
-
 ## A page asks its server before it tries a refused connection again
 
 The engine peer is `^6.6.0-dev.129`, whose connection asks before it tries again. When the server refused a connection, the tabbed presets now read the list of sessions first, once for all panes. A server that keeps a cookie or a login for the WebSocket can renew it with that answer, and the browser can ask for the login.
 
 1. Raise `@cplieger/web-terminal-engine` to `^6.6.0-dev.129`.
 2. A feature of the page's own that has to talk to the server first passes a function to `ctx.shell.beforeRetry`. The terminal waits for it, at most 10 seconds.
+
 ## The terminal's handle has `setShown`
 
 `TerminalHandle` gains `setShown(shown)`, and the engine peer is `^6.6.0-dev.126`.
