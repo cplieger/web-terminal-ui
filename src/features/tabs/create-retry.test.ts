@@ -220,9 +220,25 @@ describe("session-create retry: the elapsed-time bound", () => {
     expect(surfacesOf(root).severityOf("Server is not ready yet, waiting…")).toBe("warning");
   });
 
+  it.each([
+    [503, "session_not_ready", "Server is not ready yet, waiting…"],
+    [429, "session_rate_limited", "Too many were opened at once, waiting…"],
+  ])("waits out %i %s, however often it comes", async (status, code, words) => {
+    script = [
+      { status, code, message: "tools installing", retryAfter: "0", at: 10 },
+      { status, code, message: "tools installing", retryAfter: "0", at: 20 },
+      { status: 201, at: 30 },
+    ];
+    const root = await mount();
+
+    await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
+    expect(posts).toBe(3);
+    expect(toastText(root)).toBe(words);
+  });
+
   it("does not retry a refusal the server never called temporary", async () => {
-    // A 429 is a rate limit and a 500 is a broken server; neither is "come back
-    // shortly", so both end the wait on the first answer.
+    // A 429 without the engine's code is somebody else's limit and a 500 is a broken
+    // server; neither is "come back shortly", so both end the wait on the first answer.
     script = [{ status: 429, message: "slow down", retryAfter: "0" }];
     const root = await mount();
 

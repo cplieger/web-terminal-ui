@@ -257,11 +257,21 @@ function refusedWith(err: unknown, code: SessionErrorCode, status: number): err 
   );
 }
 
-/** A temporary refusal: the engine restoring its sessions, or a 503 with no
- *  engine code (a host starting up). Any other engine code at 503,
- *  `session_shutting_down` among them, will not clear by waiting. */
+/** The engine's codes that clear by waiting. */
+const WAITED_OUT: ReadonlySet<SessionErrorCode> = new Set([
+  "session_restoring",
+  "session_not_ready",
+  "session_rate_limited",
+]);
+
+/** A temporary refusal: one of `WAITED_OUT`, or a 503 with no engine code (a host
+ *  starting up). Any other engine code at 503, `session_shutting_down` among them,
+ *  will not clear by waiting. */
 function isRefusal(err: unknown): err is SessionAPIError {
-  return refusedWith(err, "session_restoring", 503);
+  return (
+    err instanceof SessionAPIError &&
+    (err.code === undefined ? err.status === 503 : WAITED_OUT.has(err.code))
+  );
 }
 
 /** The server holds as many sessions as it takes: only a close makes room. */
@@ -273,6 +283,8 @@ function isFull(err: unknown): boolean {
  *  caller's generic text. Never the server's own prose. */
 const ERROR_WORDING: Partial<Record<SessionErrorCode, string>> = {
   session_restoring: "Restoring sessions",
+  session_not_ready: "Server is not ready yet",
+  session_rate_limited: "Too many were opened at once",
   session_shutting_down: "Server is shutting down",
   session_limit: "Too many are open, so close one first",
   cross_origin_refused: "Server does not accept changes from this page's address",
