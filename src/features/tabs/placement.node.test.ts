@@ -1070,7 +1070,7 @@ describe("what the device keeps", () => {
     expect(p.kept.at(-1)).toEqual(layoutRecord(p.lay, 0.5));
   });
 
-  it("keeps a divider drag made before a restart with the tabs the restart brings", () => {
+  it("keeps a divider drag made before a restart with the tabs it brings, when nothing was kept for them", () => {
     const p = splitXY();
     const before = p.kept.length;
     p.list([rec("R1")]).commit();

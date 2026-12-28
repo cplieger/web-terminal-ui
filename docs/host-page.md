@@ -114,7 +114,7 @@ A server that is not ready answers 503 with a `Retry-After` header. While the te
 
 The tabbed presets treat such an answer on the session list, on `GET /api/sessions/layout` or on session creation the same way. They wait on `Retry-After`, then ask both again, for up to 20 minutes before booting on the last list they got. A server that is shutting down (`session_shutting_down`) is not waited out. A list that fails without an answer, or with a server error, is asked for again for up to eight seconds. After that, and at once for any other refusal, the terminal says "Could not open a terminal" and creates no session, because it cannot know which ones there are. The next list or status event that arrives brings them.
 
-`GET /api/sessions/layout` is where a host says that its set of sessions is complete. The terminal asks it before it lists the sessions, and reads nothing else from the answer. So a host that restores sessions answers it with 503 until the restore is done. Answer 503 only while the server is not ready, or every page load waits on the overlay that long. Any other answer, a 404 included, lets the terminal go on.
+`GET /api/sessions/layout` is where a host says that its set of sessions is complete. The terminal asks it before it lists the sessions, and does not read the body of an answer that succeeds. So a host that restores sessions answers it with 503 until the restore is done. Answer 503 only while the server is not ready, or every page load waits on the overlay that long. Any other answer, a 404 included, lets the terminal go on.
 
 ## Failure toasts
 

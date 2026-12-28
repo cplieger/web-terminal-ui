@@ -121,6 +121,32 @@ describe("a window and its device", () => {
     );
   });
 
+  it("leaves the device's last alone when a page load only shows the window's own again", () => {
+    const device = new Store();
+    const first = windowOn(device);
+    createArrangement(first.win, "/api/sessions").keep(single("s1"), aliasOf);
+    createArrangement(windowOn(device).win, "/api/sessions").keep(single("s2"), aliasOf);
+
+    const all = rows("s1", "s2");
+    const reloaded = createArrangement(first.win, "/api/sessions");
+    reloaded.keep(reloaded.read(all) ?? single(null), aliasOf);
+    expect(createArrangement(windowOn(device).win, "/api/sessions").read(all)).toEqual(
+      single("s2"),
+    );
+  });
+
+  it("keeps what a new window took over from the device as its own at once", () => {
+    const device = new Store();
+    createArrangement(windowOn(device).win, "/api/sessions").keep(single("s1"), aliasOf);
+    const second = windowOn(device);
+    const opened = createArrangement(second.win, "/api/sessions");
+    opened.keep(opened.read(rows("s1", "s2")) ?? single(null), aliasOf);
+    createArrangement(windowOn(device).win, "/api/sessions").keep(single("s2"), aliasOf);
+    expect(createArrangement(second.win, "/api/sessions").read(rows("s1", "s2"))).toEqual(
+      single("s1"),
+    );
+  });
+
   it("begins with the device's when the window's own names no tab that exists", () => {
     const device = new Store();
     const first = windowOn(device);
@@ -170,6 +196,17 @@ describe("what cannot be kept or read", () => {
     own.full = true;
     createArrangement(win, "/api/sessions").keep(single("s1"), aliasOf);
     expect(createArrangement(win, "/api/sessions").read(rows("s1"))).toEqual(single("s1"));
+  });
+
+  it("tries the window's store again after it refused a write", () => {
+    const { win, own } = windowOn(new Store());
+    const a = createArrangement(win, "/api/sessions");
+    a.keep(single("s1"), aliasOf);
+    own.full = true;
+    a.keep(single("s2"), aliasOf);
+    own.full = false;
+    a.keep(single("s2"), aliasOf);
+    expect(createArrangement(win, "/api/sessions").read(rows("s1", "s2"))).toEqual(single("s2"));
   });
 
   it("reads the one store that answers", () => {

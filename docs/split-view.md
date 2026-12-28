@@ -70,7 +70,7 @@ At 730 px or wider, a window resize keeps both panes at 360 px or more by clampi
 
 ## Where the arrangement is kept
 
-Each browser window keeps its own arrangement: the tab in each pane, the divider share, the selected pane and whether the split is open. A reload opens on it again. A new window begins with the arrangement that changed last in the same browser, and a browser that has kept none opens on the first tab. So switching tabs on a phone changes nothing on a desktop, although both show the same tabs.
+Each browser window keeps its own arrangement: the tab in each pane, the divider share, the selected pane and whether the split is open. A reload opens on it again. A new window begins with the arrangement that changed last in the same browser, and a browser that has kept none opens on the first tab. A tab the browser duplicates, or one a page opens by script, starts with a copy of the window it came from. So switching tabs on a phone changes nothing on a desktop, although both show the same tabs.
 
 A tab is kept by its alias, so the arrangement also survives a restart of a server that restores its tabs. An address that names tabs goes before it, as [The split's address](#the-splits-address) describes.
 
