@@ -37,7 +37,7 @@ The dot has eight built-in states:
 - three animated states for working, warning and error: working and error from `OSC 7501` status, all three from `OSC 9;4` progress or a classified `OSC 9` notification
 - a still, ringed dot for a program waiting on the user
 - a green disc for a finished turn and a red disc for a process that crashed or could not start
-- two hollow dots, one for idle and a dim one for an ended session
+- two hollow dots, one for idle and a dim one for a program that has ended by itself
 
 A host's notification classifier can return a status outside these. Such a status shows as the idle dot, with the status itself as its tooltip and in the tab's accessible name, and raises no cue.
 

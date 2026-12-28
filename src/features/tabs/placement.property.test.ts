@@ -431,7 +431,7 @@ const commands = [
         const close = (): void => {
           if (side !== null) {
             engineOn(fake, w.root, side).callbacks.onProcessExit?.({ code: 4001, reason: REASON });
-            w.ref.apply((m) => paneStartFailed(m, id, REASON));
+            w.ref.apply((m) => paneStartFailed(m, id));
           }
         };
         if (closeFirst) {

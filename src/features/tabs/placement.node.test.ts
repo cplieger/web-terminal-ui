@@ -484,7 +484,7 @@ describe("restarts and resyncs", () => {
     p.stream(endedRec("Y")).commit();
     p.list([endedRec("Y"), rec("W")]).commit();
     expect(p.panes).toEqual(["Y", null]);
-    expect(p.m.sessions.get("Y")?.startFailure).toBe("start_failed");
+    expect(p.m.sessions.get("Y")?.status).toBe("ended");
     expect(p.requested).toBe(0);
   });
 
@@ -907,7 +907,7 @@ describe("the repair after a settle that placed nothing", () => {
     const p = bootPage([], null);
     const open = p.open();
     p.stream(rec("A")).stream(rec("B"));
-    p.apply((m) => paneStartFailed(m, "A", "start_failed"));
+    p.apply((m) => paneStartFailed(m, "A"));
     p.opened(open, [rec("A"), rec("B")]).commit();
     expect(p.panes).toEqual(["B", null]);
   });

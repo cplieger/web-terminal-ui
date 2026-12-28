@@ -9,7 +9,7 @@ import {
   compareTabOrder,
   foldedCueStatus,
   isEndedStatus,
-  isStartFailureStatus,
+  STATUS_ENDED,
   isUnread,
   normalizeActivity,
   normalizeActivityCount,
@@ -62,11 +62,6 @@ export interface SessionFact {
   /** The stream epoch of the last stream record, 0 when none: a list requested
    *  before it is older. */
   readonly streamAt: number;
-  readonly endReason: string;
-  /** The reason the session ended before its process started ("" when unknown);
-   *  meaningful only while failAt is set. Never cleared. */
-  readonly startFailure: string;
-  readonly failAt: number | null;
   /** The server-confirmed read floor; only rises, since a lower one is an older
    *  record, never a retraction. */
   readonly seenSeq: number;
@@ -429,7 +424,7 @@ type RecordSource = { readonly stream: true } | { readonly listedAt: number };
 function addFact(d: Draft, rec: StatusRecord, origin: Origin, source: RecordSource): void {
   const born = tick(d);
   const status = statusOfRecord(rec);
-  const fact: Mutable<SessionFact> = {
+  const fact: SessionFact = {
     id: rec.id,
     createdAt: rec.createdAt,
     order: rec.order,
@@ -443,9 +438,6 @@ function addFact(d: Draft, rec: StatusRecord, origin: Origin, source: RecordSour
     activity: normalizeActivity(rec.activity),
     activityCount: normalizeActivityCount(rec.activityCount),
     streamAt: "stream" in source ? d.streamEpoch : 0,
-    endReason: isEndedStatus(status) ? (rec.endReason ?? "") : "",
-    startFailure: "",
-    failAt: null,
     seenSeq: normalizeSeq(rec.seenSeq) ?? 0,
     ackSeq: 0,
     failedSeq: 0,
@@ -455,10 +447,6 @@ function addFact(d: Draft, rec: StatusRecord, origin: Origin, source: RecordSour
     removedAt: null,
     endedAt: isEndedStatus(status) ? born : null,
   };
-  if (isStartFailureStatus(status)) {
-    fact.failAt = tick(d);
-    fact.startFailure = rec.endReason ?? "";
-  }
   d.sessions.set(fact.id, fact);
 }
 
@@ -490,12 +478,7 @@ function mergeInto(d: Draft, f: SessionFact, rec: StatusRecord, source: RecordSo
       next.activityCount = normalizeActivityCount(rec.activityCount);
     }
     if (isEndedStatus(status)) {
-      next.endReason = rec.endReason ?? next.endReason;
       next.endedAt ??= tick(d);
-    }
-    if (isStartFailureStatus(status) && next.failAt === null) {
-      next.failAt = tick(d);
-      next.startFailure = rec.endReason ?? "";
     }
     if (rec.order !== undefined) {
       next.order = rec.order;
@@ -902,15 +885,15 @@ export function ownReleased(m: TabsModel): TabsModel {
   return finish(d);
 }
 
-/** The pane's 4001 close carried a start-failure reason. */
-export function paneStartFailed(m: TabsModel, id: string, reason: string): TabsModel {
+/** The pane's 4001 close carried a start-failure reason: the record that says so too is
+ *  on its way. */
+export function paneStartFailed(m: TabsModel, id: string): TabsModel {
   const f = m.sessions.get(id);
-  if (f?.failAt !== null) {
+  if (f === undefined || f.status === STATUS_ENDED) {
     return m;
   }
   const d = draft(m);
-  const at = tick(d);
-  d.sessions.set(id, { ...f, failAt: at, startFailure: reason, endedAt: f.endedAt ?? at });
+  d.sessions.set(id, { ...f, status: STATUS_ENDED, endedAt: f.endedAt ?? tick(d) });
   return finish(d);
 }
 
@@ -1373,7 +1356,8 @@ class Folder {
   }
 
   // A tab another device opened, or a program: it takes an empty half of an open split,
-  // else the half the person is not in. The selection and the keyboard stay.
+  // else the half the person is not in. The selection and the keyboard stay, and the
+  // address, which names both halves, is rewritten in place.
   private arrival(id: string, t: number): Rule {
     if (!this.presentAt(id, t) || this.sideOf(id) !== null || !this.s.open) {
       return NOOP;

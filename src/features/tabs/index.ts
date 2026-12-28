@@ -2089,8 +2089,8 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       );
       // A pane's 4001 close with a reason: the session never started.
       ctx.defer(
-        ctx.on("session:startFailed", ({ session, reason }) => {
-          serverInput((m) => paneStartFailed(m, session, reason));
+        ctx.on("session:startFailed", ({ session }) => {
+          serverInput((m) => paneStartFailed(m, session));
         }),
       );
 
