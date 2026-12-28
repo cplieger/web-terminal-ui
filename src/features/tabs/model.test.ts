@@ -6,7 +6,6 @@
  *  that is indistinguishable from a 500 and loses the retry hint. */
 import { describe, it, expect, afterEach, vi } from "vitest";
 import * as fc from "fast-check";
-import layoutShapes from "@cplieger/web-terminal-engine/layout-shapes.json" with { type: "json" };
 import type { CueStatus, PaneLayout, TabOrderKey } from "./model.js";
 import {
   PROGRESS_ABSENT,
@@ -14,6 +13,7 @@ import {
   activityPhrase,
   compareTabOrder,
   createSessionAPI,
+  readPaneLayout,
   foldedCueStatus,
   isCueStatus,
   isEndedStatus,
@@ -535,129 +535,80 @@ describe("setOrder sends the arrangement to the server", () => {
   });
 });
 
-describe("the layout record's client half", () => {
-  const record: PaneLayout = {
+describe("the server's word that its set of sessions is complete", () => {
+  it("asks the layout route, and carries an abort timeout", async () => {
+    const calls: { url: string; init: RequestInit | undefined }[] = [];
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      return Promise.resolve(response(200, null));
+    });
+
+    await expect(createSessionAPI("/api/sessions", window).complete()).resolves.toBeUndefined();
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe("/api/sessions/layout");
+    expect(calls[0]?.init?.method).toBeUndefined();
+    expect(calls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("takes a server without the route for complete", async () => {
+    stubFetch(response(404));
+    await expect(createSessionAPI("/api/sessions", window).complete()).resolves.toBeUndefined();
+  });
+
+  it("throws with the status on any other failure, so a 503 is waited out", async () => {
+    for (const status of [503, 500]) {
+      stubFetch(response(status));
+      await expect(createSessionAPI("/api/sessions", window).complete()).rejects.toMatchObject({
+        name: "SessionAPIError",
+        status,
+      });
+    }
+  });
+});
+
+describe("a stored arrangement is a claim until its shape is checked", () => {
+  const single: PaneLayout = {
     left: "s1",
     right: null,
     handle: 0.5,
     selected: "left",
     open: false,
   };
+  const { left: _left, ...noLeft } = single;
+  const { right: _right, ...noRight } = single;
 
-  it("GETs the layout route as JSON and hands back the record", async () => {
-    const calls: { url: string; init: RequestInit | undefined }[] = [];
-    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-      calls.push({ url, init });
-      return Promise.resolve(response(200, record));
-    });
-
-    await expect(createSessionAPI("/api/sessions", window).getLayout()).resolves.toEqual(record);
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.url).toBe("/api/sessions/layout");
-    expect(calls[0]?.init?.method).toBeUndefined();
-    expect(calls[0]?.init?.headers).toEqual({ Accept: "application/json" });
-    expect(calls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
+  it.each([
+    ["a single view", single],
+    ["an empty single view", { ...single, left: null }],
+    ["a split", { left: "s1", right: "s2", handle: 0, selected: "right", open: true }],
+    [
+      "a split with an empty side",
+      { ...single, right: "s2", left: null, selected: "right", open: true },
+    ],
+    ["an empty split", { left: null, right: null, handle: 1, selected: "left", open: true }],
+  ])("takes %s", (_name, layout) => {
+    expect(readPaneLayout(layout)).toEqual(layout);
   });
 
-  it("answers null on 404, the server before the route, so the layout runs unpersisted", async () => {
-    stubFetch(response(404));
-    await expect(createSessionAPI("/api/sessions", window).getLayout()).resolves.toBeNull();
-  });
-
-  it("throws with the status on any other failure, so a 500 is not read as an empty record", async () => {
-    stubFetch(response(500));
-    await expect(createSessionAPI("/api/sessions", window).getLayout()).rejects.toMatchObject({
-      name: "SessionAPIError",
-      status: 500,
-    });
-  });
-
-  it("refuses a 200 whose body is not a layout record, rather than applying it", async () => {
-    // The type checks the JSON decode does: a proxy's error object, a side that is
-    // neither a string nor null, a handle that is not a number or is the Infinity
-    // a `1e999` literal parses to, and an `open` that is not a flag. The value
-    // rules are the server's table, below.
-    const malformed: unknown[] = [
-      null,
-      "nope",
-      { ...record, left: 7 },
-      { ...record, right: {} },
-      { ...record, handle: "0.5" },
-      { ...record, handle: Number.POSITIVE_INFINITY },
-      { ...record, open: "true" },
-      { left: "s1", right: null, handle: 0.5, selected: "left" },
-    ];
-    for (const body of malformed) {
-      stubFetch(response(200, body));
-      await expect(createSessionAPI("/api/sessions", window).getLayout()).rejects.toThrow(
-        /malformed body/,
-      );
-    }
-  });
-
-  // The server's shape table (the engine's layout-shapes.json, which its
-  // invalidShape test reads too), so the two sides keep one rule.
-  it.each(layoutShapes.filter((row) => row.valid))(
-    "applies a record the server would hold: $name",
-    async ({ layout }) => {
-      stubFetch(response(200, layout));
-      await expect(createSessionAPI("/api/sessions", window).getLayout()).resolves.toEqual(layout);
-    },
-  );
-
-  it.each(layoutShapes.filter((row) => !row.valid))(
-    "refuses a record the server would refuse: $name",
-    async ({ layout }) => {
-      stubFetch(response(200, layout));
-      await expect(createSessionAPI("/api/sessions", window).getLayout()).rejects.toThrow(
-        /malformed body/,
-      );
-    },
-  );
-
-  it("refuses a record missing a side: the server writes both keys and marshals an empty pane as null, so an absent one is not a record", async () => {
-    const open: PaneLayout = { left: "s2", right: null, handle: 0.3, selected: "left", open: true };
-    const { left: _left, ...noLeft } = open;
-    const { right: _right, ...noRight } = open;
-    for (const body of [noLeft, noRight]) {
-      stubFetch(response(200, body));
-      await expect(createSessionAPI("/api/sessions", window).getLayout()).rejects.toThrow(
-        /malformed body/,
-      );
-    }
-  });
-
-  it("PUTs the whole record as JSON to the layout route", async () => {
-    const calls: { url: string; init: RequestInit | undefined }[] = [];
-    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-      calls.push({ url, init });
-      return Promise.resolve(new Response(null, { status: 204 }));
-    });
-    const next = { left: "s2", right: "s1", handle: 0.4, selected: "right" as const, open: true };
-
-    await expect(
-      createSessionAPI("/api/sessions", window).setLayout(next),
-    ).resolves.toBeUndefined();
-
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.url).toBe("/api/sessions/layout");
-    expect(calls[0]?.init?.method).toBe("PUT");
-    expect(calls[0]?.init?.body).toBe(JSON.stringify(next));
-    expect(calls[0]?.init?.headers).toEqual({ "Content-Type": "application/json" });
-    expect(calls[0]?.init?.signal).toBeInstanceOf(AbortSignal);
-  });
-
-  it("throws with the status on a refused write, so a 409 (a side names a dead session) is told apart from a real failure", async () => {
-    for (const status of [409, 400, 404, 500]) {
-      vi.stubGlobal("fetch", () => Promise.resolve(new Response("nope", { status })));
-      await expect(
-        createSessionAPI("/api/sessions", window).setLayout(record),
-      ).rejects.toMatchObject({
-        name: "SessionAPIError",
-        status,
-      });
-    }
+  it.each([
+    ["nothing", null],
+    ["a text", "nope"],
+    ["a side that is no text", { ...single, left: 7 }],
+    ["a missing left side", noLeft],
+    ["a missing right side", noRight],
+    ["a share that is no number", { ...single, handle: "0.5" }],
+    ["an endless share", { ...single, handle: Number.POSITIVE_INFINITY }],
+    ["a share below zero", { ...single, handle: -0.1 }],
+    ["a share above one", { ...single, handle: 1.1 }],
+    ["an unknown side", { ...single, selected: "middle" }],
+    ["an open flag that is none", { ...single, open: "true" }],
+    ["a closed split with a right side", { ...single, right: "s2" }],
+    ["a closed split with the right side selected", { ...single, selected: "right" }],
+    ["one session on both sides", { ...single, right: "s1", open: true }],
+    ["an empty selected side beside a shown one", { ...single, selected: "right", open: true }],
+  ])("refuses %s", (_name, layout) => {
+    expect(readPaneLayout(layout)).toBeNull();
   });
 });
 

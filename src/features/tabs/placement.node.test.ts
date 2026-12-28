@@ -11,7 +11,6 @@ import {
   createModel,
   dragChanged,
   layoutRecord,
-  layoutStale,
   mergeRecord,
   ownCreated,
   paneFailed,
@@ -102,7 +101,7 @@ describe("a tab from elsewhere", () => {
       expect(p.panes).toEqual(side === "left" ? ["X", "Z"] : ["Z", "Y"]);
       expect(p.lay.split).toEqual({ open: true, selected: side });
       expect([fx.focus, fx.address]).toEqual([null, "replace"]);
-      expect(p.writes.at(-1)?.record).toEqual(layoutRecord(p.lay, 0.5));
+      expect(p.kept.at(-1)).toEqual(layoutRecord(p.lay, 0.5));
     },
   );
 
@@ -147,7 +146,7 @@ describe("a tab from elsewhere", () => {
 });
 
 describe("holds", () => {
-  it("keeps a session made elsewhere in its pane through a stream reopen and a +", () => {
+  it("keeps a session made elsewhere in its pane through a stream reopen, and gives the pane to a new terminal of the user's", () => {
     const p = splitXY();
     p.stream(rec("Z")).commit();
     const open = p.open();
@@ -225,7 +224,7 @@ describe("holds", () => {
 });
 
 describe("restarts and resyncs", () => {
-  it("resyncs when a poll misses every known tab and places the new set by the record", () => {
+  it("resyncs when a poll misses every known tab and places the new set by what was kept", () => {
     const p = splitXY();
     p.list([rec("R1"), rec("R2")]).commit();
     expect(p.requested).toBe(1);
@@ -272,7 +271,7 @@ describe("restarts and resyncs", () => {
     ["in its own frame", true],
     ["with its settle", false],
   ])(
-    "keeps the split a settle restored from the record when a resync a removal queued begins %s",
+    "keeps the split a settle restored when a resync a removal queued begins %s",
     (_name, frame) => {
       const p = bootPage(["S1"], singleRecord("S1"));
       p.gone("S1").commit();
@@ -296,7 +295,7 @@ describe("restarts and resyncs", () => {
         resyncSettled(m, { sessions: rows, record, route: null, toastStale: false, now: 0 }),
       ).commit();
       expect([p.panes, p.lay.split]).toEqual([["S4", "S5"], { open: true, selected: "right" }]);
-      expect(p.writes).toEqual([]);
+      expect(p.kept).toEqual([singleRecord("S1"), record]);
     },
   );
 
@@ -304,7 +303,7 @@ describe("restarts and resyncs", () => {
     ["in its own frame", true],
     ["with the first settle", false],
   ])(
-    "writes nothing over a newer record a resync a removal queued reads, the removal %s",
+    "keeps nothing of what a restart leaves on the screen meanwhile, the removal %s",
     (_name, frame) => {
       const p = bootPage(["S1"], singleRecord("S1"));
       p.gone("S1").commit();
@@ -326,15 +325,14 @@ describe("restarts and resyncs", () => {
       p.apply(ownReleased).commit();
       const second = p.resyncs.shift() ?? [];
       p.apply((m) => resyncBegan(m, second, false, 0)).commit();
-      const newer = splitRecord("S5", "S4", "left", 0.7);
       p.apply((m) =>
-        resyncSettled(m, { sessions: rows, record: newer, route: null, toastStale: false, now: 0 }),
+        resyncSettled(m, { sessions: rows, record, route: null, toastStale: false, now: 0 }),
       ).commit();
-      expect(p.writes).toEqual([]);
+      expect(p.kept).toEqual([singleRecord("S1"), record]);
     },
   );
 
-  it("writes a handle dragged after a settle that restored its record", () => {
+  it("keeps a divider dragged after a settle that restored the arrangement", () => {
     const p = bootPage(["S1"], singleRecord("S1"));
     p.gone("S1").commit();
     const first = p.resyncs.shift() ?? [];
@@ -349,9 +347,9 @@ describe("restarts and resyncs", () => {
         now: 0,
       }),
     )
-      .apply((m) => splitRatio(m, 0.6, true))
+      .apply((m) => splitRatio(m, 0.6))
       .commit();
-    expect(p.writes.map((w) => w.record)).toEqual([{ ...record, handle: 0.6 }]);
+    expect(p.kept).toEqual([singleRecord("S1"), { ...record, handle: 0.6 }]);
   });
 
   it("keeps a split the user made during a restart when its resync drops no shown tab", () => {
@@ -364,7 +362,7 @@ describe("restarts and resyncs", () => {
     expect(p.panes).toEqual(["Z1", "Z2"]);
     p.resync([rec("R1"), rec("Z1"), rec("Z2")], splitRecord("R1", null)).commit();
     expect([p.panes, p.lay.split.open]).toEqual([["Z1", "Z2"], true]);
-    expect(p.writes.at(-1)?.record).toMatchObject({ left: "Z1", right: "Z2", open: true });
+    expect(p.kept.at(-1)).toMatchObject({ left: "Z1", right: "Z2", open: true });
   });
 
   it("starts one resync when a restart list lands while another reconcile is queued", () => {
@@ -373,19 +371,6 @@ describe("restarts and resyncs", () => {
     p.stream(rec("R3")).commit();
     p.list([rec("R1"), rec("R2"), rec("R3")]).commit();
     expect(p.requested).toBe(1);
-  });
-
-  it("writes the settled set once after a 409 whose re-list shows a restart", () => {
-    const p = splitXY();
-    p.apply((m) => splitRatio(m, 0.3, false)).commit();
-    const before = p.writes.length;
-    p.list([rec("R1"), rec("R2")]);
-    p.apply(layoutStale).commit();
-    p.resync([rec("R1"), rec("R2")], splitRecord("R1", "R2", "left", 0.3)).commit();
-    p.commit();
-    expect(p.writes.slice(before).map((w) => w.record)).toEqual([
-      splitRecord("R1", "R2", "left", 0.3),
-    ]);
   });
 
   it("does not place a session held across a resync", () => {
@@ -822,18 +807,17 @@ describe("the user's placements", () => {
 
   it("remembers the pane the user clicked into", () => {
     const p = splitXY();
-    const fx = p.apply((m) => select(m, "right")).commit();
-    expect(fx.persist).toBe(true);
-    expect(p.writes.at(-1)?.record.selected).toBe("right");
+    p.apply((m) => select(m, "right")).commit();
+    expect(p.kept.at(-1)?.selected).toBe("right");
   });
 
-  it("writes the divider's share after a drag and keeps it in a pane change's write", () => {
+  it("keeps the divider's share after a drag, and through a pane change", () => {
     const p = splitXY("W");
-    p.apply((m) => splitRatio(m, 0.3, true)).commit();
-    expect(p.writes.at(-1)?.record.handle).toBe(0.3);
+    p.apply((m) => splitRatio(m, 0.3)).commit();
+    expect(p.kept.at(-1)?.handle).toBe(0.3);
     p.apply((m) => show(m, "W")).commit();
-    expect(p.writes.at(-1)?.record).toEqual(layoutRecord(p.lay, 0.3));
-    expect(p.writes.at(-1)?.record.handle).toBe(0.3);
+    expect(p.kept.at(-1)).toEqual(layoutRecord(p.lay, 0.3));
+    expect(p.kept.at(-1)?.handle).toBe(0.3);
   });
 });
 
@@ -895,7 +879,7 @@ describe("the repair after a settle that placed nothing", () => {
   ])("shows the first tab of the strip whatever order a burst came in, %s", (_name, order) => {
     const p = emptyPageBurst(order.map((id) => rec(id)));
     expect(p.panes).toEqual(["A", null]);
-    expect(p.writes.at(-1)?.record.left).toBe("A");
+    expect(p.kept.at(-1)?.left).toBe("A");
   });
 
   it("shows a live session before one the stream reported ended", () => {
@@ -1069,7 +1053,7 @@ describe("reading cues", () => {
   });
 });
 
-describe("the layout record", () => {
+describe("what the device keeps", () => {
   it.each([
     ["a click on a hidden tab", (m: TabsModel) => show(m, "W")],
     ["a click on the other pane's tab", (m: TabsModel) => show(m, "Y")],
@@ -1078,38 +1062,23 @@ describe("the layout record", () => {
     ["closing the split", (m: TabsModel) => splitIntent(m, false)],
     ["an address", (m: TabsModel) => route(m, { kind: "single", tab: alias("Y") }, false)],
     ["a close", (m: TabsModel) => removed(m, ["Y"], { by: "user" }, 0)],
-  ])("writes the record once after %s", (_name, intent) => {
+  ])("is what the screen shows, once, after %s", (_name, intent) => {
     const p = splitXY("W");
-    const before = p.writes.length;
+    const before = p.kept.length;
     p.apply(intent).commit();
-    expect(p.writes.length).toBe(before + 1);
-    expect(p.writes.at(-1)?.record).toEqual(layoutRecord(p.lay, 0.5));
+    expect(p.kept.length).toBe(before + 1);
+    expect(p.kept.at(-1)).toEqual(layoutRecord(p.lay, 0.5));
   });
 
-  it("writes nothing for a share the kernel changed", () => {
+  it("keeps a divider drag made before a restart with the tabs it brings, when nothing was kept for them", () => {
     const p = splitXY();
-    const before = p.writes.length;
-    p.apply((m) => splitRatio(m, 0.4, false)).commit();
-    expect(p.writes.length).toBe(before);
-  });
-
-  it("keeps a 409's owed rewrite through a divider drag", () => {
-    const p = splitXY();
-    p.apply(layoutStale)
-      .apply((m) => splitRatio(m, 0.3, true))
-      .commit();
-    expect(p.writes.at(-1)).toMatchObject({ owed: "rewrite", record: { handle: 0.3 } });
-  });
-
-  it("keeps a divider drag's write owed while a restart resync empties both panes", () => {
-    const p = splitXY();
-    const before = p.writes.length;
+    const before = p.kept.length;
     p.list([rec("R1")]).commit();
-    p.apply((m) => splitRatio(m, 0.3, true)).commit();
-    expect(p.writes.length).toBe(before);
+    p.apply((m) => splitRatio(m, 0.3)).commit();
+    expect(p.kept.length).toBe(before);
     const ids = p.resyncs.shift() ?? [];
     p.apply((m) => resyncBegan(m, ids, false, 0)).commit();
-    expect([p.panes, p.writes.length]).toEqual([[null, null], before]);
+    expect([p.panes, p.kept.length]).toEqual([[null, null], before]);
     p.apply((m) =>
       resyncSettled(m, {
         sessions: [rec("R1")],
@@ -1121,32 +1090,32 @@ describe("the layout record", () => {
     )
       .apply(ownReleased)
       .commit();
-    expect(p.writes.slice(before).map((w) => w.record)).toEqual([
+    expect(p.kept.slice(before)).toEqual([
       { left: "R1", right: null, handle: 0.3, selected: "left", open: false },
     ]);
   });
 
-  it("writes a pane change made during a resync once the resync settles", () => {
+  it("is a pane change made during a resync only once the resync settles", () => {
     const p = splitXY();
     p.list([rec("R1")]).commit();
     p.apply((m) => select(m, "right")).commit();
-    const before = p.writes.length;
+    const before = p.kept.length;
     p.resync([rec("R1")], null).commit();
-    expect(p.writes.length).toBe(before + 1);
-    expect(p.writes.at(-1)?.record.left).toBe("R1");
+    expect(p.kept.length).toBe(before + 1);
+    expect(p.kept.at(-1)?.left).toBe("R1");
   });
 
-  it("writes nothing and settles nothing new when the last tab closes", () => {
+  it("stays when the last tab closes, which settles nothing new", () => {
     const p = bootPage(["X"], singleRecord("X"));
-    const before = p.writes.length;
+    const before = p.kept.length;
     p.apply((m) => removed(m, ["X"], { by: "user" }, 0)).commit();
-    expect(p.writes.length).toBe(before);
+    expect(p.kept.length).toBe(before);
     expect(p.resyncs.at(-1)).toEqual([]);
   });
 
   it.each([
     [
-      "a split the record lacks",
+      "a split that was not kept",
       splitRecord("X", "Y"),
       { left: "X", right: "W" },
       { left: "X", right: "W", open: true },
@@ -1157,23 +1126,23 @@ describe("the layout record", () => {
       { tab: "X" },
       { left: "X", right: null, open: false },
     ],
-  ])("writes the address's layout at boot when it names %s", (_name, record, names, want) => {
+  ])("is the address's layout at boot when it names %s", (_name, record, names, want) => {
     const r: TabRoute =
       "tab" in names
         ? { kind: "single", tab: alias(names.tab) }
         : { kind: "split", left: alias(names.left), right: alias(names.right) };
     const p = bootPage(["X", "Y", "W"], record, { route: r });
-    expect(p.writes.at(-1)?.record).toMatchObject(want);
+    expect(p.kept.at(-1)).toMatchObject(want);
   });
 
-  it("writes nothing at boot for an address when there is no record", () => {
+  it("is the address's tab at boot when nothing was kept before", () => {
     const p = bootPage(["X", "Y"], null, { route: { kind: "single", tab: alias("Y") } });
     expect(p.panes).toEqual(["Y", null]);
-    expect(p.writes).toEqual([]);
+    expect(p.kept).toEqual([singleRecord("Y")]);
   });
 });
 
-describe("settling onto the address and the record", () => {
+describe("settling onto the address and what was kept", () => {
   const split = (left: string | null, right: string | null): TabRoute => ({
     kind: "split",
     left: left === null ? null : alias(left),
@@ -1214,14 +1183,11 @@ describe("settling onto the address and the record", () => {
   it.each([
     ["its selected right side", ["X"], splitRecord("X", "Y", "right"), ["X", null], "left"],
     ["its selected left side", ["Y"], splitRecord("X", "Y", "left"), [null, "Y"], "right"],
-  ])(
-    "selects the shown pane when the record's %s is gone",
-    (_name, rows, record, panes, selected) => {
-      const p = bootPage(rows, record);
-      expect(p.panes).toEqual(panes);
-      expect(p.lay.split.selected).toBe(selected);
-    },
-  );
+  ])("selects the shown pane when the kept %s is gone", (_name, rows, record, panes, selected) => {
+    const p = bootPage(rows, record);
+    expect(p.panes).toEqual(panes);
+    expect(p.lay.split.selected).toBe(selected);
+  });
 });
 
 describe("addresses", () => {
@@ -1317,14 +1283,12 @@ describe("the split", () => {
     expect(p.lay.split.selected).toBe("left");
   });
 
-  it("closes the split onto the kept tab, unwritten, when a resync drops the other", () => {
+  it("closes the split onto the tab left when a resync drops the other", () => {
     const p = splitXY();
-    const before = p.writes.length;
     const fx = p.apply((m) => resyncBegan(m, ["X"], true, 0)).commit();
     expect(p.panes).toEqual(["Y", null]);
     expect(p.lay.split.open).toBe(false);
     expect(fx.focus?.typing).toBe(true);
-    expect(p.writes.length).toBe(before);
   });
 });
 
@@ -1347,16 +1311,6 @@ describe("more placement rules", () => {
     p.list([rec("R1")]).commit();
     p.list([rec("R2")]).commit();
     expect(p.requested).toBe(1);
-  });
-
-  it("keeps a 409's owed rewrite through a pane change made during a resync", () => {
-    const p = splitXY();
-    p.list([rec("R1")]).commit();
-    p.apply(layoutStale)
-      .apply((m) => select(m, "right"))
-      .commit();
-    p.resync([rec("R1")], null).commit();
-    expect(p.writes.at(-1)?.owed).toBe("rewrite");
   });
 
   it("pairs a split with the next tab in the order the user arranged when none was shown before", () => {
@@ -1425,38 +1379,38 @@ describe("more placement rules", () => {
   });
 });
 
-describe("writes of the user's own placements", () => {
-  it("writes the neighbour a close of the single view shows", () => {
+describe("the device keeps the user's own placements", () => {
+  it("keeps the neighbour a close of the single view shows", () => {
     const p = bootPage(["X", "Y"], singleRecord("X"));
-    const before = p.writes.length;
+    const before = p.kept.length;
     p.apply((m) => removed(m, ["X"], { by: "user" }, 0)).commit();
     expect(p.panes).toEqual(["Y", null]);
-    expect(p.writes.length).toBe(before + 1);
+    expect(p.kept.length).toBe(before + 1);
   });
 
-  it("writes the selection a new terminal moves to its pane when the user already showed it", () => {
+  it("keeps the selection a new terminal moves to its pane when the user already showed it", () => {
     const p = splitXY();
     p.apply(createBegan).stream(rec("N"));
     p.apply((m) => show(m, "N")).commit();
     p.apply((m) => select(m, "right")).commit();
     own(p, "N").commit();
-    expect(p.writes.at(-1)?.record).toMatchObject({ left: "N", selected: "left" });
+    expect(p.kept.at(-1)).toMatchObject({ left: "N", selected: "left" });
   });
 
-  it("writes the split a snap's new terminal opens", () => {
+  it("keeps the split a snap's new terminal opens", () => {
     const p = bootPage(["X"], singleRecord("X"));
     p.apply(createBegan);
     own(p, "N", { by: "snap", id: "X", side: "right" }).commit();
     expect(p.panes).toEqual(["N", "X"]);
-    expect(p.writes.at(-1)?.record).toEqual(layoutRecord(p.lay, 0.5));
+    expect(p.kept.at(-1)).toEqual(layoutRecord(p.lay, 0.5));
   });
 
-  it("writes no record when the kernel empties both panes", () => {
+  it("keeps the last arrangement when the kernel empties both panes", () => {
     const p = splitXY();
-    const before = p.writes.length;
+    const before = p.kept.length;
     p.apply((m) => shellChanged(m, { kind: "paneDropped", side: "left", id: "X" }));
     p.apply((m) => shellChanged(m, { kind: "paneDropped", side: "right", id: "Y" })).commit();
-    expect(p.writes.length).toBe(before);
+    expect(p.kept.length).toBe(before);
   });
 
   it("skips a burst's session that ended before the burst was placed", () => {
@@ -1700,14 +1654,14 @@ describe("rules the mutation run found unpinned", () => {
     expect(wide.panes).toEqual(["X", "W"]);
   });
 
-  it("writes the record after an address changes the split", () => {
+  it("keeps the split an address changed", () => {
     const p = splitXY("W");
-    const before = p.writes.length;
+    const before = p.kept.length;
     p.apply((m) =>
       route(m, { kind: "split", left: alias("X"), right: alias("W") }, false),
     ).commit();
-    expect(p.writes.length).toBe(before + 1);
-    expect(p.writes.at(-1)?.record).toEqual(layoutRecord(p.lay, 0.5));
+    expect(p.kept.length).toBe(before + 1);
+    expect(p.kept.at(-1)).toEqual(layoutRecord(p.lay, 0.5));
   });
 });
 

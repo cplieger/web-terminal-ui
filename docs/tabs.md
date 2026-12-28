@@ -4,7 +4,7 @@ This page describes what `presetTabbed()` and `presetAgentTabbed()` show on each
 
 ## What the tabbed presets need
 
-Both presets need a server that serves the engine's session API: `/api/sessions`, `/ws?session=` and the status stream `/api/sessions/events`. A server that mounts the engine's `SessionManager` routes (`MountSessionRoutes` or `MountAPI`) serves them. The server also keeps the tab order and, for the split view, the pane layout, so both travel between devices.
+Both presets need a server that serves the engine's session API: `/api/sessions`, `/ws?session=` and the status stream `/api/sessions/events`. A server that mounts the engine's `SessionManager` routes (`MountSessionRoutes` or `MountAPI`) serves them. The server also keeps the tab order, so every device shows the same row. Which tab a page shows is its own ([Where the arrangement is kept](split-view.md#where-the-arrangement-is-kept)).
 
 ## Tabs on a phone
 
@@ -26,11 +26,11 @@ An address naming a tab that is no longer open keeps what is shown and rewrites 
 
 A server that restores its tabs after a restart keeps their aliases, so an address saved before the restart opens the same tab. A page that loads while the server is not ready waits, says so on the loading overlay, and reads its address only once the tabs are back.
 
-When the server restarts under an open page, the page drops the tabs it had and waits for the restored ones. It then shows the tabs the address names, else the saved layout, as a fresh load does. It creates no tab while it waits, and it shows no "no longer open" message, because the address was not opened just now.
+When the server restarts under an open page, the page drops the tabs it had and waits for the restored ones. It then shows the tabs the address names, else the arrangement this window kept, as a fresh load does. It creates no tab while it waits, and it shows no "no longer open" message, because the address was not opened just now.
 
 ## The activity dot
 
-Each tab can carry a status dot that the activity monitor drives from the server's status stream. Under `presetTabbed()` the dot appears only once a session reports `OSC 7501` status, `OSC 9;4` progress or a classified `OSC 9` notification, so a plain shell keeps clean, label-only tabs. Under `presetAgentTabbed()` the idle dot shows from the moment the tab opens.
+Each tab can carry a status dot that the activity monitor drives from the server's status stream. Under `presetTabbed()` the dot appears only once a session reports `OSC 7501` status, `OSC 9;4` progress or a classified `OSC 9` notification, or its process crashed or could not start, so a plain shell keeps clean, label-only tabs. Under `presetAgentTabbed()` the idle dot shows from the moment the tab opens.
 
 The dot has eight built-in states:
 

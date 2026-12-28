@@ -162,7 +162,7 @@ interface PageFacts {
   readonly dragging: boolean;
   /** The terminal was built with a split, so a settle may restore one. */
   readonly splitEnabled: boolean;
-  /** The split controller's committed share, the record's `handle`. */
+  /** The split controller's committed share, the kept `handle`. */
   readonly ratio: number;
 }
 
@@ -184,7 +184,6 @@ export interface TabsModel {
   /** A resync the next commit requests: a list showed every known session missing
    *  (a server restart; these ids), or a removal left no session (no ids). */
   readonly resyncOwed: { readonly at: number; readonly ids: readonly string[] } | null;
-  readonly writeOwed: null | "write" | "rewrite";
   readonly page: PageFacts;
 }
 
@@ -254,15 +253,12 @@ export interface Effects {
   /** Occurrences to acknowledge; a level read off the current facts. */
   readonly acks: readonly { readonly id: string; readonly seq: number }[];
   readonly moved: "settle" | "user" | "server" | "none";
-  readonly persist: boolean;
   readonly focus: {
     readonly form: FocusForm | null;
     readonly typing: boolean;
     readonly keyboardHeld: boolean;
   } | null;
   readonly toasts: readonly Toast[];
-  /** The record a settle read and showed exactly, or null. */
-  readonly restored: PaneLayout | null;
   /** The owed resync (resyncOwed); a level. */
   readonly resync: { readonly ids: readonly string[] } | null;
   /** How the address follows a pane move this call folded: a move of the person's adds a
@@ -299,7 +295,6 @@ export function createModel(opts: { readonly presumeReports?: boolean } = {}): T
     holds: { sync: 0, create: false, resync: 0 },
     pendingOwns: [],
     resyncOwed: null,
-    writeOwed: null,
     page: {
       visible: true,
       switcherOpen: false,
@@ -337,7 +332,6 @@ interface Draft {
   holds: Mutable<Holds>;
   pendingOwns: readonly OwnIntent[];
   resyncOwed: { readonly at: number; readonly ids: readonly string[] } | null;
-  writeOwed: null | "write" | "rewrite";
   page: Mutable<PageFacts>;
   heldBefore: boolean;
 }
@@ -354,7 +348,6 @@ function draft(m: TabsModel): Draft {
     holds: { ...m.holds },
     pendingOwns: m.pendingOwns,
     resyncOwed: m.resyncOwed,
-    writeOwed: m.writeOwed,
     page: { ...m.page },
     heldBefore: anyHold(m),
   };
@@ -399,7 +392,6 @@ function finish(d: Draft): TabsModel {
     holds: d.holds,
     pendingOwns: d.pendingOwns,
     resyncOwed: d.resyncOwed,
-    writeOwed: d.writeOwed,
     page: d.page,
   };
 }
@@ -761,7 +753,7 @@ function resyncRequested(m: TabsModel): TabsModel {
 }
 
 /** A resync starts in its slot: `ids` leave the model, and when a pane showed
- *  one, it empties and the split closes, unpersisted. */
+ *  one, it empties and the split closes. */
 export function resyncBegan(
   m: TabsModel,
   ids: readonly string[],
@@ -786,7 +778,7 @@ export function resyncBegan(
   return finish(d);
 }
 
-/** What a settle read: the sessions, the record, whether the list succeeded,
+/** What a settle read: the sessions, the kept arrangement, whether the list succeeded,
  *  and the route parsed off the address then (null when not read). */
 interface SettleInput {
   readonly sessions: readonly StatusRecord[];
@@ -846,7 +838,7 @@ function pushSettle(d: Draft, kind: "boot" | "resync", input: SettleInput): void
 }
 
 /** The boot's settled set: merged as boot sessions, the page started, the split's
- *  fit recorded, then placed by the address, the record or the oldest live tab. */
+ *  fit recorded, then placed by the address, the kept arrangement or the oldest live tab. */
 export function bootSettled(
   m: TabsModel,
   input: SettleInput & { readonly canOpen: boolean; readonly splitEnabled: boolean },
@@ -1056,37 +1048,10 @@ export function wireTitle(m: TabsModel, id: string, title: string): TabsModel {
   return withFact(m, id, (f) => (title.trim() === "" || title === f.title ? null : { title }));
 }
 
-/** The split's committed share changed; `dragged` when the user moved the handle. */
-export function splitRatio(m: TabsModel, ratio: number, dragged: boolean): TabsModel {
+/** The split's committed share changed. */
+export function splitRatio(m: TabsModel, ratio: number): TabsModel {
   const d = draft(m);
   d.page.ratio = ratio;
-  if (dragged && d.writeOwed !== "rewrite") {
-    d.writeOwed = "write";
-  }
-  return finish(d);
-}
-
-/** The layout PUT answered `session_layout_stale`, or a 409 without an engine
- *  code, and its re-list is merged: one rewrite is owed. */
-export function layoutStale(m: TabsModel): TabsModel {
-  const d = draft(m);
-  d.writeOwed = "rewrite";
-  return finish(d);
-}
-
-/** A write the commit owed is deferred until no resync is held. */
-function layoutOwed(m: TabsModel): TabsModel {
-  if (m.writeOwed !== null) {
-    return m;
-  }
-  const d = draft(m);
-  d.writeOwed = "write";
-  return finish(d);
-}
-
-function layoutWritten(m: TabsModel): TabsModel {
-  const d = draft(m);
-  d.writeOwed = null;
   return finish(d);
 }
 
@@ -1098,7 +1063,7 @@ function folded(m: TabsModel): TabsModel {
   return finish(d);
 }
 
-/** The shared record for a layout, or null while no pane shows a session. */
+/** The record of a layout, or null while no pane shows a session. */
 export function layoutRecord(l: Layout, ratio: number): PaneLayout | null {
   if (l.panes.left === null && l.panes.right === null) {
     return null;
@@ -1112,45 +1077,18 @@ export function layoutRecord(l: Layout, ratio: number): PaneLayout | null {
   };
 }
 
-/** Whether a commit from `prev` to `next` writes the record, on the model after
- *  the commit's own dispatches: the record to write, "owe" when a pane change
- *  meets a resync, held or owed (the write waits for the commit that clears
- *  them), or null. */
-function recordWrite(
-  m: TabsModel,
-  prev: Layout,
-  next: Layout,
-  effects: Effects,
-): PaneLayout | "owe" | null {
-  const changed =
-    effects.persist &&
-    (prev.panes.left !== next.panes.left ||
-      prev.panes.right !== next.panes.right ||
-      prev.split.open !== next.split.open ||
-      prev.split.selected !== next.split.selected);
-  if (!changed && m.writeOwed === null) {
-    return null;
-  }
-  if (resyncHeld(m)) {
-    return changed ? "owe" : null;
-  }
-  return layoutRecord(next, m.page.ratio);
-}
-
 /** One commit's model half: the next layout and its effects, and the model after
- *  the commit's own dispatches (folded, ackSent, resyncRequested, the record
- *  write's bookkeeping), so no later commit repeats an ack, a resync or a write. */
+ *  the commit's own dispatches (folded, ackSent, resyncRequested), so no later
+ *  commit repeats an ack or a resync. */
 interface CommitStep {
   readonly model: TabsModel;
   readonly layout: Layout;
   readonly effects: Effects;
   /** The resync to queue in the reconcile slot, or null. */
   readonly resync: readonly string[] | null;
-  /** The record to write now, or null. */
-  readonly write: PaneLayout | null;
-  /** The write discharges a stale refusal's owed rewrite, sent without a
-   *  further retry. */
-  readonly rewrite: boolean;
+  /** What the device keeps for its next page load; null while no pane shows a
+   *  session, and while a resync has yet to read what was kept before it. */
+  readonly keep: PaneLayout | null;
 }
 
 /** Whether the commit from `prev` to `next` opens the kernel's split, a close
@@ -1165,7 +1103,7 @@ export function commitStep(m: TabsModel, prev: Layout): CommitStep {
   let next = folded(m);
   // The kernel's split.open() is at an even share; only a settle restores one.
   if (reopens(prev, layout) && effects.moved !== "settle" && next.page.ratio !== 0.5) {
-    next = splitRatio(next, 0.5, false);
+    next = splitRatio(next, 0.5);
   }
   for (const a of effects.acks) {
     next = ackSent(next, a.id, a.seq);
@@ -1174,26 +1112,8 @@ export function commitStep(m: TabsModel, prev: Layout): CommitStep {
   if (resync !== null) {
     next = resyncRequested(next);
   }
-  // A layout still the record a settle restored has nothing to write, and an owed
-  // write would land after a later settle, which may read a newer record.
-  const shown = layoutRecord(layout, next.page.ratio);
-  const restored =
-    next.writeOwed !== "rewrite" &&
-    sameShown(shown, effects.restored) &&
-    shown?.handle === effects.restored?.handle;
-  if (restored && next.writeOwed === "write") {
-    next = layoutWritten(next);
-  }
-  const owed = restored ? null : recordWrite(next, prev, layout, effects);
-  const rewrite = next.writeOwed === "rewrite";
-  let write: PaneLayout | null = null;
-  if (owed === "owe") {
-    next = layoutOwed(next);
-  } else if (owed !== null) {
-    write = owed;
-    next = layoutWritten(next);
-  }
-  return { model: next, layout, effects, resync, write, rewrite: write !== null && rewrite };
+  const keep = resyncHeld(next) ? null : layoutRecord(layout, next.page.ratio);
+  return { model: next, layout, effects, resync, keep };
 }
 
 /** The session a split opened from `of` pairs with: the selected pane's most
@@ -1222,21 +1142,18 @@ type FoldState = Mutable<Omit<PaneState, "failed">> & {
 };
 
 interface Rule {
-  /** Whether a change this rule made is written to the shared record. */
-  readonly persist: boolean;
   readonly moved: "settle" | "user" | "server" | null;
   readonly form: FocusForm | null;
 }
 
-const NOOP: Rule = { persist: false, moved: null, form: null };
+const NOOP: Rule = { moved: null, form: null };
 
-/** The one-time effects an event raises when it is first folded. */
+/** The one-time effects the events of one commit raise. */
 interface Edge {
   readonly toasts: Toast[];
   retry: boolean;
   typing: boolean;
   keyboardHeld: boolean;
-  restored: PaneLayout | null;
 }
 
 const noEdge = (): Edge => ({
@@ -1244,18 +1161,10 @@ const noEdge = (): Edge => ({
   retry: false,
   typing: false,
   keyboardHeld: false,
-  restored: null,
 });
 
 const SIDES = ["left", "right"] as const;
 const otherSide = (side: PaneSide): PaneSide => (side === "left" ? "right" : "left");
-
-function sameShown(a: PaneLayout | null, b: PaneLayout | null): boolean {
-  if (a === null || b === null) {
-    return false;
-  }
-  return a.left === b.left && a.right === b.right && a.open === b.open && a.selected === b.selected;
-}
 
 // The fold of one stepFor call. Every rule reads a fact as it was at the event's
 // own stamp (presentAt, liveAt), never its current value: that is what
@@ -1263,7 +1172,6 @@ function sameShown(a: PaneLayout | null, b: PaneLayout | null): boolean {
 class Folder {
   readonly s: FoldState;
   private readonly facts = new Map<string, SessionFact[]>();
-  /** The edge effects of every event this call folded for the first time. */
   readonly edge: Edge = noEdge();
   private readonly splitEnabled: boolean;
 
@@ -1378,50 +1286,31 @@ class Folder {
 
   /** Folds one event. */
   event(ev: FoldEvent): Rule {
-    const { rule, edge } = this.apply(ev);
-    this.raise(edge);
-    return rule;
-  }
-
-  private raise(e: Edge): void {
-    this.edge.toasts.push(...e.toasts);
-    this.edge.retry ||= e.retry;
-    this.edge.typing ||= e.typing;
-    this.edge.keyboardHeld ||= e.keyboardHeld;
-    this.edge.restored = e.restored ?? this.edge.restored;
-  }
-
-  private apply(ev: FoldEvent): { readonly rule: Rule; readonly edge: Edge } {
-    const edge = noEdge();
-    return { rule: this.ruleFor(ev, edge), edge };
-  }
-
-  private ruleFor(ev: FoldEvent, edge: Edge): Rule {
     switch (ev.kind) {
       case "arrival":
         return this.arrival(ev.id, ev.at);
       case "removal":
-        return this.removal(ev, edge);
+        return this.removal(ev);
       case "show":
-        edge.retry = true;
+        this.edge.retry = true;
         return this.show(ev.id, ev.at);
       case "own":
-        edge.retry = true;
-        edge.typing ||= ev.typing;
+        this.edge.retry = true;
+        this.edge.typing ||= ev.typing;
         return this.own(ev);
       case "snap":
-        edge.retry = true;
-        return this.snap(ev, edge);
+        this.edge.retry = true;
+        return this.snap(ev);
       case "split":
-        edge.retry = true;
+        this.edge.retry = true;
         return ev.open ? this.openSplit(ev.at) : this.closeSplit();
       case "route":
-        edge.retry = true;
-        return this.route(ev, edge);
+        this.edge.retry = true;
+        return this.route(ev);
       case "settle":
-        return this.settleRule(ev, edge);
+        return this.settleRule(ev);
       case "resyncBegan":
-        return this.resyncBegan(ev, edge);
+        return this.resyncBegan(ev);
       case "select":
         return this.select(ev.side);
       case "shell":
@@ -1435,7 +1324,7 @@ class Folder {
         this.s.fit = ev.canOpen;
         return NOOP;
       case "syncPoint":
-        edge.retry = true;
+        this.edge.retry = true;
         return NOOP;
       case "holdsChanged":
         this.s.held = ev.active;
@@ -1460,16 +1349,16 @@ class Folder {
       return NOOP;
     }
     this.put(side, id);
-    return { persist: true, moved: "server", form: null };
+    return { moved: "server", form: null };
   }
 
-  private removal(ev: Extract<TimelineEntry, { kind: "removal" }>, edge: Edge): Rule {
+  private removal(ev: Extract<TimelineEntry, { kind: "removal" }>): Rule {
     const gone = new Set(ev.ids);
     this.s.recent = this.s.recent.filter((id) => !gone.has(id));
     if (ev.by === "user") {
-      edge.retry = true;
-      edge.typing ||= ev.typing;
-      edge.keyboardHeld ||= ev.keyboardHeld;
+      this.edge.retry = true;
+      this.edge.typing ||= ev.typing;
+      this.edge.keyboardHeld ||= ev.keyboardHeld;
     }
     const isGone = (id: string | null): id is string => id !== null && gone.has(id);
     if (!isGone(this.s.left) && !isGone(this.s.right)) {
@@ -1480,13 +1369,13 @@ class Folder {
     const keep = SIDES.find((side) => this.s[side] !== null && !isGone(this.s[side]));
     if (keep !== undefined) {
       this.closeTo(this.s[keep]);
-      return { persist: true, moved, form: "focus" };
+      return { moved, form: "focus" };
     }
     const sel = this.s[this.s.selected];
     const x = isGone(sel) ? sel : this.s[otherSide(this.s.selected)];
     const next = x === null ? null : (ev.neighbour.get(x) ?? null);
     this.closeTo(this.presentAt(next, ev.at) ? next : null);
-    return { persist: true, moved, form: next === null ? null : "announce" };
+    return { moved, form: next === null ? null : "announce" };
   }
 
   private show(id: string, t: number): Rule {
@@ -1496,7 +1385,7 @@ class Folder {
     const on = this.sideOf(id);
     if (on !== null) {
       this.s.selected = on;
-      return { persist: true, moved: "user", form: "focus" };
+      return { moved: "user", form: "focus" };
     }
     const side = this.target();
     if (!this.usable(side)) {
@@ -1504,7 +1393,7 @@ class Folder {
     }
     this.put(side, id);
     this.s.selected = side;
-    return { persist: true, moved: "user", form: "announce" };
+    return { moved: "user", form: "announce" };
   }
 
   private own(ev: OwnIntent & { readonly at: number }): Rule {
@@ -1514,7 +1403,7 @@ class Folder {
     const on = this.sideOf(ev.id);
     if (on !== null) {
       this.s.selected = on;
-      return { persist: true, moved: "user", form: "focus" };
+      return { moved: "user", form: "focus" };
     }
     const opening = ev.opening;
     if (opening?.by === "button" && !this.s.open && this.s.fit) {
@@ -1529,18 +1418,18 @@ class Folder {
       this.put(opening.side, opening.id);
       this.s.selected = opening.side;
       this.put(otherSide(opening.side), ev.id);
-      return { persist: true, moved: "user", form: "announce" };
+      return { moved: "user", form: "announce" };
     }
     const side = this.newTabSide();
     if (!this.usable(side)) {
-      return { persist: true, moved: "user", form: null };
+      return { moved: "user", form: null };
     }
     this.put(side, ev.id);
     this.s.selected = side;
-    return { persist: true, moved: "user", form: "announce" };
+    return { moved: "user", form: "announce" };
   }
 
-  private snap(ev: Extract<TimelineEntry, { kind: "snap" }>, edge: Edge): Rule {
+  private snap(ev: Extract<TimelineEntry, { kind: "snap" }>): Rule {
     const { id, side, at } = ev;
     if (!this.presentAt(id, at)) {
       return NOOP;
@@ -1557,7 +1446,7 @@ class Folder {
     if (opening && partner === null) {
       return NOOP;
     }
-    edge.typing ||= ev.typing;
+    this.edge.typing ||= ev.typing;
     this.s.open = true;
     const displaced = this.s[side];
     this.put(side, id);
@@ -1568,7 +1457,7 @@ class Folder {
     if ((from !== null || opening) && back !== null && this.usable(o)) {
       this.put(o, back);
     }
-    return { persist: true, moved: "user", form: displaced === id ? "focus" : "announce" };
+    return { moved: "user", form: displaced === id ? "focus" : "announce" };
   }
 
   private openSplit(t: number): Rule {
@@ -1584,17 +1473,17 @@ class Folder {
     if (this.s[this.s.selected] === null) {
       this.s.selected = "right";
     }
-    return { persist: true, moved: "user", form: null };
+    return { moved: "user", form: null };
   }
 
   private closeSplit(): Rule {
     this.closeKeepingSelected();
-    return { persist: true, moved: "user", form: null };
+    return { moved: "user", form: null };
   }
 
-  private route(ev: Extract<TimelineEntry, { kind: "route" }>, edge: Edge): Rule {
+  private route(ev: Extract<TimelineEntry, { kind: "route" }>): Rule {
     if (ev.stale) {
-      edge.toasts.push("stale");
+      this.edge.toasts.push("stale");
     }
     const r = ev.route;
     if (r === null) {
@@ -1607,7 +1496,7 @@ class Folder {
     }
     const narrow = r.kind === "split" && !this.s.open && !this.s.fit;
     if (narrow) {
-      edge.toasts.push("narrow");
+      this.edge.toasts.push("narrow");
     }
     if (narrow || r.kind === "single") {
       const at = this.sideOf(first);
@@ -1618,7 +1507,7 @@ class Folder {
       if (this.sideOf(first) === null) {
         this.put("left", first);
       }
-      return { persist: true, moved: "user", form: before === null ? "announce" : null };
+      return { moved: "user", form: before === null ? "announce" : null };
     }
     this.s.open = true;
     const want: Record<PaneSide, string | null> = { left: r.left, right: r.right };
@@ -1639,16 +1528,16 @@ class Folder {
       this.s.selected = otherSide(sel);
     }
     const announce = before === null && this.s[this.s.selected] !== null;
-    return { persist: true, moved: "user", form: announce ? "announce" : null };
+    return { moved: "user", form: announce ? "announce" : null };
   }
 
-  private settleRule(ev: Extract<TimelineEntry, { kind: "settle" }>, edge: Edge): Rule {
+  private settleRule(ev: Extract<TimelineEntry, { kind: "settle" }>): Rule {
     if (this.anyShown()) {
       this.s.repairArmed = false;
       return NOOP;
     }
     if (ev.stale) {
-      edge.toasts.push("stale");
+      this.edge.toasts.push("stale");
     }
     const t = ev.at;
     const strip = this.stripAt(t).map((f) => f.id);
@@ -1694,7 +1583,6 @@ class Folder {
         shown = true;
       }
     }
-    const byRoute = shown;
     if (!shown && record?.open === true) {
       const sides = { left: saved(record.left), right: saved(record.right) };
       const selected: PaneSide =
@@ -1716,26 +1604,12 @@ class Folder {
     if (!shown) {
       return NOOP;
     }
-    const now: PaneLayout = {
-      left: this.s.left,
-      right: this.s.right,
-      handle: 0,
-      selected: this.s.selected,
-      open: this.s.open,
-    };
-    edge.restored = sameShown(now, record) ? record : null;
-    // Only the address rewrites the shared record: a settle from the record, or
-    // from the oldest tab with no record, has nothing newer to say.
-    return {
-      persist: byRoute && record !== null && !sameShown(now, record),
-      moved: "settle",
-      form: null,
-    };
+    return { moved: "settle", form: null };
   }
 
-  private resyncBegan(ev: Extract<TimelineEntry, { kind: "resyncBegan" }>, edge: Edge): Rule {
+  private resyncBegan(ev: Extract<TimelineEntry, { kind: "resyncBegan" }>): Rule {
     const dropped = new Set(ev.ids);
-    edge.typing ||= ev.typing;
+    this.edge.typing ||= ev.typing;
     this.s.recent = this.s.recent.filter((id) => !dropped.has(id));
     // A begin that drops no shown tab keeps the panes: a split a settle restored
     // or the user made stays.
@@ -1750,7 +1624,7 @@ class Folder {
     }
     const kept = this.s[this.s.selected] ?? this.s[otherSide(this.s.selected)];
     this.closeTo(kept);
-    return { persist: false, moved: "server", form: null };
+    return { moved: "server", form: null };
   }
 
   private select(side: PaneSide): Rule {
@@ -1760,7 +1634,7 @@ class Folder {
     if (this.s[side] !== null || !this.anyShown()) {
       this.s.selected = side;
     }
-    return { persist: true, moved: null, form: null };
+    return { moved: null, form: null };
   }
 
   private shell(change: ShellChange, t: number): Rule {
@@ -1788,10 +1662,10 @@ class Folder {
         this.s[change.side] = change.id;
         this.s[o] = null;
         this.s.selected = change.side;
-        return { persist: true, moved: "user", form: "announce" };
+        return { moved: "user", form: "announce" };
       }
     }
-    return { persist: true, moved: "user", form: null };
+    return { moved: "user", form: null };
   }
 
   // The repair: after a settle that placed nothing, the first session present
@@ -1812,7 +1686,7 @@ class Folder {
     }
     this.closeTo(pick.id);
     this.s.repairArmed = false;
-    return { persist: true, moved: "server", form: null };
+    return { moved: "server", form: null };
   }
 }
 
@@ -1855,16 +1729,12 @@ export function stepFor(m: TabsModel, prev: Layout): { layout: Layout; effects: 
   const fold = new Folder(m, prev);
   const s = fold.s;
   const acc: {
-    persist: boolean;
     moved: Effects["moved"];
     byUser: boolean;
     form: FocusForm | null;
-  } = { persist: false, moved: "none", byUser: false, form: null };
+  } = { moved: "none", byUser: false, form: null };
   const track = (rule: Rule, before: Readonly<FoldState>): void => {
     const panesMoved = before.left !== s.left || before.right !== s.right || before.open !== s.open;
-    if (rule.persist && (panesMoved || before.selected !== s.selected)) {
-      acc.persist = true;
-    }
     if (panesMoved && rule.moved !== null) {
       acc.moved = rule.moved;
       acc.byUser ||= rule.moved === "user";
@@ -1926,16 +1796,14 @@ export function stepFor(m: TabsModel, prev: Layout): { layout: Layout; effects: 
     inView,
     indicators: { switchDot, attention },
   };
-  const { moved, persist, form } = acc;
+  const { moved, form } = acc;
   const { typing, keyboardHeld } = fold.edge;
   const focus = form !== null || typing || keyboardHeld ? { form, typing, keyboardHeld } : null;
   const effects: Effects = {
     acks,
     moved,
-    persist,
     focus,
     toasts: fold.edge.toasts,
-    restored: fold.edge.restored,
     resync: m.resyncOwed !== null ? { ids: m.resyncOwed.ids } : null,
     address: moved === "none" ? null : acc.byUser ? "push" : "replace",
   };

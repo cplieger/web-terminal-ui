@@ -85,14 +85,7 @@ let list: unknown[];
 const fetchMock = vi.fn((url: string | URL, init?: RequestInit) => {
   const method = init?.method ?? "GET";
   if (String(url).endsWith("/layout")) {
-    return Promise.resolve(
-      method === "PUT"
-        ? jsonResponse(null, 204)
-        : jsonResponse(
-            { left: null, right: null, handle: 0.5, selected: "left", open: false },
-            200,
-          ),
-    );
+    return Promise.resolve(jsonResponse(null, 200));
   }
   if (method === "POST") {
     return Promise.resolve(

@@ -8,8 +8,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
 import { surfacesOf } from "../../test-helpers/surfaces.js";
+import { keepOnDevice } from "./test-helpers/kept.js";
 import { fakeMonitor, rootIn, shown, tick, until, type FakeMonitor } from "./test-helpers/split.js";
 import {
+  complete,
   created,
   held,
   mountScripted,
@@ -17,11 +19,11 @@ import {
   ok,
   refuse,
   row,
-  shuttingDown,
-  scriptedServer,
-  splitRecord,
   type ScriptedMount,
+  scriptedServer,
   type ScriptedServer,
+  shuttingDown,
+  splitRecord,
 } from "./test-helpers/scripted.js";
 
 const fake = await vi.hoisted(async () => {
@@ -95,11 +97,7 @@ const anyPaneShows = (m: ScriptedMount): boolean =>
 describe("boot settles before it reads the address", () => {
   it("waits out 503s on the layout read, then shows the tab the address names, writing nothing first", async () => {
     let writesWhenListed = -1;
-    server.layout = [
-      refuse(),
-      refuse(),
-      ok({ left: "A", right: null, selected: "left", handle: 0.5, open: false }),
-    ];
+    server.layout = [refuse(), refuse(), complete];
     server.list = [ok([A, B])];
     server.onRequest = (method, path) => {
       if (method === "GET" && path === "/api/sessions" && writesWhenListed < 0) {
@@ -116,8 +114,9 @@ describe("boot settles before it reads the address", () => {
     expect(location.hash).toBe("#tab_B");
   });
 
-  it("restores the persisted split from a layout read that first answered 503", async () => {
-    server.layout = [refuse(), ok(splitRecord("A", "B", "right", 0.3))];
+  it("opens the split the device kept once the server has restored its tabs", async () => {
+    keepOnDevice(splitRecord("tab_A", "tab_B", "right", 0.3));
+    server.layout = [refuse(), complete];
     server.list = [ok([A, B])];
     const m = await boot();
 
@@ -160,8 +159,8 @@ describe("boot settles before it reads the address", () => {
     expect(overlaySaid).toContain("Restoring sessions, waiting…");
   });
 
-  it("falls back to the record's tab for an address no restored tab holds, telling a deep link", async () => {
-    server.layout = [ok({ left: "B", right: null, selected: "left", handle: 0.5, open: false })];
+  it("falls back to the tab the device kept for an address no restored tab holds, telling a deep link", async () => {
+    keepOnDevice({ left: "tab_B", right: null, selected: "left", handle: 0.5, open: false });
     server.list = [ok([A, B])];
     const m = await boot("#tab_Z");
 
@@ -176,7 +175,7 @@ describe("boot settles before it reads the address", () => {
     vi.spyOn(performance, "getEntriesByType").mockReturnValue([
       { type: "reload" } as unknown as PerformanceEntry,
     ]);
-    server.layout = [ok({ left: "B", right: null, selected: "left", handle: 0.5, open: false })];
+    keepOnDevice({ left: "tab_B", right: null, selected: "left", handle: 0.5, open: false });
     server.list = [ok([A, B])];
     const m = await boot("#tab_Z");
 
@@ -192,8 +191,7 @@ describe("boot settles before it reads the address", () => {
     const loading = document.createElement("div");
     document.body.appendChild(loading);
     let overlaySaid = "";
-    const record = ok({ left: "A", right: null, selected: "left", handle: 0.5, open: false });
-    server.layout = [record];
+    server.layout = [complete];
     server.list = [refuse(), ok([A])];
     server.onRequest = (method, path) => {
       if (method === "GET" && path === "/api/sessions/layout" && server.count(method, path) === 2) {
@@ -205,9 +203,8 @@ describe("boot settles before it reads the address", () => {
 
     await until(() => anyPaneShows(m), 1000);
     await tick();
-    // PUTs are the page's own record writes; a POST would be a create beside A.
-    const reads = server.log.filter((r) => r.method !== "PUT").map((r) => `${r.method} ${r.path}`);
-    expect(reads).toEqual([
+    // A POST would be a create beside A.
+    expect(server.log.map((r) => `${r.method} ${r.path}`)).toEqual([
       "GET /api/sessions/layout",
       "GET /api/sessions",
       "GET /api/sessions/layout",

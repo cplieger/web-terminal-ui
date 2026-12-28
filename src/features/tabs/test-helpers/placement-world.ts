@@ -1,5 +1,5 @@
 // A page over the pure placement model: reducers in, commits out, with the
-// commit's own dispatches (folded, ackSent, resyncRequested, the record write)
+// commit's own dispatches (folded, ackSent, resyncRequested)
 // done as index.ts does them, so a test reads what a mounted page would paint.
 
 import type { PaneSide } from "../../../kernel/types.js";
@@ -89,7 +89,8 @@ export class Page {
   lay: Layout = EMPTY_LAYOUT;
   now = 0;
   readonly acks: { id: string; seq: number }[] = [];
-  readonly writes: { record: PaneLayout; owed: TabsModel["writeOwed"] }[] = [];
+  /** What the commits would keep on the device, each once. */
+  readonly kept: PaneLayout[] = [];
   /** The ids of each resync the commits requested, in order. */
   readonly resyncs: (readonly string[])[] = [];
   /** How many resyncs the commits requested in all. */
@@ -116,8 +117,8 @@ export class Page {
       this.resyncs.push(step.resync);
       this.requested += 1;
     }
-    if (step.write !== null) {
-      this.writes.push({ record: step.write, owed: this.m.writeOwed });
+    if (step.keep !== null && JSON.stringify(step.keep) !== JSON.stringify(this.kept.at(-1))) {
+      this.kept.push(step.keep);
     }
     this.m = step.model;
     this.log.push(step.effects);

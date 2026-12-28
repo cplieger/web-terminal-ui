@@ -11,7 +11,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
 import type { SessionStatus } from "@cplieger/web-terminal-engine";
 import { tabs } from "./index.js";
-import type { PaneLayout } from "./model.js";
 import { mountTerminal } from "../../test-helpers/mount.js";
 import {
   recordingSurfaces,
@@ -33,6 +32,7 @@ import {
   SWIPE_VELOCITY,
   VELOCITY_STALE_MS,
 } from "./switcher.js";
+import { keepOnDevice } from "./test-helpers/kept.js";
 import { engineNumbering } from "./test-helpers/sessions-server.js";
 import { nextCommit } from "./test-helpers/split.js";
 
@@ -67,9 +67,6 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 let listBody: unknown[];
-/** The server's pane-layout record, as GET /api/sessions/layout answers it; the
- *  default is a fresh server's, with no shown session. */
-let layoutBody: PaneLayout;
 let createStatus = 201;
 // When set, the session list waits on this before resolving. That is how a test
 // says "the user did something while the initial list was still in flight": the
@@ -79,9 +76,7 @@ let listGate: Promise<unknown> | null = null;
 const fetchMock = vi.fn((url: string | URL, init?: RequestInit) => {
   const method = init?.method ?? "GET";
   if (String(url).endsWith("/layout")) {
-    return Promise.resolve(
-      method === "PUT" ? jsonResponse(null, 204) : jsonResponse(layoutBody, 200),
-    );
+    return Promise.resolve(jsonResponse(null, 200));
   }
   if (method === "POST") {
     return Promise.resolve(
@@ -113,7 +108,6 @@ beforeEach(() => {
     { id: "s2", title: "two", createdAt: "2", status: "idle" },
     { id: "s3", title: "three", createdAt: "3", status: "idle" },
   ];
-  layoutBody = { left: null, right: null, handle: 0.5, selected: "left", open: false };
   vi.stubGlobal("fetch", fetchMock);
   document.body.replaceChildren();
   localStorage.clear();
@@ -1652,11 +1646,11 @@ describe("tabs: booting onto a page whose sessions have all ended", () => {
     // tab to prefer, and the tab the user left on is the better landing than the
     // oldest corpse.
     listBody = [
-      { id: "s1", title: "one", createdAt: "1", status: "exited" },
-      { id: "s2", title: "two", createdAt: "2", status: "exited" },
+      { id: "s1", alias: "s1", title: "one", createdAt: "1", status: "exited" },
+      { id: "s2", alias: "s2", title: "two", createdAt: "2", status: "exited" },
     ];
     createStatus = 500; // the fresh spawn fails too, so nothing becomes live
-    layoutBody = { left: "s2", right: null, handle: 0.5, selected: "left", open: false };
+    keepOnDevice({ left: "s2", right: null, handle: 0.5, selected: "left", open: false });
     const root = document.createElement("div");
     document.body.appendChild(root);
     const surfaces = recordingSurfaces();

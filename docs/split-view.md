@@ -4,7 +4,7 @@ This page describes the `split: true` option, which shows two tabs side by side,
 
 ## What it needs and what it changes
 
-The split view needs the tabs feature, because the tab row, the split button, the snap items and the layout record all live there. Pass `tabs()` or a tabbed preset in `features`. A terminal without the tabs feature fails at `kernel-init`, and so does a `split` value other than `true` or `false`. Under `presetSingle()` or `presetTouch()` the option is unavailable, and `css/32-split.css` ships only in `css/MANIFEST` and `css/MANIFEST.tabbed`.
+The split view needs the tabs feature, because the tab row, the split button, the snap items and the kept arrangement all live there. Pass `tabs()` or a tabbed preset in `features`. A terminal without the tabs feature fails at `kernel-init`, and so does a `split` value other than `true` or `false`. Under `presetSingle()` or `presetTouch()` the option is unavailable, and `css/32-split.css` ships only in `css/MANIFEST` and `css/MANIFEST.tabbed`.
 
 With the option on, your root becomes the shell root. It holds the shared chrome and one root per pane. Each pane is a complete terminal with its own engine, so an open split holds up to two WebSocket connections, one per shown pane. A terminal built without the option keeps the single-pane DOM.
 
@@ -60,7 +60,7 @@ The divider handle is a focusable `role="separator"`, built on `@cplieger/ui/spl
 
 A pane has a 360 px minimum. Past it, the pane holds at exactly 360 px for 120 px of further pointer travel, and a release there leaves it at 360 px. Beyond that, the pane follows the pointer again and dims, and a release there closes it. Coming back above 360 px after such a trip and releasing snaps the handle back to where the drag started.
 
-From the keyboard, ArrowLeft and ArrowRight move the divider by 16 px, and Home and End take it to the bounds. Every key stops at the 360 px minimum rather than closing a pane, and Enter closes nothing, though the divider takes the key. A key with Alt, Ctrl, Meta or Shift held is left to the page. The layout is saved when an arrow key is released, and at once for Home and End. The default split is 50/50.
+From the keyboard, ArrowLeft and ArrowRight move the divider by 16 px, and Home and End take it to the bounds. Every key stops at the 360 px minimum rather than closing a pane, and Enter closes nothing, though the divider takes the key. A key with Alt, Ctrl, Meta or Shift held is left to the page. The share is kept when an arrow key is released, and at once for Home and End. The default split is 50/50.
 
 ## Narrow screens
 
@@ -68,11 +68,13 @@ Under 730 px of pane-row width, which is two minimum panes and the gutter, the s
 
 At 730 px or wider, a window resize keeps both panes at 360 px or more by clamping the displayed share. The share the user chose is remembered and comes back when the row is wide enough for it.
 
-## Where the layout is saved
+## Where the arrangement is kept
 
-The server keeps the arrangement beside the tab order, through `GET` and `PUT /api/sessions/layout`. The record holds the session in each pane, the divider share, the selected pane and whether the split is open. It is read once at load, written on every change, and lives as long as the session list. A reload or another device therefore restores the same panes, and the active tab is the selected pane's session. When the server restores its sessions after a restart, the layout comes back with them.
+Each browser window keeps its own arrangement: the tab in each pane, the divider share, the selected pane and whether the split is open. A reload opens on it again. A new window begins with the arrangement that changed last in the same browser, and a browser that has kept none opens on the first tab. A tab the browser duplicates, or one a page opens by script, starts with a copy of the window it came from. So switching tabs on a phone changes nothing on a desktop, although both show the same tabs.
 
-Against a server without that route, the split still works and nothing is saved. One console warning says so.
+A tab is kept by its alias, so the arrangement also survives a restart of a server that restores its tabs. An address that names tabs goes before it, as [The split's address](#the-splits-address) describes.
+
+The arrangement is stored in `sessionStorage` and in `localStorage`, under `wt-arrangement:` and the session API's path. It holds no text of a terminal. In a browser that stores nothing for the page, every load opens on the tabs its address names, or on the first tab.
 
 ## The split's address
 

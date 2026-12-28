@@ -11,6 +11,7 @@ import type * as Engine from "@cplieger/web-terminal-engine";
 import type { SessionStatus } from "@cplieger/web-terminal-engine";
 import { connectionBanner } from "../connection-banner.js";
 import type { PaneSide } from "../../kernel/types.js";
+import { keptHere } from "./test-helpers/kept.js";
 import {
   chipOf,
   engineOn,
@@ -31,7 +32,6 @@ import {
   ok,
   row,
   scriptedServer,
-  splitRecord,
   type ScriptedMount,
   type ScriptedServer,
 } from "./test-helpers/scripted.js";
@@ -56,13 +56,6 @@ const N = row("N", "n", "20");
 const Z = row("Z", "z", "13");
 const W = row("W", "w", "3");
 const ended = (r: ReturnType<typeof row>) => ({ ...r, status: "ended", endReason: startReason });
-const closed = (id: string) => ({
-  left: id,
-  right: null,
-  selected: "left",
-  handle: 0.5,
-  open: false,
-});
 const status = (r: object): SessionStatus => r as unknown as SessionStatus;
 
 let server: ScriptedServer;
@@ -126,7 +119,6 @@ async function page(hash: string): Promise<Page> {
 }
 
 async function singlePage(): Promise<Page> {
-  server.layout = [ok(closed("X"))];
   server.list = [ok([X])];
   const m = await page("#a");
   expect(panes(m)).toEqual(["X", null]);
@@ -135,7 +127,6 @@ async function singlePage(): Promise<Page> {
 
 /** A split page `#a,b` over X and Y. */
 async function splitPage(): Promise<Page> {
-  server.layout = [ok(splitRecord("X", "Y"))];
   server.list = [ok([X, Y])];
   const m = await page("#a,b");
   await until(() => panes(m).join() === "X,Y", 200);
@@ -230,7 +221,6 @@ const listers: [string, Lister][] = [
 /** A split page `#a,b` over X and Y whose status stream has not opened yet. */
 async function unopenedSplitPage(): Promise<Page> {
   History.prototype.replaceState.call(history, null, "", "#a,b");
-  server.layout = [ok(splitRecord("X", "Y"))];
   server.list = [ok([X, Y])];
   const root = rootIn(1000);
   const m = await mountScripted(root, {
@@ -250,7 +240,6 @@ const splitListers: [string, Lister][] = [
     {
       mount: async () => {
         History.prototype.replaceState.call(history, null, "", "#a,b");
-        server.layout = [ok(splitRecord("X", "Y"))];
         server.list = [ok([X, Y])];
         const root = rootIn(1000);
         const m = await mountScripted(root, {
@@ -361,7 +350,6 @@ describe("a session that ended before its process started", () => {
   it.each(listers)(
     "keeps the ended tab on its pane across lists that name it ended (%s)",
     async (_lister, { mount, listAgain }) => {
-      server.layout = [ok(closed("X"))];
       server.list = [ok([X])];
       const m = await mount();
       server.list = [ok([ended(X)])];
@@ -381,7 +369,6 @@ describe("a session that ended before its process started", () => {
   it.each(listers)(
     "keeps the tab when a list names it ended before its socket closes (%s)",
     async (_lister, { mount, listAgain }) => {
-      server.layout = [ok(closed("X"))];
       server.list = [ok([X])];
       const m = await mount();
       server.list = [ok([ended(X)])];
@@ -464,7 +451,6 @@ describe("a session that ended before its process started", () => {
   });
 
   it("snaps an ended tab out of the single view beside its partner, creating nothing", async () => {
-    server.layout = [ok(closed("X"))];
     server.list = [ok([X, Y])];
     const m = await page("#a");
     server.list = [ok([ended(X), Y])];
@@ -563,7 +549,6 @@ describe("a session that ended before its process started", () => {
   });
 
   it("boots onto a new session when the list names only an ended one", async () => {
-    server.layout = [ok(closed("X"))];
     server.list = [ok([ended(X)]), ok([ended(X), N])];
     server.post = [created(N)];
 
@@ -579,7 +564,6 @@ describe("a session that ended before its process started", () => {
     server.list = [ok([X, ended(Y)])];
     await failOn(m, "right", Y);
     server.list = [ok([X2])];
-    server.layout = [ok(closed("X2"))];
 
     monitor.open();
     await until(() => shown(m.ctx(), "left") === "X2", 200);
@@ -622,7 +606,6 @@ describe("a session whose process ran", () => {
   it.each(listers)(
     "still settles onto a new session when a list misses the last tab (%s)",
     async (_lister, { mount, listAgain }) => {
-      server.layout = [ok(closed("X"))];
       server.list = [ok([X])];
       const m = await mount();
       server.list = [ok([]), ok([]), ok([N])];
@@ -767,7 +750,6 @@ describe("a session made elsewhere while panes are shown", () => {
   });
 
   it("moves the selected chip, the bottom bar and the page title with a tab click", async () => {
-    server.layout = [ok(splitRecord("X", "Y"))];
     server.list = [ok([X, Y, W])];
     const m = await page("#a,b");
     m.ctx().shell.select("left");
@@ -783,7 +765,6 @@ describe("a session made elsewhere while panes are shown", () => {
 
 describe("the switch button's dot when a session made elsewhere arrives with a cue", () => {
   it("keeps a hidden tab's cue when a stream arrival with a cue is placed", async () => {
-    server.layout = [ok(splitRecord("X", "Y"))];
     server.list = [ok([X, Y, W])];
     const m = await page("#a,b");
     m.ctx().shell.select("left");
@@ -803,7 +784,6 @@ describe("the switch button's dot when a session made elsewhere arrives with a c
     "keeps a hidden tab's cue when a poll lists an arrival with a cue %s it",
     async (_o, zLast) => {
       History.prototype.replaceState.call(history, null, "", "#a,b");
-      server.layout = [ok(splitRecord("X", "Y"))];
       server.list = [ok([X, Y, W])];
       const root = rootIn(1000);
       const mm = await mountScripted(root, {
@@ -834,7 +814,6 @@ describe("the switch button's dot when a session made elsewhere arrives with a c
   );
 
   it("keeps a hidden tab's cue when a stream reopen's list names an arrival with a cue", async () => {
-    server.layout = [ok(splitRecord("X", "Y"))];
     server.list = [ok([X, Y, W])];
     const m = await page("#a,b");
     m.ctx().shell.select("left");
@@ -850,9 +829,6 @@ describe("the switch button's dot when a session made elsewhere arrives with a c
 });
 
 describe("pane changes the user or the kernel makes", () => {
-  const layoutPuts = () =>
-    server.log.filter((r) => r.method === "PUT" && r.path === "/api/sessions/layout");
-
   it("shows this page's new session once when the stream delivers it before its POST answers", async () => {
     const m = await splitPage();
     m.ctx().shell.select("left");
@@ -937,30 +913,25 @@ describe("pane changes the user or the kernel makes", () => {
     expect(said(m)).not.toBe("Switched to X");
   });
 
-  it("writes the divider's share after a drag, and keeps it in a pane change's write", async () => {
+  it("keeps the divider's share after a drag, and through a pane change", async () => {
     const m = await splitPage();
-    await ticks(5);
-    let before = layoutPuts().length;
 
     m.term.split?.setRatio(0.3, true);
-    await until(() => layoutPuts().length > before);
-    expect(layoutPuts().at(-1)?.body).toMatchObject({ left: "X", right: "Y", handle: 0.3 });
+    await frames();
+    expect(keptHere()).toMatchObject({ left: "a", right: "b", handle: 0.3 });
 
-    before = layoutPuts().length;
     m.ctx().shell.select("right");
-    await until(() => layoutPuts().length > before);
-    expect(layoutPuts().at(-1)?.body).toMatchObject({ selected: "right", handle: 0.3 });
+    await frames();
+    expect(keptHere()).toMatchObject({ selected: "right", handle: 0.3 });
   });
 
   it("remembers the pane the user clicked into across a reload", async () => {
     const m = await splitPage();
     m.ctx().shell.select("left");
-    await ticks(5);
-    const before = layoutPuts().length;
 
     paneRoot(m.root, "right").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
-    await until(() => layoutPuts().length > before);
+    await frames();
 
-    expect(layoutPuts().at(-1)?.body).toMatchObject({ left: "X", right: "Y", selected: "right" });
+    expect(keptHere()).toMatchObject({ left: "a", right: "b", selected: "right" });
   });
 });
