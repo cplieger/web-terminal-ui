@@ -7,6 +7,9 @@ import type { TabAlias } from "./route.js";
 
 const VERSION = 1;
 
+/** The window's own store before the device's. */
+const STORES = ["sessionStorage", "localStorage"] as const;
+
 /** Named by the tabs' public names, which outlive a restart of the server. */
 type Kept = PaneLayout & { readonly version: typeof VERSION };
 
@@ -21,26 +24,23 @@ export interface Arrangement {
  *  nothing for a site leaves each page load to the address and the first tab. */
 export function createArrangement(win: Window, apiBase: string): Arrangement {
   const key = `wt-arrangement:${apiBase}`;
-  const stores = (): Storage[] =>
-    (["sessionStorage", "localStorage"] as const).flatMap((name) => {
-      try {
-        return [win[name]];
-      } catch {
-        return [];
-      }
-    });
+  // What this page last had, kept or read: a page that only shows it again is no change.
   let last = "";
+  // What the window's own store took.
+  let own = "";
   return {
     read(sessions) {
       const idOf = new Map(sessions.map((s) => [s.alias, s.id]));
-      for (const store of stores()) {
-        const kept = keptIn(store, key);
-        if (kept === null) {
+      for (const name of STORES) {
+        const text = attempt(() => win[name].getItem(key)) ?? null;
+        const kept = parse(text);
+        if (text === null || kept === null) {
           continue;
         }
         const left = (kept.left === null ? null : idOf.get(kept.left)) ?? null;
         const right = (kept.right === null ? null : idOf.get(kept.right)) ?? null;
         if (left !== null || right !== null) {
+          last = text;
           return { ...kept, left, right };
         }
       }
@@ -54,26 +54,34 @@ export function createArrangement(win: Window, apiBase: string): Arrangement {
       }
       const kept: Kept = { ...record, left, right, version: VERSION };
       const text = JSON.stringify(kept);
-      if (text === last) {
-        return;
+      if (text !== own) {
+        attempt(() => {
+          win.sessionStorage.setItem(key, text);
+          own = text;
+        });
       }
-      last = text;
-      for (const store of stores()) {
-        try {
-          store.setItem(key, text);
-        } catch {
-          // Full, or refused: the next page load begins at the first tab.
-        }
+      if (text !== last) {
+        last = text;
+        attempt(() => {
+          win.localStorage.setItem(key, text);
+        });
       }
     },
   };
 }
 
-function keptIn(store: Storage, key: string): PaneLayout | null {
+/** A browser may refuse the store, a read or a write; then nothing is kept. */
+function attempt<T>(f: () => T): T | undefined {
   try {
-    const kept: unknown = JSON.parse(store.getItem(key) ?? "null");
-    return (kept as Partial<Kept> | null)?.version === VERSION ? readPaneLayout(kept) : null;
+    return f();
   } catch {
-    return null;
+    return undefined;
   }
+}
+
+function parse(text: string | null): PaneLayout | null {
+  const kept = attempt((): unknown => JSON.parse(text ?? "null"));
+  return (kept as Partial<Kept> | null | undefined)?.version === VERSION
+    ? readPaneLayout(kept)
+    : null;
 }

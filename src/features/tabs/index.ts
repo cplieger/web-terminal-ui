@@ -1015,6 +1015,10 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       const selectedId = (): string | null => shownIn(ctx.shell.selected());
       const otherSide = (side: PaneSide): PaneSide => (side === "left" ? "right" : "left");
       const arrangement = createArrangement(win, apiBase);
+      // False after a placement whose list failed, until one succeeds or the user chooses
+      // a tab: what stands on the screen then is a makeshift, so the arrangement and the
+      // address from before stay for the next page load.
+      let placedByList = true;
       // The page address names the shown tabs only when the terminal owns the page.
       const address: AddressBar | null =
         ctx.shell.layoutMode === "viewport"
@@ -3064,6 +3068,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         update((m) => resyncBegan(m, ids, typing, win.Date.now()));
         commitNow();
         const settled = await settleOrToast();
+        placedByList = settled.listed;
         // Read now, so an address the user navigated to during the wait wins.
         const route = address !== null && settled.listed ? parseTabRoute(win.location.hash) : null;
         update((m) =>
@@ -4092,6 +4097,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // and the terminal dismisses the loading overlay over it.
       const resolveInitialLayout = async (): Promise<boolean> => {
         const settled = await settleOrToast();
+        placedByList = settled.listed;
         if (tornDown()) {
           return false;
         }
@@ -4348,12 +4354,13 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         // so one read writes the badge once.
         const { count, worst } = next.indicators.attention;
         attention.report({ count, icon: worst === "" ? null : cueIconName(worst) });
-        if (step.keep !== null) {
+        placedByList ||= effects.moved === "user";
+        if (step.keep !== null && placedByList) {
           arrangement.keep(step.keep, (id) => factOf(id)?.alias);
         }
         // A resync's drops write no history entry; its settle replaces the entry.
         const fragment = currentFragment();
-        if (model.holds.resync === 0) {
+        if (model.holds.resync === 0 && placedByList) {
           if (effects.address !== null) {
             address?.schedule(effects.address);
           } else if (fragment !== lastFragment) {

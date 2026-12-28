@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
 import { surfacesOf } from "../../test-helpers/surfaces.js";
 import type { SessionStatus } from "@cplieger/web-terminal-engine";
+import { keptHere } from "./test-helpers/kept.js";
 import { fakeMonitor, rootIn, shown, tick, until, type FakeMonitor } from "./test-helpers/split.js";
 import {
   complete,
@@ -342,6 +343,29 @@ describe("what a restart's settle places", () => {
     expect(panes(m)).toEqual(["X2", "Y2"]);
     expect(strip(m)).toEqual(["X2", "Y2"]);
     expect(server.count("POST", "/api/sessions")).toBe(0);
+  });
+});
+
+describe("a restart whose list then fails", () => {
+  it("leaves the arrangement and the address for the next page load until the user chooses a tab", async () => {
+    const m = await splitPage();
+    const before = keptHere();
+    expect(before).toMatchObject({ left: "a", right: "b", open: true });
+    // The first list shows the restart; the one that is to place the new set is refused.
+    server.list = [ok([X2, Y2]), { status: 403, body: { code: "forbidden", message: "no" } }];
+    monitor.open();
+    await until(() => toastText(m.root) !== "", 200);
+    monitor.emit(status(X2));
+    monitor.emit(status(Y2));
+    await settleFrames();
+    expect(panes(m)).toEqual(["X2", null]);
+    expect(keptHere()).toEqual(before);
+    expect(location.hash).toBe("#a,b");
+
+    m.api.switchTo("Y2");
+    await settleFrames();
+    expect(keptHere()).toMatchObject({ left: "b", right: null, open: false });
+    expect(location.hash).toBe("#b");
   });
 });
 
