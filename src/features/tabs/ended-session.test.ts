@@ -497,17 +497,22 @@ describe("a session that ended before its process started", () => {
   it("marks its tab with a red dot and says why, also once another tab has its half", async () => {
     const m = await splitPage();
     server.list = [ok([X, ended(Y)])];
-    await failOn(m, "right", Y);
     m.ctx().shell.select("left");
+    const mark = (): unknown => {
+      const dot = chipOf(m.root, "Y").querySelector<HTMLElement>(".wt-tab-dot");
+      return [dot?.getAttribute("title"), dot?.hidden];
+    };
+    closeWithReason(m, "right"); // before the server's record says so
+    await frames();
+    expect(mark()).toEqual(["could not start", false]);
 
+    await arrive(ended(Y));
     await arrive(Z);
 
     expect(posts()).toBe(0);
     expect(strip(m)).toEqual(["X", "Y", "Z"]);
     expect(panes(m)).toEqual(["X", "Z"]);
-    const dot = chipOf(m.root, "Y").querySelector<HTMLElement>(".wt-tab-dot");
-    expect(dot?.getAttribute("title")).toBe("could not start");
-    expect(dot?.hidden).toBe(false);
+    expect(mark()).toEqual(["could not start", false]);
 
     chipOf(m.root, "Y").click();
     await until(() => bannerOn(m, "left") === "Session ended", 200);

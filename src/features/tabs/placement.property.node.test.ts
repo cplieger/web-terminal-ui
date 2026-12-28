@@ -572,7 +572,7 @@ function exec(w: World, cmd: Cmd): string | null {
       const id = failed[cmd.who % Math.max(1, failed.length)];
       if (id !== undefined) {
         w.log.failed.add(id);
-        page.apply((m) => paneStartFailed(m, id, "start_failed"));
+        page.apply((m) => paneStartFailed(m, id));
       }
       return null;
     }
@@ -1266,12 +1266,10 @@ describe("placement over generated input orders", () => {
               status: f?.status,
               statusSeq: f?.statusSeq,
               seenSeq: f?.seenSeq,
-              startFailure: f?.failAt == null ? "" : f.startFailure,
             }).toEqual({
               status: r.status,
               statusSeq: r.statusSeq ?? 0,
               seenSeq: r.seenSeq ?? 0,
-              startFailure: r.status === "ended" ? r.endReason : "",
             });
           }
           expect([m.holds, m.resyncOwed]).toEqual([{ sync: 0, create: false, resync: 0 }, null]);
@@ -1469,7 +1467,7 @@ describe("placement whatever order start failures, restarts, collapses and 409s 
                 p.stream(r);
               }
             } else if (s.what === "4001") {
-              p.apply((m) => paneStartFailed(m, id, "start_failed"));
+              p.apply((m) => paneStartFailed(m, id));
             } else if (s.what === "list") {
               p.list([...rows.values()]);
             } else {

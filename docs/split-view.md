@@ -42,7 +42,7 @@ While the drag lasts, the pane under the pointer is highlighted. Each highlight 
 
 A tab click follows one rule. An empty pane fills first, otherwise the selected pane's tab is replaced.
 
-A new tab from **+** also fills an empty pane first. With both panes showing a tab, it replaces the unselected pane's tab and that pane becomes selected, so the tab you typed in stays on screen. A session created in another browser or by a program takes the same pane while the split is open, once the page has its list, but it only appears there: the selected pane, the keyboard focus, the page title and the browser's history stay as they are. The tab it replaces stays in the row. With the split closed it joins the row as an ordinary tab.
+A new tab from **+** also fills an empty pane first. With both panes showing a tab, it replaces the unselected pane's tab and that pane becomes selected, so the tab you typed in stays on screen. A session created in another browser or by a program takes the same pane while the split is open, once the page has its list, but it only appears there: the selected pane, the keyboard focus and the name in the page title stay as they are, and the browser's back button gets no extra step. The tab it replaces stays in the row. With the split closed it joins the row as an ordinary tab.
 
 Closing a shown tab closes the split. The other pane's tab fills the view and is selected. When the other pane was empty, the neighboring tab is shown with one pane.
 
