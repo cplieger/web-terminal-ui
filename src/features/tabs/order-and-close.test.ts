@@ -377,6 +377,36 @@ describe("tabs: the shared tab order", () => {
     expect(labels(root)).toEqual(["s2", "s3", "s1"]);
   });
 
+  it("shows the server's order after a refused move while an older list is on its way", async () => {
+    const ordered = ["s1", "s2", "s3"].map((id, order) => ({
+      id,
+      title: id,
+      createdAt: id,
+      status: "idle",
+      order,
+    }));
+    server.list = ordered;
+    const monitor = fakeMonitor();
+    const root = document.createElement("div");
+    await mount(root, monitor.feature);
+    server.holdLists = true;
+    monitor.open(); // the stream comes back: its list is asked for, then its records arrive
+    for (const s of ordered) {
+      monitor.emit(s);
+    }
+    await until(() => listReleases.length === 1);
+    server.orderStatus = 409;
+    item(openMenu(root, 0), "Move right")?.click();
+    await until(() => calls("PUT", "/order").length === 1);
+    expect(labels(root)).toEqual(["s2", "s1", "s3"]);
+
+    server.holdLists = false;
+    listReleases[0]?.();
+    await until(() => labels(root)[0] === "s1");
+
+    expect(labels(root)).toEqual(["s1", "s2", "s3"]);
+  });
+
   it("words a cross-origin refusal of the order write", async () => {
     server.orderStatus = 403;
     server.orderErrorBody = {
