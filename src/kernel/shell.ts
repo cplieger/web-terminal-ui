@@ -858,6 +858,7 @@ function createShellInto(
       }
     : disabledSplit();
   const retryQuestions = new Set<() => Promise<unknown>>();
+  let asking: Promise<void> | null = null;
   const shellContext: ShellContext = {
     root: shellRoot,
     layoutMode,
@@ -950,8 +951,12 @@ function createShellInto(
           settleLoading();
         },
       },
-      async askBeforeRetry() {
-        await Promise.allSettled([...retryQuestions].map(async (ask) => ask()));
+      askBeforeRetry() {
+        // One question for every pane that waits: each could open a sign-in window.
+        asking ??= Promise.allSettled([...retryQuestions].map(async (ask) => ask())).then(() => {
+          asking = null;
+        });
+        return asking;
       },
       onSessionEnded() {
         // The host's turn is LAST and a throwing handler cannot take the banner

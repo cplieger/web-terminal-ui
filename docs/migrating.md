@@ -4,9 +4,16 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each section below names one change a consumer has to act on, newest first, and lists the edits in the order to make them. The sections cover every such change since the last stable release, v9.0.0. The engine's own changes, for code that calls `@cplieger/web-terminal-engine` directly and for the server's Go module, are in the engine's [migrating guide](https://github.com/cplieger/web-terminal-engine/blob/dev/docs/migrating.md).
 
+
+## A page asks its server before it tries a refused connection again
+
+The engine peer is `^6.6.0-dev.129`, whose connection asks before it tries again. When the server refused a connection, the tabbed presets now read the list of sessions first, once for all panes. A server that keeps a cookie or a login for the WebSocket can renew it with that answer, and the browser can ask for the login.
+
+1. Raise `@cplieger/web-terminal-engine` to `^6.6.0-dev.129`.
+2. A feature of the page's own that has to talk to the server first passes a function to `ctx.shell.beforeRetry`. The terminal waits for it, at most 10 seconds.
 ## The terminal's handle has `setShown`
 
-`TerminalHandle` gains `setShown(shown)`, and the engine peer is `^6.6.0-dev.129`.
+`TerminalHandle` gains `setShown(shown)`, and the engine peer is `^6.6.0-dev.126`.
 
 1. In `package.json`, raise the engine in the same change as this package.
 2. A page that puts the terminal in a panel it closes calls `setShown(false)` before the panel closes and `setShown(true)` once it is open again. A page that never hides the terminal does nothing.
@@ -54,17 +61,17 @@ From v9.1.0-dev.23 the split-view divider is built on `@cplieger/ui/splitter`, w
 
 ## `@cplieger/ui` is a required peer, and import maps map `@cplieger/ui/link`
 
-`peerDependencies` gains `@cplieger/ui` at `~1.3.0-dev.110`, and the engine peer is `^6.6.0-dev.129`, up from `^6.5.0` in v9.0.0. The engine's renderer imports `@cplieger/ui/link` from 6.6.0-dev.69 on, so a page that loads its modules through an import map fails to load without an entry for it. The [scaffold](../scaffold/index.html) and [Setting up the host page](host-page.md) carry the entry.
+`peerDependencies` gains `@cplieger/ui` at `~1.3.0-dev.110`, and the engine peer is `^6.6.0-dev.126`, up from `^6.5.0` in v9.0.0. The engine's renderer imports `@cplieger/ui/link` from 6.6.0-dev.69 on, so a page that loads its modules through an import map fails to load without an entry for it. The [scaffold](../scaffold/index.html) and [Setting up the host page](host-page.md) carry the entry.
 
 1. In `package.json`, raise this package and the engine and add the peer in the same change:
 
    ```json
    "@cplieger/web-terminal-ui": "^9.1.0-dev.20",
-   "@cplieger/web-terminal-engine": "^6.6.0-dev.129",
+   "@cplieger/web-terminal-engine": "^6.6.0-dev.126",
    "@cplieger/ui": "~1.3.0-dev.110"
    ```
 
-   A JSR install raises the engine to `^6.6.0-dev.129` and adds no `@cplieger/ui` entry, because the engine's `jsr.json` maps it.
+   A JSR install raises the engine to `^6.6.0-dev.126` and adds no `@cplieger/ui` entry, because the engine's `jsr.json` maps it.
 
 2. A page on an import map adds an entry for the link module, pointing at wherever the page serves the compiled `./link` export of `@cplieger/ui`:
 

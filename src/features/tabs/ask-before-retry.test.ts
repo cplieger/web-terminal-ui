@@ -72,6 +72,23 @@ it("reads the tabs before it tries a refused connection again", async () => {
   expect(again).toBe(true);
 });
 
+it("asks once for all panes that wait, and anew for the next try", async () => {
+  await page();
+  const answer = held(ok([row("X", "a", "1")]));
+  server.list = [answer.answer];
+  const before = lists();
+
+  const both = [fake.callbacks().beforeReconnect?.(), fake.callbacks().beforeReconnect?.()];
+  await until(() => lists() > before);
+  await tick();
+  answer.release();
+  await expect(Promise.all(both)).resolves.toEqual([true, true]);
+  expect(lists()).toBe(before + 1);
+
+  await fake.callbacks().beforeReconnect?.();
+  expect(lists()).toBe(before + 2);
+});
+
 it("tries again also when the server refuses that request", async () => {
   await page();
   server.list = [refuse()];
