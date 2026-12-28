@@ -2290,15 +2290,13 @@ describe("tabs: a status record's position and title", () => {
 
 describe("tabs: activating a tab the bootstrap never saw", () => {
   it("prefers a live session over a corpse when it repairs the boot", async () => {
-    // The bootstrap total-failed (list AND create), so it activated nothing. When
+    // The bootstrap failed outright, so it activated nothing. When
     // the stream reopens and the reconcile adopts what the server has, an ENDED
     // session is exactly as unable to produce output as it looks: activating it
     // would wedge the page, so a live sibling outranks it. A corpse is only
-    // auto-activated when nothing else exists. Three rejections: the list, the
-    // layout record read beside it, and the create.
+    // auto-activated when nothing else exists.
     fetchMock.mockImplementationOnce(() => Promise.reject(new Error("server down")));
-    fetchMock.mockImplementationOnce(() => Promise.reject(new Error("server down")));
-    fetchMock.mockImplementationOnce(() => Promise.reject(new Error("server down")));
+    fetchMock.mockImplementationOnce(() => Promise.resolve(jsonResponse({}, 403)));
     server.list = [
       { id: "s-dead", title: "dead", createdAt: "1", status: "exited" },
       { id: "s-live", title: "live", createdAt: "2", status: "idle" },
@@ -2309,7 +2307,7 @@ describe("tabs: activating a tab the bootstrap never saw", () => {
     term = await mountTerminal(root, {
       features: () => [monitor.feature, tabs({ activityMonitor: monitor.feature })],
     });
-    await until(() => fetchMock.mock.calls.length >= 3);
+    await until(() => fetchMock.mock.calls.length >= 2);
     await new Promise((r) => setTimeout(r, 0));
     expect(chips(root)).toHaveLength(0);
 

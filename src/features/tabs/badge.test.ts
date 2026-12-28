@@ -474,4 +474,15 @@ describe("a delivered notification closes once its session is read", () => {
     chip(root, 1).click();
     expect(banners[0]?.closed).toBe(false);
   });
+
+  it("leaves the banner of a server that numbers nothing up until its tab is seen", async () => {
+    const { root, monitor } = await mount();
+    const event = { id: "s2", status: "done", title: "two", createdAt: "2" } as const;
+    await monitor.emit({ ...event, notification: "Task finished", notificationSeq: 1 });
+    await monitor.emit({ id: "s1", status: "working", title: "one", createdAt: "1" });
+    expect(banners[0]?.closed).toBe(false);
+
+    chip(root, 1).click();
+    expect(banners[0]?.closed).toBe(true);
+  });
 });

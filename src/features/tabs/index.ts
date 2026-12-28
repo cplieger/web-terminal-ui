@@ -207,6 +207,11 @@ export interface TabsOptions {
  *  loop, and the user is re-told periodically. */
 const CREATE_RETRY_MAX_TOTAL_MS = 1200000;
 const CREATE_RETRY_FALLBACK_MS = 5000;
+/** The shortest pause before a refused call goes out again: `Retry-After: 0` allows it at
+ *  once, and a server that keeps saying so would be asked without end. */
+const REFUSED_RETRY_MIN_MS = 250;
+/** The pauses before the boot asks again for a list that failed. */
+const LIST_RETRY_MS = [500, 1500, 4000];
 const CREATE_RETRY_REANNOUNCE_MS = 60000;
 
 /** A closed session counts against the server's limit until its processes are
@@ -274,6 +279,12 @@ function isRefusal(err: unknown): err is SessionAPIError {
   );
 }
 
+/** An answer that asking again soon does not change: one about the request itself (a
+ *  4xx), or one with a code of the engine's. */
+function isDefinitive(err: unknown): boolean {
+  return err instanceof SessionAPIError && (err.status < 500 || err.code !== undefined);
+}
+
 /** The server holds as many sessions as it takes: only a close makes room. */
 function isFull(err: unknown): boolean {
   return err instanceof SessionAPIError && err.code === "session_limit";
@@ -332,7 +343,8 @@ async function waitOutRefusal(
       ctx.announce(reason);
     }
   }
-  await retryWait(win, err.retryAfterMs ?? CREATE_RETRY_FALLBACK_MS, signal);
+  const hint = err.retryAfterMs ?? CREATE_RETRY_FALLBACK_MS;
+  await retryWait(win, Math.max(hint, REFUSED_RETRY_MIN_MS), signal);
   return true;
 }
 
@@ -415,19 +427,20 @@ class SettleCreateFailed extends Error {
  *  refused mid-restore never adds a tab beside the restored ones. A layout read
  *  that is not refused proves the host was not restoring, so a list issued after
  *  it sees the whole restored set. Past `CREATE_RETRY_MAX_TOTAL_MS` a refused
- *  layout read or list returns the last good list, or rethrows the refusal; a
- *  create that fails for good, a spent refusal included, throws
- *  `SettleCreateFailed` carrying the list, an abort its reason. */
+ *  layout read or list returns the last good list, or rethrows the refusal. A list
+ *  that fails says nothing about the sessions there are, so it is asked for again
+ *  (`LIST_RETRY_MS`) and then thrown, and never read as "none, open one". A create
+ *  that fails for good, a spent refusal included, throws `SettleCreateFailed`
+ *  carrying the list, an abort its reason. */
 async function settleSessionSet(
   api: SessionAPIClient,
   ctx: TerminalContext,
   signal: AbortSignal,
   warnLayout: (what: string, err?: unknown) => void,
 ): Promise<Settled> {
-  const wait: RefusalWait = {
-    startedAt: windowOf(ctx.shell.root.ownerDocument).Date.now(),
-    lastAnnouncedAt: null,
-  };
+  const win = windowOf(ctx.shell.root.ownerDocument);
+  const wait: RefusalWait = { startedAt: win.Date.now(), lastAnnouncedAt: null };
+  const listPauses = LIST_RETRY_MS.values();
   let last: Settled | null = null;
   // True to go round again; false once the refusals spent their budget.
   const waited = async (err: unknown): Promise<boolean> => {
@@ -458,12 +471,10 @@ async function settleSessionSet(
       signal.throwIfAborted();
       warnLayout("could not read the pane layout", err);
     }
-    let sessions: SessionInfo[] = [];
-    let listed = false;
+    let sessions: SessionInfo[];
     try {
       sessions = await api.list();
       signal.throwIfAborted();
-      listed = true;
     } catch (err) {
       if (isRefusal(err)) {
         if (await waited(err)) {
@@ -475,11 +486,15 @@ async function settleSessionSet(
         throw err;
       }
       signal.throwIfAborted();
+      const pause = isDefinitive(err) ? undefined : listPauses.next().value;
+      if (pause === undefined) {
+        throw err;
+      }
+      await retryWait(win, pause, signal);
+      continue;
     }
-    const settled: Settled = { sessions, layout, listed };
-    if (listed) {
-      last = settled;
-    }
+    const settled: Settled = { sessions, layout, listed: true };
+    last = settled;
     // An ended session is viewable history, not a working terminal.
     if (sessions.some((s) => !isEndedStatus(s.status))) {
       return settled;
@@ -498,7 +513,7 @@ async function settleSessionSet(
       closeOrphan(api, info.id);
       signal.throwIfAborted();
     }
-    return { sessions: [...sessions, info], layout, listed };
+    return { sessions: [...sessions, info], layout, listed: true };
   }
 }
 
@@ -2525,7 +2540,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         }
         const typing = keyboardInPaneInput();
         creatingId = info.id;
-        userInput((m) => ownCreated(m, info, createOpening, typing));
+        userInput((m) => ownCreated(m, info, createOpening, typing, win.Date.now()));
         creatingId = null;
         return null;
       }
@@ -4330,7 +4345,8 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         }
         for (const [id, seq] of bannerSeq) {
           const f = factOf(id);
-          if (f !== undefined && Math.max(f.seenSeq, f.ackSeq) >= seq) {
+          // 0 is a server that numbers nothing: only the sight of the tab closes that one.
+          if (f !== undefined && seq > 0 && Math.max(f.seenSeq, f.ackSeq) >= seq) {
             ctx.shell.notifications.retract(id); // only this page can close its own banners
             bannerSeq.delete(id);
           }

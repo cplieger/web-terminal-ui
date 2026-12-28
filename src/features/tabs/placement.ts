@@ -267,6 +267,8 @@ export interface Layout {
   readonly visible: boolean;
   readonly tray: boolean;
   readonly segment: Segment | null;
+  /** The sessions a reader can see: none on a hidden page, every one while the
+   *  switcher lists them, else those of the panes the row has room for. */
   readonly inView: ReadonlySet<string>;
   readonly indicators: Indicators;
 }
@@ -289,7 +291,8 @@ export interface Effects {
   readonly restored: PaneLayout | null;
   /** The owed resync (resyncOwed); a level. */
   readonly resync: { readonly ids: readonly string[] } | null;
-  /** How the address follows a pane move this call folded: replace for a settle, push otherwise. */
+  /** How the address follows a pane move this call folded: a move of the person's adds a
+   *  history entry, any other rewrites the current one. */
   readonly address: "push" | "replace" | null;
 }
 
@@ -490,9 +493,9 @@ function addFact(d: Draft, rec: StatusRecord, origin: Origin, source: RecordSour
   d.sessions.set(fact.id, fact);
 }
 
-// The staleness rules of the stream-owned tuple: a list requested before the
-// stream's last record for the session, or a lower statusSeq, is older, and
-// applying it can hide a cue, or undo a move, that no later record restores.
+// A list requested before the stream's last record for the session, or a lower
+// statusSeq, is older than what the model holds, and applying it can hide a cue, or
+// undo a move or a new name, that no later record restores. The seen floor only rises.
 function mergeInto(d: Draft, f: SessionFact, rec: StatusRecord, source: RecordSource): void {
   const next: Mutable<SessionFact> = { ...f };
   if ("stream" in source) {
@@ -528,19 +531,19 @@ function mergeInto(d: Draft, f: SessionFact, rec: StatusRecord, source: RecordSo
     if (rec.order !== undefined) {
       next.order = rec.order;
     }
-  }
-  if (rec.alias !== undefined) {
-    next.alias = parseTabAlias(rec.alias) ?? undefined;
+    if (rec.alias !== undefined) {
+      next.alias = parseTabAlias(rec.alias) ?? undefined;
+    }
+    if (typeof rec.title === "string" && rec.title.trim() !== "") {
+      next.title = rec.title;
+    }
+    if (rec.pinnedTitle !== undefined) {
+      next.pinnedTitle = rec.pinnedTitle;
+    }
   }
   const seen = normalizeSeq(rec.seenSeq);
   if (seen !== null && seen > next.seenSeq) {
     next.seenSeq = seen;
-  }
-  if (typeof rec.title === "string" && rec.title.trim() !== "") {
-    next.title = rec.title;
-  }
-  if (rec.pinnedTitle !== undefined) {
-    next.pinnedTitle = rec.pinnedTitle;
   }
   d.sessions.set(f.id, next);
 }
@@ -735,9 +738,16 @@ export function ownCreated(
   info: StatusRecord,
   opening: SplitOpening | null,
   typing: boolean,
+  now: number,
 ): TabsModel {
   const d = draft(m);
   const f = d.sessions.get(info.id);
+  if (f === undefined && tombstoned(d, info.id, now)) {
+    // The stream brought it before this answer, and the person has closed it since.
+    d.holds.create = false;
+    settleHolds(d);
+    return finish(d);
+  }
   if (f === undefined) {
     addFact(d, info, "own", { listedAt: d.streamEpoch });
   } else {
@@ -2052,11 +2062,12 @@ function stripFor(m: TabsModel, prev: Layout): string[] {
 export function stepFor(m: TabsModel, prev: Layout): { layout: Layout; effects: Effects } {
   const fold = new Folder(m, prev);
   const s = fold.s;
-  const acc: { persist: boolean; moved: Effects["moved"]; form: FocusForm | null } = {
-    persist: false,
-    moved: "none",
-    form: null,
-  };
+  const acc: {
+    persist: boolean;
+    moved: Effects["moved"];
+    byUser: boolean;
+    form: FocusForm | null;
+  } = { persist: false, moved: "none", byUser: false, form: null };
   const track = (rule: Rule, before: Readonly<FoldState>): void => {
     const panesMoved = before.left !== s.left || before.right !== s.right || before.open !== s.open;
     if (rule.persist && (panesMoved || before.selected !== s.selected)) {
@@ -2064,6 +2075,7 @@ export function stepFor(m: TabsModel, prev: Layout): { layout: Layout; effects: 
     }
     if (panesMoved && rule.moved !== null) {
       acc.moved = rule.moved;
+      acc.byUser ||= rule.moved === "user";
     }
     if (rule.form !== null) {
       acc.form = rule.form;
@@ -2086,7 +2098,10 @@ export function stepFor(m: TabsModel, prev: Layout): { layout: Layout; effects: 
   const inView = new Set(
     m.page.visible
       ? [...m.sessions.keys()].filter(
-          (id) => m.page.switcherOpen || id === s.left || id === s.right,
+          (id) =>
+            m.page.switcherOpen ||
+            // Too narrow for a split, the row shows the selected pane alone.
+            (s.open && s.fit ? id === s.left || id === s.right : id === s[s.selected]),
         )
       : [],
   );
@@ -2135,7 +2150,7 @@ export function stepFor(m: TabsModel, prev: Layout): { layout: Layout; effects: 
     toasts: fold.edge.toasts,
     restored: fold.edge.restored,
     resync: m.resyncOwed !== null ? { ids: m.resyncOwed.ids } : null,
-    address: moved === "none" ? null : moved === "settle" ? "replace" : "push",
+    address: moved === "none" ? null : acc.byUser ? "push" : "replace",
   };
   return { layout, effects };
 }

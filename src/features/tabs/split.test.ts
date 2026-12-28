@@ -1416,7 +1416,7 @@ describe("drag and drop onto a half", () => {
     dragAt("dragover", dt, root, rightX);
     dragAt("drop", dt, root, rightX);
     dragAt("dragend", dt, chip, rightX);
-    await until(() => shown(ctx, "left") === "s-new");
+    await until(() => shown(ctx, "left") === "s-new", 1000);
     expect(server.posts()).toBe(2);
     expect(term.split?.isOpen()).toBe(true);
     expect(shown(ctx, "right")).toBe("s1");

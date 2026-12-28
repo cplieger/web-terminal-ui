@@ -196,7 +196,7 @@ describe("session-create retry: the elapsed-time bound", () => {
     ];
     const root = await mount();
 
-    await until(() => toastText(root).startsWith("Could not open a terminal"), 120);
+    await until(() => toastText(root).startsWith("Could not open a terminal"), 2000);
     await settle();
     expect(posts).toBe(2);
     expect(toastText(root)).toBe("Could not open a terminal. Restoring sessions");
@@ -212,7 +212,7 @@ describe("session-create retry: the elapsed-time bound", () => {
     ];
     const root = await mount();
 
-    await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
+    await until(() => root.querySelectorAll(".wt-tab").length === 1, 2000);
     expect(root.querySelectorAll(".wt-tab").length).toBe(1);
     expect(posts).toBe(2);
     // Still the waiting line, never the give-up line: the budget was not spent.
@@ -231,9 +231,17 @@ describe("session-create retry: the elapsed-time bound", () => {
     ];
     const root = await mount();
 
-    await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
+    await until(() => root.querySelectorAll(".wt-tab").length === 1, 2000);
     expect(posts).toBe(3);
     expect(toastText(root)).toBe(words);
+  });
+
+  it("pauses before each new try, also when the server says 0 seconds", async () => {
+    script = Array.from({ length: 200 }, () => ({ status: 503, retryAfter: "0", at: 10 }));
+    await mount();
+    await new Promise((r) => setTimeout(r, 600));
+    expect(posts).toBeGreaterThan(1);
+    expect(posts).toBeLessThan(5);
   });
 
   it("does not retry a refusal the server never called temporary", async () => {
@@ -242,7 +250,7 @@ describe("session-create retry: the elapsed-time bound", () => {
     script = [{ status: 429, message: "slow down", retryAfter: "0" }];
     const root = await mount();
 
-    await until(() => toastText(root).startsWith("Could not open a terminal"), 120);
+    await until(() => toastText(root).startsWith("Could not open a terminal"), 2000);
     await settle();
     expect(posts).toBe(1);
     expect(toastText(root)).toBe("Could not open a terminal");
@@ -254,7 +262,7 @@ describe("session-create retry: the elapsed-time bound", () => {
     script = [{ status: 409, code: "session_limit" }];
     const root = await mount();
 
-    await until(() => toastText(root).startsWith("Could not open a terminal"), 120);
+    await until(() => toastText(root).startsWith("Could not open a terminal"), 2000);
     await settle();
     expect(posts).toBe(1);
     expect(toastText(root)).toBe(
@@ -268,7 +276,7 @@ describe("session-create retry: the elapsed-time bound", () => {
     script = [{ status: 503, code: "session_shutting_down", retryAfter: "0", at: 10 }];
     const root = await mount();
 
-    await until(() => toastText(root).startsWith("Could not open a terminal"), 120);
+    await until(() => toastText(root).startsWith("Could not open a terminal"), 2000);
     await settle();
     expect(posts).toBe(1);
     expect(toastText(root)).toBe("Could not open a terminal. Server is shutting down");
@@ -303,7 +311,7 @@ describe("session-create retry: the wait runs on the frame's clock", () => {
         features: () => [tabs()],
         ...recordingSurfacesFor(root).options,
       });
-      await until(() => toastText(root).startsWith("Could not open a terminal"), 120);
+      await until(() => toastText(root).startsWith("Could not open a terminal"), 2000);
       await settle();
       expect(posts).toBe(2);
       expect(toastText(root)).toBe("Could not open a terminal. Restoring sessions");
@@ -332,7 +340,7 @@ describe("session-create retry: what the user is told", () => {
     ];
     const root = await mount();
 
-    await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
+    await until(() => root.querySelectorAll(".wt-tab").length === 1, 2000);
     expect(posts).toBe(3);
     expect(toastText(root)).toBe("Restoring sessions, waiting…");
   });
@@ -344,7 +352,7 @@ describe("session-create retry: what the user is told", () => {
     ];
     const root = await mount();
 
-    await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
+    await until(() => root.querySelectorAll(".wt-tab").length === 1, 2000);
     expect(surfacesOf(root).toastMessages()).toContain("Restoring sessions, waiting…");
     expect(surfacesOf(root).spokenAt()).not.toContain("Restoring sessions, waiting…");
   });
@@ -360,7 +368,7 @@ describe("session-create retry: what the user is told", () => {
     document.body.appendChild(loading);
     const root = await mount(loading);
 
-    await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
+    await until(() => root.querySelectorAll(".wt-tab").length === 1, 2000);
     expect(loading.querySelector(".wt-loading-live")?.textContent).toBe(
       "Restoring sessions, waiting…",
     );
@@ -380,7 +388,7 @@ describe("session-create retry: what the user is told", () => {
     document.body.appendChild(loading);
     const root = await mount(loading);
 
-    await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
+    await until(() => root.querySelectorAll(".wt-tab").length === 1, 2000);
     expect(posts).toBe(3);
     expect(
       surfacesOf(root)
@@ -397,7 +405,7 @@ describe("session-create retry: what the user is told", () => {
     ];
     const root = await mount(undefined, false);
 
-    await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
+    await until(() => root.querySelectorAll(".wt-tab").length === 1, 2000);
     expect(surfacesOf(root).spokenAt()).toContain("Restoring sessions, waiting…");
   });
 
@@ -411,7 +419,7 @@ describe("session-create retry: what the user is told", () => {
     ];
     const root = await mount();
 
-    await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
+    await until(() => root.querySelectorAll(".wt-tab").length === 1, 2000);
     expect(posts).toBe(3);
     expect(toastText(root)).toBe("Server is not ready yet, waiting…");
   });
@@ -428,7 +436,7 @@ describe("session-create retry: what the user is told", () => {
     ];
     const root = await mount();
 
-    await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
+    await until(() => root.querySelectorAll(".wt-tab").length === 1, 2000);
     expect(posts).toBe(3);
     expect(toastText(root)).toBe("Restoring sessions, waiting…");
   });
@@ -448,7 +456,7 @@ describe("session-create retry: what the user is told", () => {
     expect(loading.querySelector(".wt-loading-text")?.textContent).toBe(
       "Restoring sessions, waiting…",
     );
-    await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
+    await until(() => root.querySelectorAll(".wt-tab").length === 1, 2000);
     expect(root.querySelectorAll(".wt-tab").length).toBe(1);
   });
 
@@ -475,7 +483,7 @@ describe("session-create retry: what the user is told", () => {
     document.body.appendChild(loading);
     const root = await mount(loading);
 
-    await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
+    await until(() => root.querySelectorAll(".wt-tab").length === 1, 2000);
     expect(loading.querySelector(".wt-loading-text")?.textContent).toBe(
       "Server is not ready yet, waiting…",
     );
@@ -515,7 +523,7 @@ describe("session-create retry: text the server chose", () => {
     document.body.appendChild(loading);
     const root = await mount(loading);
 
-    await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
+    await until(() => root.querySelectorAll(".wt-tab").length === 1, 2000);
     expect(posts).toBe(2);
     expect(loading.querySelector(".wt-loading-text")?.textContent).toBe(
       "Server is not ready yet, waiting…",
@@ -530,7 +538,7 @@ describe("session-create retry: text the server chose", () => {
     ];
     const root = await mount();
 
-    await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
+    await until(() => root.querySelectorAll(".wt-tab").length === 1, 2000);
     expect(posts).toBe(2);
     expect(toastText(root)).toBe("Server is not ready yet, waiting…");
   });
@@ -541,7 +549,7 @@ describe("session-create retry: text the server chose", () => {
     script = [{ status: 500, code: "session_events_unsupported", message: SECRET }];
     const root = await mount();
 
-    await until(() => toastText(root).startsWith("Could not open a terminal"), 120);
+    await until(() => toastText(root).startsWith("Could not open a terminal"), 2000);
     await settle();
     expect(toastText(root)).toBe("Could not open a terminal");
     expect(everythingShown(root, warn, error)).not.toContain("ghp_");
@@ -568,7 +576,7 @@ describe("session-create retry: text the server chose", () => {
     });
     const root = await mount();
 
-    await until(() => root.querySelectorAll(".wt-tab").length === 1, 120);
+    await until(() => root.querySelectorAll(".wt-tab").length === 1, 2000);
     expect(posts).toBe(2);
     expect(toastText(root)).toBe("Server is not ready yet, waiting…");
   });

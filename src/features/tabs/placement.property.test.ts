@@ -265,7 +265,7 @@ class World {
     const typing = document.activeElement?.classList.contains("term-input") === true;
     answer.release();
     await until(() => this.panes().includes(r.id));
-    this.ref.apply((m) => ownCreated(m, r, null, typing));
+    this.ref.apply((m) => ownCreated(m, r, null, typing, 0));
     this.ref.commit();
     if (!streamFirst) {
       this.emit(r);
