@@ -578,12 +578,23 @@ describe("tabs: closing one tab", () => {
     expect(switchButtonHidden(root)).toBe("false");
   });
 
-  it.each([
-    { code: "session_unknown", message: "unknown session" },
-    { message: "not found" }, // a server before the error codes
-  ])("takes a tab another page has closed first for closed: %j", async (body) => {
+  it("brings the tab back when a 404 is not the server's own", async () => {
+    // A proxy in between can answer it while the terminal runs on.
     server.deleteStatus = 404;
-    server.deleteErrorBody = body;
+    server.deleteErrorBody = { message: "not found" };
+    const root = document.createElement("div");
+    await mount(root);
+
+    item(openMenu(root, 0), "Close")?.click();
+    await until(() => toastText(root) !== "" && labels(root).length === 2);
+
+    expect(labels(root)).toEqual(["one", "two"]);
+    expect(toastText(root)).toBe("Could not close the terminal on the server");
+  });
+
+  it("takes a tab another page has closed first for closed", async () => {
+    server.deleteStatus = 404;
+    server.deleteErrorBody = { code: "session_unknown", message: "unknown session" };
     const root = document.createElement("div");
     await mount(root);
     const listsBefore = calls("GET", "/api/sessions").length;

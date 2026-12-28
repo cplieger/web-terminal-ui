@@ -2576,8 +2576,10 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           try {
             await api.close(id);
           } catch (err) {
-            // Another page closed it first: that is what was asked for.
-            if (!tornDown() && !refusedWith(err, "session_unknown", 404)) {
+            // Another page closed it first: that is what was asked for. Only the
+            // engine's own word says so; a proxy has a 404 too.
+            const gone = err instanceof SessionAPIError && err.code === "session_unknown";
+            if (!tornDown() && !gone) {
               failed = true;
               serverInput((m) => closeFailed(m, id));
               ctx.toast(
