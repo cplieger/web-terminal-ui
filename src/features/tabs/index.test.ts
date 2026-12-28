@@ -5,7 +5,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
 import type { SessionStatus } from "@cplieger/web-terminal-engine";
 import { tabs } from "./index.js";
-import type { PaneLayout } from "./model.js";
 import { mountTerminal } from "../../test-helpers/mount.js";
 import { ackEpoch } from "../../test-helpers/store-epoch.js";
 import {
@@ -30,6 +29,7 @@ import {
   REORDER_SLOT_FADE_MS,
   REORDER_STILL_MS,
 } from "./strip.js";
+import { keepOnDevice, keptHere } from "./test-helpers/kept.js";
 import { engineNumbering, seenAcks } from "./test-helpers/sessions-server.js";
 import { nextCommit } from "./test-helpers/split.js";
 
@@ -160,6 +160,13 @@ const { bind, captureViewMemory, pendingRowCount, getHighestIndex } = fake.rende
 
 let term: TerminalHandle | undefined;
 
+/** What a page before this one kept: `id` in the single view. The listed sessions get
+ *  their ids for aliases, since only a tab with a public name can be kept. */
+function keepSingle(id: string): void {
+  listBody = listBody.map((row) => ({ alias: (row as { id: string }).id, ...(row as object) }));
+  keepOnDevice({ left: id, right: null, handle: 0.5, selected: "left", open: false });
+}
+
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return {
     ok: status >= 200 && status < 300,
@@ -176,19 +183,10 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
 }
 
 let listBody: unknown[];
-/** The server's pane-layout record, as GET /api/sessions/layout answers it; the
- *  default is a fresh server's, with no shown session. */
-let layoutBody: PaneLayout;
-/** Every record the feature PUT, oldest first. */
-let layoutWrites: PaneLayout[];
 const fetchMock = vi.fn((url: string | URL, init?: RequestInit) => {
   const method = init?.method ?? "GET";
   if (String(url).endsWith("/layout")) {
-    if (method === "PUT") {
-      layoutWrites.push(JSON.parse(String(init?.body)) as PaneLayout);
-      return Promise.resolve(jsonResponse(null, 204));
-    }
-    return Promise.resolve(jsonResponse(layoutBody, 200));
+    return Promise.resolve(jsonResponse(null, 200));
   }
   if (method === "POST") {
     return Promise.resolve(
@@ -212,11 +210,8 @@ beforeEach(() => {
     { id: "s1", title: "one", createdAt: "1", status: "idle" },
     { id: "s2", title: "two", createdAt: "2", status: "idle" },
   ];
-  layoutBody = { left: null, right: null, handle: 0.5, selected: "left", open: false };
-  layoutWrites = [];
   vi.stubGlobal("fetch", fetchMock);
   document.body.replaceChildren();
-  localStorage.clear();
 });
 
 // Page visibility is a FIXTURE here, not ambient state: two suites decide behaviour
@@ -415,9 +410,9 @@ describe("tabs feature", () => {
     expect(store.getLine(500)?.[0]?.t).toBe("restored");
   });
 
-  it("restores the previously-active tab on reload from the server's layout record", async () => {
-    // A prior session left s2 active; a reload must reopen s2, not the oldest s1.
-    layoutBody = { left: "s2", right: null, handle: 0.5, selected: "left", open: false };
+  it("restores the previously-active tab on reload", async () => {
+    // The page before left s2 active; a reload must reopen s2, not the oldest s1.
+    keepSingle("s2");
     const root = document.createElement("div");
     document.body.appendChild(root);
     term = await mountTerminal(root, { features: () => [tabs()] });
@@ -429,73 +424,8 @@ describe("tabs feature", () => {
     expect(setSession).toHaveBeenCalledWith("s2");
   });
 
-  // The WRITE half of the restore above: the record is written on every switch
-  // and never by a read, so what the server holds after a boot and after a click
-  // can only have come from the feature under test.
-
-  it("does not write the record back on a read: a boot that shows the record's tab sends no PUT", async () => {
-    layoutBody = { left: "s1", right: null, handle: 0.5, selected: "left", open: false };
-    const root = document.createElement("div");
-    document.body.appendChild(root);
-    term = await mountTerminal(root, { features: () => [tabs()] });
-    await until(() => root.querySelectorAll(".wt-tab").length === 2);
-    await new Promise((r) => setTimeout(r, 0));
-
-    expect(root.querySelectorAll(".wt-tab")[0]?.classList.contains("wt-tab-active")).toBe(true);
-    expect(layoutWrites).toEqual([]);
-  });
-
-  it("records the tab a switch moved to, as the shown left tab of a closed split", async () => {
-    // Seeded with s1, the id the ladder lands on anyway, so this case pins the
-    // SWITCH's write and nothing else. Every other witness of a switch (the
-    // renderer bind, the WS reconnect, the active class) is unchanged by a missing
-    // write.
-    layoutBody = { left: "s1", right: null, handle: 0.5, selected: "left", open: false };
-    const root = document.createElement("div");
-    document.body.appendChild(root);
-    term = await mountTerminal(root, { features: () => [tabs()] });
-    await until(() => root.querySelectorAll(".wt-tab").length === 2);
-
-    root.querySelectorAll<HTMLElement>(".wt-tab")[1]?.click();
-    await until(() => layoutWrites.length > 0);
-
-    expect(root.querySelectorAll(".wt-tab")[1]?.classList.contains("wt-tab-active")).toBe(true);
-    expect(layoutWrites).toEqual([
-      { left: "s2", right: null, handle: 0.5, selected: "left", open: false },
-    ]);
-  });
-
-  it("writes the record when the split opens and again when it closes, one PUT each", async () => {
-    layoutBody = { left: "s1", right: null, handle: 0.5, selected: "left", open: false };
-    const root = document.createElement("div");
-    root.style.width = "1000px";
-    root.style.height = "600px";
-    document.body.appendChild(root);
-    term = await mountTerminal(root, { features: () => [tabs()], split: true });
-    await until(() => root.querySelectorAll(".wt-tab").length === 2);
-    await new Promise((r) => setTimeout(r, 0));
-    expect(layoutWrites).toEqual([]);
-
-    expect(term.split?.open()).toBe(true);
-    await until(() => layoutWrites.length > 0);
-    expect(layoutWrites).toEqual([
-      { left: "s1", right: null, handle: 0.5, selected: "left", open: true },
-    ]);
-
-    expect(term.split?.close()).toBe(true);
-    await until(() => layoutWrites.length > 1);
-    expect(layoutWrites).toHaveLength(2);
-    expect(layoutWrites[1]).toEqual({
-      left: "s1",
-      right: null,
-      handle: 0.5,
-      selected: "left",
-      open: false,
-    });
-  });
-
-  it("writes a committed handle share once, and a drag preview never", async () => {
-    layoutBody = { left: "s1", right: null, handle: 0.5, selected: "left", open: false };
+  it("commits a released drag in its own task, before a server fact of the next frame can hold it", async () => {
+    keepSingle("s1");
     const root = document.createElement("div");
     root.style.width = "1000px";
     root.style.height = "600px";
@@ -503,43 +433,19 @@ describe("tabs feature", () => {
     term = await mountTerminal(root, { features: () => [tabs()], split: true });
     await until(() => root.querySelectorAll(".wt-tab").length === 2);
     term.split?.open();
-    await until(() => layoutWrites.length > 0);
-
-    expect(term.split?.setRatio(0.2, false)).toBe(true);
-    expect(term.split?.setRatio(0.3, false)).toBe(true);
-    await new Promise((r) => setTimeout(r, 0));
-    expect(layoutWrites).toHaveLength(1);
-
-    expect(term.split?.setRatio(0.4, true)).toBe(true);
-    await until(() => layoutWrites.length > 1);
-    expect(layoutWrites).toHaveLength(2);
-    expect(layoutWrites[1]?.handle).toBe(0.4);
-    expect(layoutWrites[1]?.open).toBe(true);
-  });
-
-  it("commits a released drag in its own task, before a server fact of the next frame can hold its write", async () => {
-    layoutBody = { left: "s1", right: null, handle: 0.5, selected: "left", open: false };
-    const root = document.createElement("div");
-    root.style.width = "1000px";
-    root.style.height = "600px";
-    document.body.appendChild(root);
-    term = await mountTerminal(root, { features: () => [tabs()], split: true });
-    await until(() => root.querySelectorAll(".wt-tab").length === 2);
-    term.split?.open();
-    await until(() => layoutWrites.length > 0);
     vi.stubGlobal("requestAnimationFrame", (): number => 1);
     vi.stubGlobal("cancelAnimationFrame", (): void => undefined);
 
     expect(term.split?.setRatio(0.4, true)).toBe(true);
     await new Promise((r) => setTimeout(r, 0));
-    expect(layoutWrites.map((w) => w.handle)).toEqual([0.5, 0.4]);
+    expect(keptHere()).toMatchObject({ open: true, handle: 0.4 });
   });
 
   it("restores the saved active tab when the status snapshot wins the boot race", async () => {
     // The real app always has an activityMonitor, and its snapshot reaches tabs
     // before the bootstrap's GET /api/sessions answers: a page that placed the
     // first snapshot row would open on the oldest tab instead of the saved one.
-    layoutBody = { left: "s2", right: null, handle: 0.5, selected: "left", open: false };
+    keepSingle("s2");
     const monitor = snapshotMonitor([
       { id: "s1", status: "idle", title: "one", createdAt: "1" },
       { id: "s2", status: "idle", title: "two", createdAt: "2" },
@@ -562,7 +468,7 @@ describe("tabs feature", () => {
   });
 
   it("activates a tab adopted after the bootstrap failed (server down at load, then back)", async () => {
-    // The bootstrap fails outright (the layout read rejects, the list is refused),
+    // The bootstrap fails outright (neither the restore question nor the list answers),
     // leaving the retry chrome up. When the status stream later adopts a
     // session, the boot repair must still show it, or the tab stays blank: the
     // repair is armed on every bootstrap exit, not only success.
@@ -588,7 +494,7 @@ describe("tabs feature", () => {
 
   it("falls back to the oldest tab when the saved active id no longer exists", async () => {
     // The saved tab was closed before the reload; activate the oldest instead.
-    layoutBody = { left: "s-gone", right: null, handle: 0.5, selected: "left", open: false };
+    keepSingle("s-gone");
     const root = document.createElement("div");
     document.body.appendChild(root);
     term = await mountTerminal(root, { features: () => [tabs()] });
@@ -631,7 +537,7 @@ describe("tabs feature", () => {
   });
 
   it("ignores a saved active id whose session has exited (no reload-onto-a-corpse)", async () => {
-    layoutBody = { left: "s1", right: null, handle: 0.5, selected: "left", open: false };
+    keepSingle("s1");
     listBody = [
       { id: "s1", title: "dead", createdAt: "1", status: "exited" },
       { id: "s2", title: "alive", createdAt: "2", status: "idle" },
@@ -2008,7 +1914,7 @@ describe("tabs feature", () => {
   // --- Tab arrangement and hostile storage ---
   // The server owns the arrangement (PUT /api/sessions/order, read back as
   // SessionInfo.order). The strip must still work when Storage is hostile,
-  // since the active-tab write still touches it.
+  // since the kept arrangement still touches it.
 
   it("survives storage that throws (Safari private mode) without losing the reorder", async () => {
     stubHostileStorage();
@@ -2031,9 +1937,9 @@ describe("tabs feature", () => {
     expect(idsOf(root)).toEqual(["two", "one"]);
   });
 
-  it("still switches tabs when the active-tab record cannot be written", async () => {
+  it("still switches tabs when nothing can be kept", async () => {
     // The bootstrap's read and write are not the only storage the strip touches:
-    // every switch records the new active id. Unguarded, a refused write there
+    // every switch keeps the new active tab. Unguarded, a refused write there
     // throws out of the switch and leaves the renderer bound to the old tab.
     stubHostileStorage();
     const root = document.createElement("div");
@@ -2176,17 +2082,10 @@ describe("tabs feature: boot race (stream-open reconcile vs bootstrap create)", 
     let gets = 0;
     fetchMock.mockImplementation((url: string | URL, init?: RequestInit) => {
       const method = init?.method ?? "GET";
-      // The layout record is the bootstrap's other read; only the session
+      // The bootstrap first asks whether the set is complete; only the session
       // listings take part in the race.
       if (String(url).endsWith("/layout")) {
-        return Promise.resolve(
-          method === "PUT"
-            ? jsonResponse(null, 204)
-            : jsonResponse(
-                { left: null, right: null, handle: 0.5, selected: "left", open: false },
-                200,
-              ),
-        );
+        return Promise.resolve(jsonResponse(null, 200));
       }
       if (method === "POST") {
         posts++;
@@ -2262,9 +2161,7 @@ describe("tabs feature: a request that settles after teardown", () => {
         });
       }
       if (String(url).endsWith("/layout")) {
-        return Promise.resolve(
-          method === "PUT" ? jsonResponse(null, 204) : jsonResponse(layoutBody),
-        );
+        return Promise.resolve(jsonResponse(null, 200));
       }
       if (method === "POST") {
         return Promise.resolve(
@@ -5266,13 +5163,12 @@ describe("tabs: in a second document", () => {
     }
   });
 
-  it("lists sessions and reads and writes the layout record through the frame's own fetch, never the importing page's", async () => {
+  it("asks for a complete set and lists sessions through the frame's own fetch, never the importing page's", async () => {
     const second = secondDocument();
     const outer = vi.fn(fetchMock.getMockImplementation() ?? (() => Promise.reject(new Error())));
     vi.stubGlobal("fetch", outer);
     term = await mountTerminal(second.root, { features: () => [tabs()] });
     await until(() => second.root.querySelectorAll(".wt-tab").length === 2);
-    await until(() => layoutWrites.length === 1);
     const urls = fetchMock.mock.calls.map((c) => String(c[0]));
     expect(urls).toContain("/api/sessions");
     expect(urls).toContain("/api/sessions/layout");

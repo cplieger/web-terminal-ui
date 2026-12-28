@@ -34,7 +34,7 @@ export function createArrangement(win: Window, apiBase: string): Arrangement {
     read(sessions) {
       const idOf = new Map(sessions.map((s) => [s.alias, s.id]));
       for (const store of stores()) {
-        const kept = parse(store.getItem(key));
+        const kept = keptIn(store, key);
         if (kept === null) {
           continue;
         }
@@ -69,9 +69,9 @@ export function createArrangement(win: Window, apiBase: string): Arrangement {
   };
 }
 
-function parse(text: string | null): PaneLayout | null {
+function keptIn(store: Storage, key: string): PaneLayout | null {
   try {
-    const kept: unknown = JSON.parse(text ?? "null");
+    const kept: unknown = JSON.parse(store.getItem(key) ?? "null");
     return (kept as Partial<Kept> | null)?.version === VERSION ? readPaneLayout(kept) : null;
   } catch {
     return null;

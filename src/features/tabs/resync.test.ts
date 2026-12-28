@@ -1,7 +1,7 @@
 // A server restarting under an open page: every tab the page knew is gone from
 // its list, and the restored set arrives under new ids with the old aliases. The
 // page drops the dead tabs without placing anything, settles the new set, and
-// places it by the address and the record, never by arrival order. Driven
+// places it by the address and the kept arrangement, never by arrival order. Driven
 // through the real feature and kernel with a fake status stream; fetch answers
 // with real Responses.
 
@@ -11,15 +11,15 @@ import { surfacesOf } from "../../test-helpers/surfaces.js";
 import type { SessionStatus } from "@cplieger/web-terminal-engine";
 import { fakeMonitor, rootIn, shown, tick, until, type FakeMonitor } from "./test-helpers/split.js";
 import {
+  complete,
   created,
   held,
   mountScripted,
   ok,
   refuse,
   row,
-  scriptedServer,
-  splitRecord,
   type ScriptedMount,
+  scriptedServer,
   type ScriptedServer,
 } from "./test-helpers/scripted.js";
 
@@ -41,13 +41,6 @@ const X2 = row("X2", "a", "11");
 const Y2 = row("Y2", "b", "12");
 const Z = row("Z", "z", "13");
 const W = row("W", "w", "14");
-const closed = (id: string) => ({
-  left: id,
-  right: null,
-  selected: "left",
-  handle: 0.5,
-  open: false,
-});
 const status = (r: ReturnType<typeof row>): SessionStatus => r as unknown as SessionStatus;
 
 let server: ScriptedServer;
@@ -116,7 +109,6 @@ async function page(hash: string): Promise<ScriptedMount & { root: HTMLElement }
 
 /** A split page `#a,b` over X and Y. */
 async function splitPage(): Promise<ScriptedMount & { root: HTMLElement }> {
-  server.layout = [ok(splitRecord("X", "Y"))];
   server.list = [ok([X, Y])];
   const m = await page("#a,b");
   expect(panes(m)).toEqual(["X", "Y"]);
@@ -127,7 +119,7 @@ describe("resync after a server restart", () => {
   it("restores the split the address names onto the new sessions, creating nothing and pushing no history", async () => {
     const m = await splitPage();
     server.list = [ok([]), ok([X2, Y2])];
-    server.layout = [refuse(), ok(splitRecord("X2", "Y2"))];
+    server.layout = [refuse(), complete];
 
     monitor.open();
     await until(() => panes(m).join() === "X2,Y2", 200);
@@ -144,7 +136,6 @@ describe("resync after a server restart", () => {
     const m = await splitPage();
     const list = held(ok([X2, Y2]));
     server.list = [list.answer];
-    server.layout = [ok(splitRecord("X2", "Y2"))];
     const before = lists();
 
     monitor.open();
@@ -185,7 +176,6 @@ describe("resync after a server restart", () => {
   });
 
   it("settles onto a replacement another device made when the last tab is removed mid-reconcile", async () => {
-    server.layout = [ok(closed("X"))];
     server.list = [ok([X])];
     const m = await page("#a");
     const list = held(ok([row("Y", "y", "5")]));
@@ -211,7 +201,7 @@ describe("resync after a server restart", () => {
 
   it("holds placement across two reopens inside one settle", async () => {
     const m = await splitPage();
-    const layout = held(ok(splitRecord("X2", "Y2")));
+    const layout = held(complete);
     const reopenList = held(ok([X2, Y2, Z]));
     server.layout = [refuse(), layout.answer];
     server.list = [ok([]), ok([X2, Y2]), reopenList.answer];
@@ -247,12 +237,10 @@ describe("resync after a server restart", () => {
     expect(panes(m)).toEqual(["X2", "Z"]);
   });
 
-  it("lands on the record's tab without a notice when the restored set lacks the shown tab", async () => {
-    server.layout = [ok(closed("X"))];
+  it("lands on the first tab without a notice when the restored set lacks the shown tab", async () => {
     server.list = [ok([X])];
     const m = await page("#a");
     server.list = [ok([W])];
-    server.layout = [ok(closed("W"))];
 
     monitor.open();
     await until(() => shown(m.ctx(), "left") === "W", 200);
@@ -302,7 +290,7 @@ describe("what a restart's settle places", () => {
 
   it("does not place a session made elsewhere that arrives during the resync", async () => {
     const m = await splitPage();
-    const layout = held(ok(splitRecord("X2", "Y2")));
+    const layout = held(complete);
     server.layout = [layout.answer];
     server.list = [ok([X2, Y2]), ok([X2, Y2, Z])];
     const before = layoutReads();
@@ -321,7 +309,7 @@ describe("what a restart's settle places", () => {
 
   it("places a restarted server's sessions by the address when the stream reopen's snapshot names only them", async () => {
     const m = await splitPage();
-    const layout = held(ok(splitRecord("X2", "Y2")));
+    const layout = held(complete);
     server.layout = [layout.answer];
     server.list = [ok([X2, Y2]), ok([X2, Y2, R3])];
     const before = layoutReads();
@@ -343,12 +331,10 @@ describe("what a restart's settle places", () => {
 
   it("resyncs when a poll's list misses every known tab", async () => {
     History.prototype.replaceState.call(history, null, "", "#a,b");
-    server.layout = [ok(splitRecord("X", "Y"))];
     server.list = [ok([X, Y])];
     const root = rootIn(1000);
     const m = await mountScripted(root, { tabsOpts: { pollMs: 40 } });
     await until(() => panes(m).join() === "X,Y", 200);
-    server.layout = [ok(splitRecord("X2", "Y2"))];
     server.list = [ok([X2, Y2])];
 
     await until(() => panes(m).join() === "X2,Y2", 400);
@@ -357,69 +343,10 @@ describe("what a restart's settle places", () => {
     expect(strip(m)).toEqual(["X2", "Y2"]);
     expect(server.count("POST", "/api/sessions")).toBe(0);
   });
-
-  it.each([
-    { code: "session_layout_stale", message: "stale" },
-    // A server before the error codes says the same with a bare 409.
-    { message: "stale" },
-  ])(
-    "writes the settled set once after a stale 409 whose re-list shows a restart: %j",
-    async (body) => {
-      const m = await splitPage();
-      await settleFrames();
-      const puts = () =>
-        server.log.filter((r) => r.method === "PUT" && r.path === "/api/sessions/layout");
-      server.putLayout = [{ status: 409, body }, { status: 204 }];
-      server.layout = [ok(splitRecord("X2", "Y2"))];
-      server.list = [ok([X2, Y2])];
-      const before = puts().length;
-
-      m.ctx().shell.select("right");
-      await until(() => panes(m).join() === "X2,Y2", 200);
-      await until(() => puts().length >= before + 2, 200);
-      await settleFrames();
-
-      expect(panes(m)).toEqual(["X2", "Y2"]);
-      expect(
-        puts()
-          .slice(before + 1)
-          .map((r) => r.body),
-      ).toEqual([expect.objectContaining({ left: "X2", right: "Y2", handle: 0.5, open: true })]);
-    },
-  );
-});
-
-describe("a 409 layout write refused with another engine code", () => {
-  it("is a plain write failure: no re-list and no rewrite", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const m = await splitPage();
-    await settleFrames();
-    const puts = () =>
-      server.log.filter((r) => r.method === "PUT" && r.path === "/api/sessions/layout");
-    // An engine code decides by itself, whatever the status.
-    server.putLayout = [
-      { status: 409, body: { code: "session_layout_invalid", message: "stale" } },
-      { status: 204 },
-    ];
-    server.layout = [ok(splitRecord("X2", "Y2"))];
-    server.list = [ok([X2, Y2])];
-    const before = puts().length;
-    const lists = server.count("GET", "/api/sessions");
-
-    m.ctx().shell.select("right");
-    await until(() => puts().length >= before + 1, 200);
-    await settleFrames();
-
-    expect(puts()).toHaveLength(before + 1);
-    expect(server.count("GET", "/api/sessions")).toBe(lists);
-    expect(panes(m)).toEqual(["X", "Y"]);
-    expect(String(warn.mock.calls.at(-1)?.[0])).toContain("could not write the pane layout");
-  });
 });
 
 describe("explicit requests during a wait", () => {
   it("still creates the tab the user asked for with + once the server stops refusing", async () => {
-    server.layout = [ok(closed("X"))];
     server.list = [ok([X])];
     const m = await page("#a");
     server.post = [refuse(), created(row("N", "n", "9"))];
@@ -431,7 +358,6 @@ describe("explicit requests during a wait", () => {
   });
 
   it("still replaces the last tab the user closes", async () => {
-    server.layout = [ok(closed("X"))];
     server.list = [ok([X])];
     const m = await page("#a");
     server.post = [created(row("N", "n", "9"))];
@@ -455,7 +381,7 @@ describe("a new tab answered while a restart settles", () => {
     readonly release: () => void;
   }> {
     const m = await splitPage();
-    const layout = held(ok(splitRecord("X2", "Y2")));
+    const layout = held(complete);
     server.layout = [layout.answer];
     server.list = [ok([X2, Y2]), ok([X2, Y2, N])];
     server.post = [created(N)];

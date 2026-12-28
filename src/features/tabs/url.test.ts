@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
 import { surfacesOf } from "../../test-helpers/surfaces.js";
 import type { SessionStatus } from "@cplieger/web-terminal-engine";
+import { keepOnDevice, keptHere } from "./test-helpers/kept.js";
 import {
   chipOf,
   fakeMonitor,
@@ -45,7 +46,7 @@ const session = (id: string, alias: string | undefined, createdAt: string): Sess
     title: id,
     createdAt,
     status: "idle",
-    ...(alias === undefined ? {} : { alias }),
+    alias,
   }) as SessionStatus;
 
 beforeEach(() => {
@@ -101,22 +102,25 @@ async function mount(
 }
 
 describe("boot", () => {
-  it("shows the tab the address names over the record, without a history entry, and moves the record to it", async () => {
-    server.layout = { open: false, left: "s1", right: null, handle: 0.5, selected: "left" };
+  it("shows the tab the address names over the one the device kept, without a history entry, and keeps it from then on", async () => {
+    keepOnDevice({ open: false, left: A, right: null, handle: 0.5, selected: "left" });
     const pushed = pushesSince();
     const { ctx } = await mount(`#${B}`);
 
     expect(shown(ctx, "left")).toBe("s2");
     expect(location.hash).toBe(`#${B}`);
     expect(pushed()).toBe(0);
-    await until(() => server.writes.length > 0);
-    expect(server.writes).toEqual([
-      { left: "s2", right: null, handle: 0.5, selected: "left", open: false },
-    ]);
+    expect(keptHere()).toEqual({
+      left: B,
+      right: null,
+      handle: 0.5,
+      selected: "left",
+      open: false,
+    });
   });
 
-  it("opens both panes a split address names, keeping the record's selection and handle when it names the same tabs", async () => {
-    server.layout = { open: true, left: "s1", right: "s2", handle: 0.4, selected: "right" };
+  it("opens both panes a split address names, with the kept selection and handle when they were kept for the same tabs", async () => {
+    keepOnDevice({ open: true, left: A, right: B, handle: 0.4, selected: "right" });
     const { term, ctx } = await mount(`#${A},${B}`);
 
     expect(term.split?.isOpen()).toBe(true);
@@ -124,23 +128,19 @@ describe("boot", () => {
     expect(shown(ctx, "right")).toBe("s2");
     expect(ctx.shell.selected()).toBe("right");
     expect(term.split?.state().committedRatio).toBe(0.4);
-    expect(server.writes).toEqual([]);
   });
 
-  it("selects the left pane and rewrites the record when the split address differs from it", async () => {
-    server.layout = { open: true, left: "s1", right: "s2", handle: 0.4, selected: "right" };
+  it("selects the left pane when the split address names other tabs than the device kept", async () => {
+    keepOnDevice({ open: true, left: A, right: B, handle: 0.4, selected: "right" });
     const { ctx } = await mount(`#${C},${A}`);
 
     expect(shown(ctx, "left")).toBe("s3");
     expect(shown(ctx, "right")).toBe("s1");
     expect(ctx.shell.selected()).toBe("left");
-    await until(() => server.writes.length > 0);
-    expect(server.writes).toEqual([
-      { left: "s3", right: "s1", handle: 0.4, selected: "left", open: true },
-    ]);
+    expect(keptHere()).toEqual({ left: C, right: A, handle: 0.4, selected: "left", open: true });
   });
 
-  it("boots the record's tab on an unknown alias, tells a deep link once and canonicalises in place", async () => {
+  it("boots the first tab on an unknown alias, tells a deep link once and canonicalises in place", async () => {
     const pushed = pushesSince();
     const { root, ctx } = await mount("#zzzzzzzz");
 
@@ -333,10 +333,7 @@ describe("navigating the address", () => {
     expect(server.lists()).toBe(lists);
     expect(server.posts()).toBe(0);
     expect(server.deletes()).toEqual([]);
-    // Only the layout record follows; no session is created, listed or closed.
-    expect(
-      server.fetch.mock.calls.slice(calls).every((c) => String(c[0]).endsWith("/layout")),
-    ).toBe(true);
+    expect(server.fetch.mock.calls.slice(calls)).toEqual([]);
     expect(location.hash).toBe(`#${B},${A}`);
   });
 
@@ -455,7 +452,7 @@ describe("navigating the address", () => {
   });
 
   it("applies both sides to a collapsed split", async () => {
-    server.layout = { open: true, left: "s1", right: "s2", handle: 0.5, selected: "left" };
+    keepOnDevice({ open: true, left: A, right: B, handle: 0.5, selected: "left" });
     const { term, ctx } = await mount("", { width: 720 });
     expect(term.split?.state().collapsed).toBe(true);
 

@@ -3,6 +3,7 @@ import type { SessionStatus } from "@cplieger/web-terminal-engine";
 import { tabs } from "../index.js";
 import type { TabsApi, TabsOptions } from "../index.js";
 import type { PaneLayout } from "../model.js";
+import { recordKept } from "./kept.js";
 import { mountTerminal } from "../../../test-helpers/mount.js";
 import { recordingSurfacesFor, surfacesOf, type Surfaces } from "../../../test-helpers/surfaces.js";
 import type { EngineFake, FakeEngineRecord } from "../../../test-helpers/fake-engine.js";
@@ -53,32 +54,21 @@ export function gate(): Gate {
 
 /** The REST API as the tabs feature sees it, every answer settable per test. */
 export interface FakeSessionServer {
-  /** `GET /api/sessions`. */
+  /** `GET /api/sessions`; a row without an alias gets its id for one. */
   list: unknown[];
-  /** `GET /api/sessions/layout`; null answers 404. */
-  layout: PaneLayout | null;
-  /** The status of the next `GET /api/sessions/layout` when not 200. */
+  /** What `GET /api/sessions/layout` answers, the server's word on its restore. */
   layoutReadStatus: number;
-  /** The status every `PUT /api/sessions/layout` answers. */
-  putStatus: number;
-  /** The status of the next `PUT` alone, consumed by it. */
-  putOnce: number | null;
   /** The status `POST /api/sessions` answers; 201 creates `s-new`. */
   postStatus: number;
-  /** The alias the 201 body gives `s-new`, absent when undefined. */
-  newAlias: string | undefined;
+  /** The alias the 201 body gives `s-new`. */
+  newAlias: string;
   /** When set, `POST` answers only once this settles. */
   postGate: Gate | null;
   /** When set, `DELETE` answers only once this settles. */
   deleteGate: Gate | null;
-  /** When set, `PUT /api/sessions/layout` answers only once this settles; each
-   *  PUT takes the gate that was set when it arrived. */
-  putGate: Gate | null;
   /** The status `PUT /api/sessions/order` answers, and its gate. */
   orderStatus: number;
   orderGate: Gate | null;
-  /** Every `PUT` body, in order. */
-  writes: PaneLayout[];
   readonly fetch: Mock<(url: string | URL, init?: RequestInit) => Promise<Response>>;
   posts(): number;
   deletes(): string[];
@@ -106,33 +96,19 @@ export function fakeServer(): FakeSessionServer {
       { id: "s1", title: "one", createdAt: "1", status: "idle" },
       { id: "s2", title: "two", createdAt: "2", status: "idle" },
     ],
-    layout: { left: null, right: null, handle: 0.5, selected: "left", open: false },
     layoutReadStatus: 200,
-    putStatus: 204,
-    putOnce: null,
     postStatus: 201,
-    newAlias: undefined,
+    newAlias: "s-new",
     postGate: null,
     deleteGate: null,
-    putGate: null,
     orderStatus: 204,
     orderGate: null,
-    writes: [],
     fetch: vi.fn(async (url: string | URL, init?: RequestInit): Promise<Response> => {
       const method = init?.method ?? "GET";
       if (String(url).endsWith("/layout")) {
-        if (method === "PUT") {
-          const body = init?.body;
-          server.writes.push(JSON.parse(typeof body === "string" ? body : "") as PaneLayout);
-          const status = server.putOnce ?? server.putStatus;
-          server.putOnce = null;
-          await server.putGate?.promise;
-          return status === 204 ? jsonResponse(null, 204) : refusal(status, "session_layout_stale");
-        }
-        if (server.layoutReadStatus !== 200) {
-          return refusal(server.layoutReadStatus, "");
-        }
-        return server.layout === null ? refusal(404, "") : jsonResponse(server.layout, 200);
+        return server.layoutReadStatus === 200
+          ? jsonResponse(null, 200)
+          : refusal(server.layoutReadStatus, "");
       }
       if (String(url).endsWith("/order")) {
         const gate = server.orderGate;
@@ -150,7 +126,7 @@ export function fakeServer(): FakeSessionServer {
                 title: "",
                 createdAt: "9",
                 status: "idle",
-                ...(server.newAlias === undefined ? {} : { alias: server.newAlias }),
+                alias: server.newAlias,
               }
             : { message: "no" },
           server.postStatus,
@@ -160,7 +136,10 @@ export function fakeServer(): FakeSessionServer {
         await server.deleteGate?.promise;
         return jsonResponse(null, 204);
       }
-      return jsonResponse(server.list, 200);
+      return jsonResponse(
+        server.list.map((row) => ({ alias: (row as { id: string }).id, ...(row as object) })),
+        200,
+      );
     }),
     posts: () => server.fetch.mock.calls.filter((c) => c[1]?.method === "POST").length,
     deletes: () =>
@@ -244,7 +223,7 @@ export function fakeMonitor(): FakeMonitor {
   return {
     feature,
     emit: (s) => {
-      const rec = number(s);
+      const rec = number({ alias: s.id, ...s });
       for (const cb of [...subs]) {
         cb(rec);
       }
@@ -296,6 +275,8 @@ export interface Mounted {
   readonly ctx: TerminalContext;
   readonly api: TabsApi;
   readonly surfaces: Surfaces;
+  /** Every arrangement kept since the boot, oldest first. */
+  readonly kept: PaneLayout[];
 }
 
 export interface MountSpec {
@@ -326,6 +307,7 @@ export async function mountTabbed(
     },
   };
   const feature = tabs(spec.tabsOpts);
+  const kept = recordKept();
   const surfaces = recordingSurfacesFor(root);
   const term = await mountTerminal(root, {
     split: true,
@@ -340,7 +322,8 @@ export async function mountTabbed(
   if (!ctxRef || !feature.api) {
     throw new Error("tabs never set up");
   }
-  return { root, term, ctx: ctxRef, api: feature.api, surfaces };
+  kept.length = 0;
+  return { root, term, ctx: ctxRef, api: feature.api, surfaces, kept };
 }
 
 export const chips = (root: HTMLElement): HTMLElement[] =>

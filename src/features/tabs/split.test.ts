@@ -12,6 +12,7 @@ import type {
   TerminalFeature,
   TerminalStartupFailure,
 } from "../../kernel/types.js";
+import { keepOnDevice } from "./test-helpers/kept.js";
 import {
   activeLabels,
   chipOf,
@@ -349,7 +350,7 @@ describe("the split button", () => {
       { id: "s2", title: "two", createdAt: "2", status: "idle" },
       { id: "s3", title: "three", createdAt: "3", status: "idle" },
     ];
-    server.layout = { left: "s2", right: null, handle: 0.5, selected: "left", open: false };
+    keepOnDevice({ left: "s2", right: null, handle: 0.5, selected: "left", open: false });
     const root = rootIn();
     const { term, ctx } = await mountTabbed(root, server);
     expect(shown(ctx, "left")).toBe("s2");
@@ -359,7 +360,7 @@ describe("the split button", () => {
     term.destroy();
 
     fake.reset();
-    server.layout = { left: "s3", right: null, handle: 0.5, selected: "left", open: false };
+    keepOnDevice({ left: "s3", right: null, handle: 0.5, selected: "left", open: false });
     const root2 = rootIn();
     const second = await mountTabbed(root2, server);
     expect(shown(second.ctx, "left")).toBe("s3");
@@ -873,7 +874,7 @@ describe("the snap items", () => {
 
   it("snapping the selected pane's tab to the right empties the left, shows it on the right and selects the right, forgetting before attaching", async () => {
     const root = rootIn();
-    const { term, ctx } = await mountTabbed(root, server);
+    const { term, ctx, kept } = await mountTabbed(root, server);
     term.split?.open();
     const left = engineOn(root, "left");
     const right = engineOn(root, "right");
@@ -898,8 +899,8 @@ describe("the snap items", () => {
     expect(shown(ctx, "left")).toBeNull();
     expect(shown(ctx, "right")).toBe("s1");
     expect(ctx.shell.selected()).toBe("right");
-    await until(() => server.writes.length > 0);
-    expect(server.writes.at(-1)).toEqual({
+    await until(() => kept.length > 0);
+    expect(kept.at(-1)).toEqual({
       left: null,
       right: "s1",
       handle: 0.5,
@@ -914,7 +915,7 @@ describe("the snap items", () => {
 
   it("snapping an unshown tab while closed opens the split and shows it on the named side and keeps the single view's tab on the other", async () => {
     const root = rootIn();
-    const { term, ctx } = await mountTabbed(root, server);
+    const { term, ctx, kept } = await mountTabbed(root, server);
     expect(term.split?.isOpen()).toBe(false);
 
     menuItem(openTabMenu(root, "two"), "Snap to left").click();
@@ -924,10 +925,8 @@ describe("the snap items", () => {
     expect(ctx.shell.selected()).toBe("left");
     expect(activeLabels(root)).toEqual(["one", "two"]);
     expect(chips(root)).toHaveLength(2);
-    await until(() => server.writes.length > 0);
-    expect(server.writes).toEqual([
-      { left: "s2", right: "s1", handle: 0.5, selected: "left", open: true },
-    ]);
+    await until(() => kept.length > 0);
+    expect(kept).toEqual([{ left: "s2", right: "s1", handle: 0.5, selected: "left", open: true }]);
   });
 
   it("with both panes shown, snapping the right tab to the left swaps the two views and selects the left pane", async () => {
@@ -978,25 +977,25 @@ describe("the snap items", () => {
 
   it("snap() refuses an unknown id and an invalid side and changes nothing", async () => {
     const root = rootIn();
-    const { term, ctx, api } = await mountTabbed(root, server);
+    const { term, ctx, api, kept } = await mountTabbed(root, server);
     expect(api.snap("nope", "left")).toBe(false);
     expect(api.snap("s2", "middle" as PaneSide)).toBe(false);
     expect(api.snap("s2", 42 as unknown as PaneSide)).toBe(false);
     expect(term.split?.isOpen()).toBe(false);
     expect(shown(ctx, "left")).toBe("s1");
     await tick();
-    expect(server.writes).toEqual([]);
+    expect(kept).toEqual([]);
   });
 
   it("a snap of a tab onto the side that already shows it changes nothing, selection included, and returns true", async () => {
     const root = rootIn();
-    const { term, ctx, api } = await mountTabbed(root, server);
+    const { term, ctx, api, kept } = await mountTabbed(root, server);
     term.split?.open();
     chipOf(root, "two").click();
     expect(ctx.shell.selected()).toBe("right");
-    await until(() => server.writes.length > 0);
+    await until(() => kept.length > 0);
     await tick();
-    const writes = server.writes.length;
+    const before = kept.length;
     for (const e of fake.engines) {
       e.connection.setSession.mockClear();
       e.connection.forgetSession.mockClear();
@@ -1011,12 +1010,12 @@ describe("the snap items", () => {
       expect(e.connection.forgetSession).not.toHaveBeenCalled();
     }
     await tick();
-    expect(server.writes).toHaveLength(writes);
+    expect(kept).toHaveLength(before);
   });
 
   it("a snap of the single view's tab onto the left opens the split with its partner on the right", async () => {
     const root = rootIn();
-    const { term, ctx, api } = await mountTabbed(root, server);
+    const { term, ctx, api, kept } = await mountTabbed(root, server);
     expect(term.split?.isOpen()).toBe(false);
 
     const left = engineOn(root, "left");
@@ -1033,11 +1032,9 @@ describe("the snap items", () => {
     expect(left.connection.forgetSession).not.toHaveBeenCalled();
     expect(left.connection.setSession).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(textareaOf(root, "left"));
-    await until(() => server.writes.length > 0);
+    await until(() => kept.length > 0);
     await tick();
-    expect(server.writes).toEqual([
-      { left: "s1", right: "s2", handle: 0.5, selected: "left", open: true },
-    ]);
+    expect(kept).toEqual([{ left: "s1", right: "s2", handle: 0.5, selected: "left", open: true }]);
     expect(server.posts()).toBe(0);
   });
 
@@ -1211,7 +1208,7 @@ describe("the snap items", () => {
 describe("drag and drop onto a half", () => {
   it("opens the split with the dragged tab on the dropped half and keeps the single view's tab on the other", async () => {
     const root = rootIn();
-    const { term, ctx } = await mountTabbed(root, server);
+    const { term, ctx, kept } = await mountTabbed(root, server);
     chipOf(root, "two").click();
     expect(term.split?.isOpen()).toBe(false);
     expect(shown(ctx, "left")).toBe("s2");
@@ -1229,11 +1226,15 @@ describe("drag and drop onto a half", () => {
     expect(shown(ctx, "right")).toBe("s2");
     expect(ctx.shell.selected()).toBe("left");
     expect(activeLabels(root)).toEqual(["one", "two"]);
-    await until(() => server.writes.length > 0);
+    await until(() => kept.length > 0);
     await tick();
-    expect(server.writes).toEqual([
-      { left: "s1", right: "s2", handle: 0.5, selected: "left", open: true },
-    ]);
+    expect(kept.at(-1)).toEqual({
+      left: "s1",
+      right: "s2",
+      handle: 0.5,
+      selected: "left",
+      open: true,
+    });
     expect(server.posts()).toBe(0);
   });
 
@@ -1605,12 +1606,12 @@ describe("drag and drop onto a half", () => {
 
   it("a shown tab dropped on its own half of an open split changes nothing", async () => {
     const root = rootIn();
-    const { term, ctx } = await mountTabbed(root, server);
+    const { term, ctx, kept } = await mountTabbed(root, server);
     term.split?.open();
     chipOf(root, "two").click();
-    await until(() => server.writes.length > 0);
+    await until(() => kept.length > 0);
     await tick();
-    const writes = server.writes.length;
+    const before = kept.length;
     const chip = chipOf(root, "one");
     const dt = fakeDataTransfer();
     const rect = root.getBoundingClientRect();
@@ -1623,7 +1624,7 @@ describe("drag and drop onto a half", () => {
     expect(shown(ctx, "left")).toBe("s1");
     expect(shown(ctx, "right")).toBe("s2");
     await tick();
-    expect(server.writes).toHaveLength(writes);
+    expect(kept).toHaveLength(before);
   });
 
   it.each([
@@ -1639,7 +1640,7 @@ describe("drag and drop onto a half", () => {
       ];
       const monitor = fakeMonitor();
       const root = rootIn();
-      const { term, ctx, api } = await mountTabbed(root, server, {
+      const { term, ctx, api, kept } = await mountTabbed(root, server, {
         tabsOpts: { activityMonitor: monitor.feature },
         before: [monitor.feature],
       });
@@ -1658,7 +1659,7 @@ describe("drag and drop onto a half", () => {
       expect(term.split?.isOpen()).toBe(true);
       expect([shown(ctx, "left"), shown(ctx, "right")]).toEqual(["s1", "s3"]);
       expect(term.split?.state().committedRatio).toBe(0.5);
-      expect(server.writes.at(-1)).toEqual({
+      expect(kept.at(-1)).toEqual({
         left: "s1",
         right: "s3",
         handle: 0.5,
@@ -2196,7 +2197,7 @@ describe("bulk closes while the split is open", () => {
     ctx: TerminalContext;
   }> => {
     history.replaceState(null, "", location.pathname);
-    server.layout = { ...layout, handle: 0.5, selected: "left" };
+    keepOnDevice({ ...layout, handle: 0.5, selected: "left" });
     const root = rootIn();
     const { term, ctx } = await mountTabbed(root, server);
     await until(() => shown(ctx, "left") === layout.left && shown(ctx, "right") === layout.right);
@@ -2384,7 +2385,7 @@ describe("a failed second pane", () => {
   it("that held the only shown tab hands it to the empty survivor before failing, which is selected and receives the typing", async () => {
     const root = rootIn();
     const late = lateRejecting();
-    const { term, ctx, api } = await mountTabbed(root, server, {
+    const { term, ctx, api, kept } = await mountTabbed(root, server, {
       opts: { onFatalError: () => true },
       panes: () => [late.feature()],
     });
@@ -2396,9 +2397,9 @@ describe("a failed second pane", () => {
     expect(shown(ctx, "left")).toBeNull();
     expect(shown(ctx, "right")).toBe("s1");
     expect(ctx.shell.selected()).toBe("right");
-    await until(() => server.writes.length >= 1);
+    await until(() => kept.length >= 1);
     await tick();
-    const writes = server.writes.length;
+    const before = kept.length;
     const left = engineOn(root, "left");
     const failing = fake.engines[1];
     left.connection.setSession.mockClear();
@@ -2416,8 +2417,8 @@ describe("a failed second pane", () => {
     ctx.send(new Uint8Array([0x41]));
     expect(left.connection.sendBinary).toHaveBeenCalledTimes(1);
     expect(failing?.connection.sendBinary).not.toHaveBeenCalled();
-    expect(server.writes).toHaveLength(writes + 1);
-    expect(server.writes[writes]).toEqual({
+    expect(kept).toHaveLength(before + 1);
+    expect(kept[before]).toEqual({
       left: "s1",
       right: null,
       handle: 0.5,
@@ -2430,7 +2431,7 @@ describe("a failed second pane", () => {
     const root = rootIn();
     const late = lateRejecting();
     const seen: TerminalStartupFailure[] = [];
-    const { term, ctx, api } = await mountTabbed(root, server, {
+    const { term, ctx, api, kept } = await mountTabbed(root, server, {
       opts: {
         onFatalError(failure) {
           seen.push(failure);
@@ -2450,8 +2451,8 @@ describe("a failed second pane", () => {
     expect(ctx.shell.pane("left")?.session.id).toBe("s1");
     expect(ctx.shell.pane("right")?.state()).toBe("hidden");
     const healthyRoot = ctx.shell.pane("right")?.root;
-    await until(() => server.writes.at(-1)?.open === false);
-    const writes = server.writes.length;
+    await until(() => kept.at(-1)?.open === false);
+    const before = kept.length;
     primary?.connection.setSession.mockClear();
     primary?.connection.sendBinary.mockClear();
     textareaOf(root, "left").focus();
@@ -2484,8 +2485,8 @@ describe("a failed second pane", () => {
     ctx.send(new Uint8Array([0x41]));
     expect(primary?.connection.sendBinary).toHaveBeenCalledTimes(1);
     expect(failing?.connection.sendBinary).not.toHaveBeenCalled();
-    await until(() => server.writes.length > writes);
-    expect(server.writes.at(-1)).toEqual({
+    await until(() => kept.length > before);
+    expect(kept.at(-1)).toEqual({
       left: "s1",
       right: null,
       handle: 0.5,
@@ -2680,13 +2681,13 @@ describe("a failed second pane", () => {
     ["in a later frame", true],
     ["in the same commit", false],
   ])(
-    "is discarded when a removal empties the strip during a resync and its settle restores the record's split %s",
+    "is discarded when a removal empties the strip during a resync and its settle restores the kept split %s",
     async (_name, frame) => {
       server.list = [{ id: "s1", title: "one", createdAt: "1", status: "idle" }];
       const monitor = fakeMonitor();
       const root = rootIn();
       const late = lateRejecting();
-      const { term, ctx } = await mountTabbed(root, server, {
+      const { term, ctx, kept } = await mountTabbed(root, server, {
         opts: { onFatalError: () => true },
         tabsOpts: { activityMonitor: monitor.feature },
         before: [monitor.feature],
@@ -2708,7 +2709,7 @@ describe("a failed second pane", () => {
         { id: "s4", title: "four", createdAt: "4", status: "idle" },
         { id: "s5", title: "five", createdAt: "5", status: "idle" },
       ];
-      server.layout = { left: "s4", right: "s5", handle: 0.5, selected: "left", open: true };
+      keepOnDevice({ left: "s4", right: "s5", handle: 0.5, selected: "left", open: true });
       // The last tab removed elsewhere starts a resync, whose list waits on the gate.
       monitor.emit({ id: "s1", title: "one", createdAt: "1", status: "idle", removed: true });
       await nextCommit();
@@ -2728,15 +2729,15 @@ describe("a failed second pane", () => {
         await nextCommit();
         expect(term.split?.isOpen()).toBe(false);
       }
-      const writes = server.writes.length;
+      const before = kept.length;
       listGate.resolve();
       await until(() => server.lists() >= 3 && shown(ctx, "left") === "s4");
-      // The second resync's layout read: its settle is the last commit that writes.
+      // The second resync's layout read: its settle is the last commit.
       await until(() => server.layoutReads() >= 3);
       await nextCommit();
       await tick();
 
-      // The restore built a fresh right pane and bound the record's tab in it.
+      // The restore built a fresh right pane and bound the kept tab in it.
       const bound = fake.engines.filter((e) =>
         e.connection.setSession.mock.calls.some(([id]) => id === "s5"),
       );
@@ -2746,7 +2747,9 @@ describe("a failed second pane", () => {
       // The removal's own resync begins after the settle and drops no shown tab.
       expect(term.split?.isOpen()).toBe(true);
       expect([shown(ctx, "left"), shown(ctx, "right")]).toEqual(["s4", "s5"]);
-      expect(server.writes.slice(writes)).toEqual([]);
+      expect(kept.slice(before)).toEqual([
+        { left: "s4", right: "s5", handle: 0.5, selected: "left", open: true },
+      ]);
     },
   );
 
@@ -2815,7 +2818,7 @@ describe("a failed second pane", () => {
         return { api: undefined, teardown: () => undefined };
       },
     });
-    const { term, ctx, api } = await mountTabbed(root, server, {
+    const { term, ctx, api, kept } = await mountTabbed(root, server, {
       opts: { onFatalError: () => true },
       panes: () => [boom()],
     });
@@ -2823,7 +2826,7 @@ describe("a failed second pane", () => {
     term.split?.open();
     await tick();
     expect(ctx.shell.pane("right")?.state()).toBe("failed");
-    const writes = server.writes.length;
+    const before = kept.length;
 
     const attachedS2 = (): boolean =>
       fake.engines.some((e) => e.connection.setSession.mock.calls.some((c) => c[0] === "s2"));
@@ -2850,7 +2853,28 @@ describe("a failed second pane", () => {
     expect(shown(ctx, "left")).toBe("s1");
     expect(attachedS2()).toBe(false);
     await tick();
-    expect(server.writes).toHaveLength(writes);
+    expect(kept).toHaveLength(before);
     expect(term.split?.isOpen()).toBe(true);
+  });
+});
+
+describe("a refused order after teardown", () => {
+  it("starts no re-list", async () => {
+    const root = rootIn();
+    const { term } = await mountTabbed(root, server);
+    await tick();
+    const held = gate();
+    server.orderGate = held;
+    server.orderStatus = 409;
+
+    menuItem(openTabMenu(root, "one"), "Move right").click();
+    await until(() => server.fetch.mock.calls.some((c) => String(c[0]).endsWith("/order")));
+    const listsBefore = server.lists();
+    term.destroy();
+    held.resolve();
+    await tick();
+    await tick();
+    await tick();
+    expect(server.lists()).toBe(listsBefore);
   });
 });

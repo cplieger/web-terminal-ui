@@ -162,7 +162,7 @@ interface PageFacts {
   readonly dragging: boolean;
   /** The terminal was built with a split, so a settle may restore one. */
   readonly splitEnabled: boolean;
-  /** The split controller's committed share, the record's `handle`. */
+  /** The split controller's committed share, the kept `handle`. */
   readonly ratio: number;
 }
 
@@ -778,7 +778,7 @@ export function resyncBegan(
   return finish(d);
 }
 
-/** What a settle read: the sessions, the record, whether the list succeeded,
+/** What a settle read: the sessions, the kept arrangement, whether the list succeeded,
  *  and the route parsed off the address then (null when not read). */
 interface SettleInput {
   readonly sessions: readonly StatusRecord[];
@@ -838,7 +838,7 @@ function pushSettle(d: Draft, kind: "boot" | "resync", input: SettleInput): void
 }
 
 /** The boot's settled set: merged as boot sessions, the page started, the split's
- *  fit recorded, then placed by the address, the record or the oldest live tab. */
+ *  fit recorded, then placed by the address, the kept arrangement or the oldest live tab. */
 export function bootSettled(
   m: TabsModel,
   input: SettleInput & { readonly canOpen: boolean; readonly splitEnabled: boolean },
@@ -1148,7 +1148,7 @@ interface Rule {
 
 const NOOP: Rule = { moved: null, form: null };
 
-/** The one-time effects an event raises when it is first folded. */
+/** The one-time effects the events of one commit raise. */
 interface Edge {
   readonly toasts: Toast[];
   retry: boolean;
@@ -1172,7 +1172,6 @@ const otherSide = (side: PaneSide): PaneSide => (side === "left" ? "right" : "le
 class Folder {
   readonly s: FoldState;
   private readonly facts = new Map<string, SessionFact[]>();
-  /** The edge effects of every event this call folded for the first time. */
   readonly edge: Edge = noEdge();
   private readonly splitEnabled: boolean;
 
@@ -1287,49 +1286,31 @@ class Folder {
 
   /** Folds one event. */
   event(ev: FoldEvent): Rule {
-    const { rule, edge } = this.apply(ev);
-    this.raise(edge);
-    return rule;
-  }
-
-  private raise(e: Edge): void {
-    this.edge.toasts.push(...e.toasts);
-    this.edge.retry ||= e.retry;
-    this.edge.typing ||= e.typing;
-    this.edge.keyboardHeld ||= e.keyboardHeld;
-  }
-
-  private apply(ev: FoldEvent): { readonly rule: Rule; readonly edge: Edge } {
-    const edge = noEdge();
-    return { rule: this.ruleFor(ev, edge), edge };
-  }
-
-  private ruleFor(ev: FoldEvent, edge: Edge): Rule {
     switch (ev.kind) {
       case "arrival":
         return this.arrival(ev.id, ev.at);
       case "removal":
-        return this.removal(ev, edge);
+        return this.removal(ev);
       case "show":
-        edge.retry = true;
+        this.edge.retry = true;
         return this.show(ev.id, ev.at);
       case "own":
-        edge.retry = true;
-        edge.typing ||= ev.typing;
+        this.edge.retry = true;
+        this.edge.typing ||= ev.typing;
         return this.own(ev);
       case "snap":
-        edge.retry = true;
-        return this.snap(ev, edge);
+        this.edge.retry = true;
+        return this.snap(ev);
       case "split":
-        edge.retry = true;
+        this.edge.retry = true;
         return ev.open ? this.openSplit(ev.at) : this.closeSplit();
       case "route":
-        edge.retry = true;
-        return this.route(ev, edge);
+        this.edge.retry = true;
+        return this.route(ev);
       case "settle":
-        return this.settleRule(ev, edge);
+        return this.settleRule(ev);
       case "resyncBegan":
-        return this.resyncBegan(ev, edge);
+        return this.resyncBegan(ev);
       case "select":
         return this.select(ev.side);
       case "shell":
@@ -1343,7 +1324,7 @@ class Folder {
         this.s.fit = ev.canOpen;
         return NOOP;
       case "syncPoint":
-        edge.retry = true;
+        this.edge.retry = true;
         return NOOP;
       case "holdsChanged":
         this.s.held = ev.active;
@@ -1371,13 +1352,13 @@ class Folder {
     return { moved: "server", form: null };
   }
 
-  private removal(ev: Extract<TimelineEntry, { kind: "removal" }>, edge: Edge): Rule {
+  private removal(ev: Extract<TimelineEntry, { kind: "removal" }>): Rule {
     const gone = new Set(ev.ids);
     this.s.recent = this.s.recent.filter((id) => !gone.has(id));
     if (ev.by === "user") {
-      edge.retry = true;
-      edge.typing ||= ev.typing;
-      edge.keyboardHeld ||= ev.keyboardHeld;
+      this.edge.retry = true;
+      this.edge.typing ||= ev.typing;
+      this.edge.keyboardHeld ||= ev.keyboardHeld;
     }
     const isGone = (id: string | null): id is string => id !== null && gone.has(id);
     if (!isGone(this.s.left) && !isGone(this.s.right)) {
@@ -1448,7 +1429,7 @@ class Folder {
     return { moved: "user", form: "announce" };
   }
 
-  private snap(ev: Extract<TimelineEntry, { kind: "snap" }>, edge: Edge): Rule {
+  private snap(ev: Extract<TimelineEntry, { kind: "snap" }>): Rule {
     const { id, side, at } = ev;
     if (!this.presentAt(id, at)) {
       return NOOP;
@@ -1465,7 +1446,7 @@ class Folder {
     if (opening && partner === null) {
       return NOOP;
     }
-    edge.typing ||= ev.typing;
+    this.edge.typing ||= ev.typing;
     this.s.open = true;
     const displaced = this.s[side];
     this.put(side, id);
@@ -1500,9 +1481,9 @@ class Folder {
     return { moved: "user", form: null };
   }
 
-  private route(ev: Extract<TimelineEntry, { kind: "route" }>, edge: Edge): Rule {
+  private route(ev: Extract<TimelineEntry, { kind: "route" }>): Rule {
     if (ev.stale) {
-      edge.toasts.push("stale");
+      this.edge.toasts.push("stale");
     }
     const r = ev.route;
     if (r === null) {
@@ -1515,7 +1496,7 @@ class Folder {
     }
     const narrow = r.kind === "split" && !this.s.open && !this.s.fit;
     if (narrow) {
-      edge.toasts.push("narrow");
+      this.edge.toasts.push("narrow");
     }
     if (narrow || r.kind === "single") {
       const at = this.sideOf(first);
@@ -1550,13 +1531,13 @@ class Folder {
     return { moved: "user", form: announce ? "announce" : null };
   }
 
-  private settleRule(ev: Extract<TimelineEntry, { kind: "settle" }>, edge: Edge): Rule {
+  private settleRule(ev: Extract<TimelineEntry, { kind: "settle" }>): Rule {
     if (this.anyShown()) {
       this.s.repairArmed = false;
       return NOOP;
     }
     if (ev.stale) {
-      edge.toasts.push("stale");
+      this.edge.toasts.push("stale");
     }
     const t = ev.at;
     const strip = this.stripAt(t).map((f) => f.id);
@@ -1626,9 +1607,9 @@ class Folder {
     return { moved: "settle", form: null };
   }
 
-  private resyncBegan(ev: Extract<TimelineEntry, { kind: "resyncBegan" }>, edge: Edge): Rule {
+  private resyncBegan(ev: Extract<TimelineEntry, { kind: "resyncBegan" }>): Rule {
     const dropped = new Set(ev.ids);
-    edge.typing ||= ev.typing;
+    this.edge.typing ||= ev.typing;
     this.s.recent = this.s.recent.filter((id) => !dropped.has(id));
     // A begin that drops no shown tab keeps the panes: a split a settle restored
     // or the user made stays.

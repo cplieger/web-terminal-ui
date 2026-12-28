@@ -13,6 +13,7 @@ import { surfacesOf } from "../../test-helpers/surfaces.js";
 import type { PaneSide } from "../../kernel/types.js";
 import { shortenSettle } from "../../test-helpers/delays.js";
 import { shippedBundle } from "../../test-helpers/stylesheet.js";
+import { keptHere } from "./test-helpers/kept.js";
 import {
   engineOn,
   fakeMonitor,
@@ -24,14 +25,15 @@ import {
   type FakeMonitor,
 } from "./test-helpers/split.js";
 import {
+  complete,
   created,
   held,
   mountScripted,
   ok,
   refuse,
   row,
-  scriptedServer,
   type ScriptedMount,
+  scriptedServer,
   type ScriptedServer,
 } from "./test-helpers/scripted.js";
 
@@ -323,7 +325,6 @@ describe("a resync and a + create at once", () => {
 
   it("a split pressed during the resync's create shows the resynced session beside its new tab", async () => {
     const X = row("X", "tab_X", "1");
-    server.layout = [ok({ left: "X", right: null, selected: "left", handle: 0.5, open: false })];
     server.list = [ok([X])];
     const root = rootIn(1000);
     const m = await mountScripted(root, {
@@ -365,7 +366,6 @@ describe("a resync and a + create at once", () => {
 
   it("a resync that starts while a + create is out attaches its session to a pane", async () => {
     const X = row("X", "tab_X", "1");
-    server.layout = [ok({ left: "X", right: null, selected: "left", handle: 0.5, open: false })];
     server.list = [ok([X])];
     const root = rootIn(1000);
     const m = await mountScripted(root, {
@@ -405,7 +405,6 @@ describe("a resync and a + create at once", () => {
 
   it("shows the settled session and the new one when a split's create answers in the same task as a resync's", async () => {
     const X = row("X", "tab_X", "1");
-    server.layout = [ok({ left: "X", right: null, selected: "left", handle: 0.5, open: false })];
     server.list = [ok([X])];
     const root = rootIn(1000);
     const m = await mountScripted(root, {
@@ -491,9 +490,7 @@ describe("a resync and a + create at once", () => {
 
     const neu = held(created(NEW));
     const seen = held({ status: 204 });
-    const settleRead = held(
-      ok({ left: "X", right: null, selected: "left", handle: 0.5, open: false }),
-    );
+    const settleRead = held(complete);
     server.post = [neu.answer, created({ id: "R", title: "", createdAt: "20", status: "idle" })];
     server.seen = [seen.answer];
     const creating = m.api.create();
@@ -507,7 +504,7 @@ describe("a resync and a + create at once", () => {
     await until(() => requests("GET", "/layout") > reads, 200);
     const attached = (): string[] =>
       fake.engines.flatMap((e) => e.connection.setSession.mock.calls.map(([id]) => id));
-    const layoutWrites = requests("PUT", "/layout");
+    const kept = keptHere();
 
     m.term.destroy();
     neu.release();
@@ -522,7 +519,7 @@ describe("a resync and a + create at once", () => {
     expect(server.count("DELETE", "/api/sessions/s-new")).toBe(1);
     expect(server.count("POST", "/api/sessions")).toBe(1);
     expect(requests("PUT", "/seen")).toBe(1);
-    expect(requests("PUT", "/layout")).toBe(layoutWrites);
+    expect(keptHere()).toEqual(kept);
     expect(attached()).not.toContain("s-new");
   });
 

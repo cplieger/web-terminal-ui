@@ -8,7 +8,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
 import { tabs } from "./index.js";
-import type { PaneLayout } from "./model.js";
 import { mountTerminal } from "../../test-helpers/mount.js";
 import { recordingSurfacesFor, surfacesOf } from "../../test-helpers/surfaces.js";
 import type { TerminalHandle } from "../../kernel/types.js";
@@ -62,16 +61,11 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 let listBody: unknown[];
-/** The server's pane-layout record, as GET /api/sessions/layout answers it; the
- *  default is a fresh server's, with no shown session. */
-let layoutBody: PaneLayout;
 let spawnSeq = 0;
 const fetchMock = vi.fn((url: string | URL, init?: RequestInit) => {
   const method = init?.method ?? "GET";
   if (String(url).endsWith("/layout")) {
-    return Promise.resolve(
-      method === "PUT" ? jsonResponse(null, 204) : jsonResponse(layoutBody, 200),
-    );
+    return Promise.resolve(jsonResponse(null, 200));
   }
   if (method === "POST") {
     spawnSeq++;
@@ -112,7 +106,6 @@ beforeEach(() => {
     { id: "s1", title: "one", createdAt: "1", status: "idle" },
     { id: "s2", title: "two", createdAt: "2", status: "idle" },
   ];
-  layoutBody = { left: null, right: null, handle: 0.5, selected: "left", open: false };
   vi.stubGlobal("fetch", fetchMock);
   document.body.replaceChildren();
   localStorage.clear();

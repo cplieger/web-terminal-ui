@@ -24,14 +24,7 @@ import { SWITCH_ANIMATIONS, SWITCH_CLASSES } from "./switch-anim.js";
 import { createAddressBar, type AddressBar, type RouteOrigin } from "./address-bar.js";
 import { createArrangement } from "./arrangement.js";
 import { formatTabRoute, parseTabRoute, type TabAlias } from "./route.js";
-import type {
-  CueStatus,
-  Labelled,
-  PaneLayout,
-  SessionErrorCode,
-  SessionInfo,
-  Tab,
-} from "./model.js";
+import type { CueStatus, Labelled, SessionErrorCode, SessionInfo, Tab } from "./model.js";
 import {
   MAX_PINNED_NAME,
   PROGRESS_ABSENT,
@@ -354,7 +347,7 @@ async function waitOutRefusal(
 
 interface SessionAPIClient {
   list(): Promise<SessionInfo[]>;
-  getLayout(): Promise<PaneLayout | null>;
+  complete(): Promise<void>;
   create(): Promise<SessionInfo>;
   close(id: string): Promise<void>;
 }
@@ -405,16 +398,14 @@ async function createSessionHonouringRetry(
   }
 }
 
-/** What a settled server answered: its sessions, its layout record (null on a
- *  404, an unreadable or a malformed record), and whether the list
- *  itself succeeded. */
+/** What a settled server answered: its sessions, and whether the list itself
+ *  succeeded. */
 interface Settled {
   readonly sessions: SessionInfo[];
-  readonly layout: PaneLayout | null;
   readonly listed: boolean;
 }
 
-const NOTHING_SETTLED: Settled = { sessions: [], layout: null, listed: false };
+const NOTHING_SETTLED: Settled = { sessions: [], listed: false };
 
 /** settleSessionSet's create failed for good; `settled` is what was listed. */
 class SettleCreateFailed extends Error {
@@ -426,12 +417,11 @@ class SettleCreateFailed extends Error {
   }
 }
 
-/** Read the layout, then list, then (when nothing live is listed) create one
+/** Wait for a complete set, then list, then (when nothing live is listed) create one
  *  session, starting the turn again after any refusal (`isRefusal`), so a create
- *  refused mid-restore never adds a tab beside the restored ones. A layout read
- *  that is not refused proves the host was not restoring, so a list issued after
- *  it sees the whole restored set. Past `CREATE_RETRY_MAX_TOTAL_MS` a refused
- *  layout read or list returns the last good list, or rethrows the refusal. A list
+ *  refused mid-restore never adds a tab beside the restored ones. A list asked for after the
+ *  set was complete holds every restored tab. Past `CREATE_RETRY_MAX_TOTAL_MS` a
+ *  refused wait or list returns the last good list, or rethrows the refusal. A list
  *  that fails says nothing about the sessions there are, so it is asked for again
  *  (`LIST_RETRY_MAX_MS`) and then thrown, and never read as "none, open one". A create
  *  that fails for good, a spent refusal included, throws `SettleCreateFailed`
@@ -457,9 +447,8 @@ async function settleSessionSet(
   };
   for (;;) {
     signal.throwIfAborted();
-    let layout: PaneLayout | null = null;
     try {
-      layout = await api.getLayout();
+      await api.complete();
       signal.throwIfAborted();
     } catch (err) {
       if (isRefusal(err)) {
@@ -496,7 +485,7 @@ async function settleSessionSet(
       pause *= 2;
       continue;
     }
-    const settled: Settled = { sessions, layout, listed: true };
+    const settled: Settled = { sessions, listed: true };
     last = settled;
     // An ended session is viewable history, not a working terminal.
     if (sessions.some((s) => !isEndedStatus(s.status))) {
@@ -516,7 +505,7 @@ async function settleSessionSet(
       closeOrphan(api, info.id);
       signal.throwIfAborted();
     }
-    return { sessions: [...sessions, info], layout, listed: true };
+    return { sessions: [...sessions, info], listed: true };
   }
 }
 
@@ -525,9 +514,9 @@ async function settleSessionSet(
  *  `/api/sessions`, `?session=<id>` on the WebSocket, ideally the status SSE).
  *  It registers as the terminal's `paneLayoutOwner`, so it decides which session
  *  the first connect attaches to; two owners fail at `kernel-init`. The strip's
- *  order and the pane layout are SERVER state every viewer shares; which cues
- *  each session's readers have seen is server state too. Teardown removes the chrome and leaves
- *  the sessions running; closing a tab is what kills a process. */
+ *  order and the cues its readers have seen are SERVER state every viewer shares;
+ *  which tab each pane shows is this window's own. Teardown removes the chrome and
+ *  leaves the sessions running; closing a tab is what kills a process. */
 export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
   const apiBase = opts.apiBase ?? SESSIONS_PATH;
   const presumeReports = opts.presumeReports ?? false;
@@ -3080,7 +3069,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         update((m) =>
           resyncSettled(m, {
             sessions: settled.sessions,
-            record: arrangement.read(settled.sessions) ?? settled.layout,
+            record: arrangement.read(settled.sessions),
             route,
             toastStale: false,
             now: win.Date.now(),
@@ -3119,9 +3108,9 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           userInput((m) => routeIntent(m, r, origin === "deeplink"));
         }
       }
-      // Only the committed share is the record's; a drag preview and a resize
+      // Only the committed share is kept; a drag preview and a resize
       // clamp are not. A change outside a commit is the user's drag, committed
-      // in its own task: a resync a later frame holds would otherwise defer its write.
+      // in its own task: a resync a later frame holds would otherwise lose it.
       let lastRatio = ctx.shell.split.state().committedRatio;
       ctx.defer(
         ctx.shell.split.onChange((st) => {
@@ -4098,7 +4087,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
 
       // The bootstrap (paneLayoutOwner.resolveInitialLayout): settle the session
       // set (creating the first session when nothing live is listed) and place it
-      // by the address, the record or the oldest live tab. A false return (nothing
+      // by the address, the kept arrangement or the oldest live tab. A false return (nothing
       // could be listed or spawned) keeps the chrome up with the "+" retry alive,
       // and the terminal dismisses the loading overlay over it.
       const resolveInitialLayout = async (): Promise<boolean> => {
@@ -4106,7 +4095,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         if (tornDown()) {
           return false;
         }
-        // A tap on a snapshot chip while the list was in flight outranks the record.
+        // A tap on a snapshot chip while the list was in flight outranks what was kept.
         commitNow();
         const kept = committed.panes.left !== null || committed.panes.right !== null;
         // Read only with the server's list in hand, so a failed list never
@@ -4115,7 +4104,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         update((m) =>
           bootSettled(m, {
             sessions: settled.sessions,
-            record: arrangement.read(settled.sessions) ?? settled.layout,
+            record: arrangement.read(settled.sessions),
             route,
             toastStale: address?.bootOrigin() === "deeplink",
             now: win.Date.now(),

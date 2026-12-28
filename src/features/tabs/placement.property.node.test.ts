@@ -5,8 +5,6 @@ import type { PaneSide } from "../../kernel/types.js";
 import { isEndedStatus, type StatusRecord } from "./model.js";
 import {
   createBegan,
-  layoutRecord,
-  layoutStale,
   ownCreated,
   pageVisibility,
   paneStartFailed,
@@ -190,7 +188,6 @@ const cmdArb = fc.oneof(
   fc.record({ k: fc.constant("paneFail" as const), side: sideArb }),
   fc.record({ k: fc.constant("divider" as const), ratio: fc.constantFrom(0.3, 0.6, 0.7) }),
   fc.record({ k: fc.constant("restart" as const), n: fc.integer({ min: 1, max: 3 }) }),
-  fc.record({ k: fc.constant("layoutAns" as const) }),
 );
 type Cmd = typeof cmdArb extends fc.Arbitrary<infer T> ? T : never;
 const SERVER_KINDS: ReadonlySet<Cmd["k"]> = new Set([
@@ -237,7 +234,6 @@ const COMMIT_BEFORE: ReadonlySet<Cmd["k"]> = new Set([
   "paneFail",
   "divider",
   "snap",
-  "layoutAns",
 ]);
 
 // The steps that fold an intent or a sync point, after which the fold's `retry`
@@ -309,9 +305,8 @@ const stepsArb = (max: number, kinds?: ReadonlySet<Cmd["k"]>): fc.Arbitrary<Step
  *  a stream open's list with the open's records still to stream, or a resync.
  *  Runs answer one at a time in request order. An open's token is read at the
  *  open and its list when it is answered, since index.ts sends that request
- *  only once the run reaches the slot. `stale` marks a 409 that joined the run
- *  and owes its rewrite once the run is done. */
-type Run = { stale: boolean } & (
+ *  only once the run reaches the slot. */
+type Run =
   | {
       readonly kind: "poll";
       readonly token: ListToken;
@@ -326,8 +321,7 @@ type Run = { stale: boolean } & (
       readonly known: string[];
       pending: StatusRecord[];
     }
-  | { readonly kind: "resync"; readonly ids: readonly string[] }
-);
+  | { readonly kind: "resync"; readonly ids: readonly string[] };
 
 interface World {
   readonly page: Page;
@@ -493,8 +487,7 @@ function present(w: World): string[] {
 }
 
 /** Answers the slot's oldest run: a poll with its rows, an open with the
- *  server's rows now (none on `fail`), or a resync; then a 409's rewrite that
- *  joined it. */
+ *  server's rows now (none on `fail`), or a resync. */
 function answer(w: World, fail: boolean): void {
   const run = w.slot.shift();
   if (run === undefined) {
@@ -525,9 +518,6 @@ function answer(w: World, fail: boolean): void {
       learnList(w, rows, run.epoch, run.known);
     }
     page.opened(run.token, fail ? null : rows);
-  }
-  if (run.stale) {
-    page.apply(layoutStale);
   }
 }
 
@@ -588,7 +578,6 @@ function exec(w: World, cmd: Cmd): string | null {
           epoch: w.log.epoch,
           known: [...w.log.known],
           rows: server.list(),
-          stale: false,
         });
       }
       return null;
@@ -614,7 +603,6 @@ function exec(w: World, cmd: Cmd): string | null {
         epoch,
         known,
         pending: rows.slice(cmd.early),
-        stale: false,
       });
       return null;
     }
@@ -771,11 +759,8 @@ function exec(w: World, cmd: Cmd): string | null {
       return null;
     case "divider":
       if (page.lay.split.open && page.m.page.ratio !== cmd.ratio) {
-        page.apply((m) => splitRatio(m, cmd.ratio, true));
+        page.apply((m) => splitRatio(m, cmd.ratio));
       }
-      return null;
-    case "layoutAns":
-      layoutAnswer(w);
       return null;
     case "restart":
       // A restart would fail a POST that is out, which no step here answers.
@@ -916,14 +901,7 @@ function checkCommit(page: Page): void {
     l.recent,
   ]);
   const fx = again.effects;
-  expect([fx.acks, fx.moved, fx.persist, fx.focus, fx.toasts, fx.resync]).toEqual([
-    [],
-    "none",
-    false,
-    null,
-    [],
-    null,
-  ]);
+  expect([fx.acks, fx.moved, fx.focus, fx.toasts, fx.resync]).toEqual([[], "none", null, [], null]);
 }
 
 /** Each edge effect fires in the commit that first folds its input, and only
@@ -945,12 +923,8 @@ function snapOf(page: Page): unknown {
     split: l.split,
     strip: l.strip,
     recent: l.recent,
-    // What the server holds: the last write, else the boot's record. An empty
-    // screen writes none, so it keeps whichever screen before it committed.
-    written:
-      l.panes.left === null && l.panes.right === null
-        ? undefined
-        : (page.writes.at(-1)?.record ?? BOOT_RECORD),
+    // An empty screen keeps nothing, so whichever screen before it was committed stays.
+    kept: l.panes.left === null && l.panes.right === null ? undefined : page.kept.at(-1),
   };
 }
 
@@ -967,9 +941,6 @@ function settleSlot(w: World, after: () => void): void {
 
 function drain(w: World, after: () => void): void {
   after();
-  w.log.step = "layoutAns";
-  layoutAnswer(w);
-  after();
   settleSlot(w, after);
   if (w.own !== null) {
     w.log.step = "ownAns";
@@ -984,37 +955,7 @@ function drain(w: World, after: () => void): void {
   learnList(w, rows, w.log.epoch, [...w.log.known]);
   w.page.list(rows);
   after();
-  for (let i = 0; i < 4; i++) {
-    settleSlot(w, after);
-    w.log.step = "layoutAns";
-    if (!layoutAnswer(w)) {
-      break;
-    }
-    after();
-  }
-}
-
-/** A 409 on the page's write of its committed screen when that names a session
- *  the server does not have: the page re-lists and owes one rewrite (index.ts
- *  `writeLayout`), joining the slot's last run when one is queued. Judged on the
- *  committed screen, which every frame schedule shares at a commit point, so
- *  both runs get the same answer. */
-function layoutAnswer(w: World): boolean {
-  const { page, server } = w;
-  const l = page.lay;
-  if ([l.panes.left, l.panes.right].every((id) => id === null || server.rows.has(id))) {
-    return false;
-  }
-  const last = w.slot.at(-1);
-  if (last !== undefined) {
-    last.stale = true;
-    return true;
-  }
-  const rows = server.list();
-  learnList(w, rows, w.log.epoch, [...w.log.known]);
-  page.list(rows);
-  page.apply(layoutStale);
-  return true;
+  settleSlot(w, after);
 }
 
 /** Runs `steps`, committing after every step (`every`) or only where a step
@@ -1041,7 +982,7 @@ function run(
       const fx = w.page.commit();
       // index.ts queues a commit's resync in the reconcile slot.
       for (const ids of w.page.resyncs.splice(0)) {
-        w.slot.push({ kind: "resync", ids, stale: false });
+        w.slot.push({ kind: "resync", ids });
       }
       // index.ts `applyPanes`: a split close, one undone within the commit
       // included, discards the failed pane.
@@ -1390,7 +1331,7 @@ describe("cues over generated delivery orders", () => {
   );
 });
 
-describe("placement whatever order start failures, restarts, collapses and 409s arrive in", () => {
+describe("placement whatever order start failures, restarts and collapses arrive in", () => {
   const panesKey = (p: Page): unknown => ({ panes: p.lay.panes, split: p.lay.split });
 
   it(
@@ -1493,7 +1434,7 @@ describe("placement whatever order start failures, restarts, collapses and 409s 
     SLOW,
     async () => {
       const spec = fc.record({
-        path: fc.constantFrom("poll" as const, "reopen" as const, "conflict" as const),
+        path: fc.constantFrom("poll" as const, "reopen" as const),
         k: fc.integer({ min: 2, max: 4 }),
         seed: fc.nat(),
         listAt: fc.nat({ max: 4 }),
@@ -1531,9 +1472,6 @@ describe("placement whatever order start failures, restarts, collapses and 409s 
           }
         } else {
           p.list(fresh);
-          if (s.path === "conflict") {
-            p.apply(layoutStale);
-          }
         }
         maybe();
         const extra = (n: number, from: number): StatusRecord[] =>
@@ -1572,79 +1510,6 @@ describe("placement whatever order start failures, restarts, collapses and 409s 
             split: { open: true, selected: "left" },
           });
           expect(panesKey(generated)).toEqual(panesKey(every));
-        }),
-        ORDERS,
-      );
-    },
-  );
-
-  it(
-    "writes the reconciled record once after a 409, after a restart the settled set",
-    SLOW,
-    async () => {
-      const spec = fc.record({
-        restart: fc.boolean(),
-        ratio: fc.constantFrom(0.3, 0.5, 0.7),
-        extra: fc.nat({ max: 3 }),
-        held: fc.nat({ max: 2 }),
-        commits: fc.array(fc.boolean(), { minLength: 8, maxLength: 8 }),
-      });
-      type Spec = typeof spec extends fc.Arbitrary<infer T> ? T : never;
-      const runIt = (s: Spec, commits: readonly boolean[]): { p: Page; after: number } => {
-        const p = bootPage(["X", "Y", "W"], splitRecord("X", "Y"));
-        p.apply((m) => splitRatio(m, s.ratio, false));
-        p.apply((m) => show(m, "W")).commit();
-        const after = p.writes.length;
-        let i = 0;
-        const maybe = (): void => {
-          if (commits[i++ % commits.length] === true) {
-            p.commit();
-          }
-        };
-        p.list(s.restart ? [rec("R1"), rec("R2")] : [rec("X"), rec("W")]);
-        p.apply(layoutStale);
-        maybe();
-        for (let j = 0; j < s.extra; j++) {
-          p.stream(
-            s.restart
-              ? rec(`R${String(3 + j)}`)
-              : rec("W", { status: "working", statusSeq: j + 1 }),
-          );
-          maybe();
-        }
-        if (s.restart) {
-          p.commit();
-          const ids = p.resyncs.shift() ?? [];
-          p.apply((m) => resyncBegan(m, ids, false, 0));
-          for (let j = 0; j < s.held; j++) {
-            p.stream(rec(`R${String(10 + j)}`));
-            maybe();
-          }
-          const rows = p.lay.strip.filter((id) => id.startsWith("R")).map((id) => rec(id));
-          p.apply((m) =>
-            resyncSettled(m, {
-              sessions: [rec("R1"), rec("R2"), ...rows],
-              record: splitRecord("R1", "R2", "left", s.ratio),
-              route: null,
-              toastStale: false,
-              now: 0,
-            }),
-          );
-        }
-        p.commit();
-        p.commit();
-        return { p, after };
-      };
-      await fc.assert(
-        fc.property(spec, (s) => {
-          const generated = runIt(s, s.commits);
-          const every = runIt(s, [true]);
-          const written = generated.p.writes.slice(generated.after).map((w) => w.record);
-          expect(written).toEqual([layoutRecord(generated.p.lay, s.ratio)]);
-          expect(generated.p.lay.panes).toEqual(
-            s.restart ? { left: "R1", right: "R2" } : { left: "W", right: null },
-          );
-          expect(written).toEqual(every.p.writes.slice(every.after).map((w) => w.record));
         }),
         ORDERS,
       );

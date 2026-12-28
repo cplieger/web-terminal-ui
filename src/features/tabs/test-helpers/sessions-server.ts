@@ -300,14 +300,7 @@ export function createSessionsServer(): SessionsServer {
       const path = String(url);
       const method = init?.method ?? "GET";
       if (path.endsWith("/layout")) {
-        return Promise.resolve(
-          method === "PUT"
-            ? jsonResponse(null, 204)
-            : jsonResponse(
-                { left: null, right: null, handle: 0.5, selected: "left", open: false },
-                200,
-              ),
-        );
+        return Promise.resolve(jsonResponse(null, 200));
       }
       const seen = /^\/api\/sessions\/([^/]+)\/seen$/.exec(path);
       if (seen?.[1] !== undefined && method === "PUT") {

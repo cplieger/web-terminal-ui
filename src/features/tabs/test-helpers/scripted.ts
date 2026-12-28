@@ -82,6 +82,8 @@ function respond(a: Answer): Response {
 }
 
 export const ok = (body: unknown): Answer => ({ status: 200, body });
+/** The answer to the restore question once the set is complete. */
+export const complete: Answer = { status: 200, body: null };
 export const created = (body: unknown): Answer => ({ status: 201, body });
 /** A temporary refusal, as a restoring engine answers. Retry-After 0 keeps
  *  the wait at the page's shortest pause, a quarter of a second. */
@@ -116,10 +118,9 @@ export function held(answer: Answer): Held {
  *  queue runs out. */
 export interface ScriptedServer {
   list: Answer[];
+  /** `GET /api/sessions/layout`, the server's word on its restore. */
   layout: Answer[];
   post: Answer[];
-  /** `PUT /api/sessions/layout`. */
-  putLayout: Answer[];
   /** `PUT /api/sessions/{id}/seen`. */
   seen: Answer[];
   /** Every request, in arrival order, with its body when it had one. */
@@ -144,7 +145,6 @@ export function scriptedServer(): ScriptedServer {
     list: [ok([])],
     layout: [notFound],
     post: [created({ id: "s-new", title: "", createdAt: "9", status: "idle" })],
-    putLayout: [{ status: 204 }],
     seen: [{ status: 204 }],
     log: [],
     onRequest: null,
@@ -161,8 +161,6 @@ export function scriptedServer(): ScriptedServer {
         a = next(server.post);
       } else if (path === `${SESSIONS}/layout` && method === "GET") {
         a = next(server.layout);
-      } else if (path === `${SESSIONS}/layout` && method === "PUT") {
-        a = next(server.putLayout);
       } else if (method === "PUT" && path.endsWith("/seen")) {
         a = next(server.seen);
       } else {

@@ -28,6 +28,7 @@ import {
   switcherToggled,
   windowFocused,
 } from "./placement.js";
+import { keepOnDevice } from "./test-helpers/kept.js";
 import {
   type Page,
   bootPage,
@@ -39,7 +40,6 @@ import {
   created,
   held,
   mountScripted,
-  notFound,
   ok,
   scriptedServer,
   type ScriptedMount,
@@ -142,7 +142,7 @@ class World {
     }
     this.server = scriptedServer();
     this.server.list = [ok(this.list())];
-    this.server.layout = record === null ? [notFound] : [ok(record)];
+    keepOnDevice(record);
     this.server.onRequest = (method, path) => {
       const m = /^\/api\/sessions\/([^/]+)\/seen$/.exec(path);
       if (method === "PUT" && m?.[1] !== undefined) {

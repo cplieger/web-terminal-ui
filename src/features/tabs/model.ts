@@ -433,10 +433,11 @@ interface SessionAPI {
    *  re-listing and sending again, not by telling the user. A server before the
    *  route answers 404. */
   setOrder(ids: readonly string[]): Promise<void>;
-  /** The arrangement an older page wrote, for a device that has kept none. Null on
-   *  404, a server without the route; a throw on any other non-2xx. The answer is
-   *  also the host's word that its set of sessions is complete. */
-  getLayout(): Promise<PaneLayout | null>;
+  /** Resolves once the server's set of sessions is complete, and throws while it is
+   *  not. The layout route is the one that says so: an engine that restores saved
+   *  sessions refuses it until the last one is back, while its list already answers.
+   *  A server without the route has nothing to restore. */
+  complete(): Promise<void>;
   /** Acknowledge `seq` for every reader. The server keeps the higher floor and
    *  caps it at its own statusSeq, so a resolve confirms the floor reached `seq`
    *  only for a `seq` this page received. Throws a SessionAPIError on non-2xx;
@@ -446,9 +447,9 @@ interface SessionAPI {
   markSeen(id: string, seq: number): Promise<void>;
 }
 
-/** The server's pane-layout record: which session each pane shows, the handle's
- *  left share, the pane that receives typing (its session is the active tab), and
- *  whether the split is open. When `open` is false `left` is the one shown session. */
+/** Which session each pane shows, the handle's left share, the pane that receives
+ *  typing (its session is the active tab), and whether the split is open. When `open`
+ *  is false `left` is the one shown session. */
 export interface PaneLayout {
   readonly left: string | null;
   readonly right: string | null;
@@ -457,7 +458,7 @@ export interface PaneLayout {
   readonly open: boolean;
 }
 
-/** A record read from the wire is a claim until its shape is checked. */
+/** A stored record is a claim until its shape is checked. */
 export function readPaneLayout(body: unknown): PaneLayout | null {
   if (typeof body !== "object" || body === null) {
     return null;
@@ -676,21 +677,13 @@ export function createSessionAPI(apiBase: string, realm: SessionAPIRealm): Sessi
         throw await sessionError("set order", r);
       }
     },
-    async getLayout(): Promise<PaneLayout | null> {
+    async complete(): Promise<void> {
       const r = await request(`${apiBase}/layout`, {
         headers: { Accept: "application/json" },
       });
-      if (r.status === 404) {
-        return null;
+      if (!r.ok && r.status !== 404) {
+        throw await sessionError("wait for the restored sessions", r);
       }
-      if (!r.ok) {
-        throw await sessionError("get layout", r);
-      }
-      const layout = readPaneLayout(await r.json());
-      if (layout === null) {
-        throw new Error("web-terminal-ui: session layout returned a malformed body");
-      }
-      return layout;
     },
     async markSeen(id: string, seq: number): Promise<void> {
       const r = await request(`${apiBase}/${encodeURIComponent(id)}/seen`, {

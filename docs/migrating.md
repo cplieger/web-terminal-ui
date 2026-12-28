@@ -4,6 +4,14 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each section below names one change a consumer has to act on, newest first, and lists the edits in the order to make them. The sections cover every such change since the last stable release, v9.0.0. The engine's own changes, for code that calls `@cplieger/web-terminal-engine` directly and for the server's Go module, are in the engine's [migrating guide](https://github.com/cplieger/web-terminal-engine/blob/dev/docs/migrating.md).
 
+## Each browser window keeps its own arrangement of tabs
+
+Which tab each pane shows, the divider share and whether the split is open belonged to the server and were the same on every device. Now each window keeps its own, in the browser ([Where the arrangement is kept](split-view.md#where-the-arrangement-is-kept)). The tabs themselves and their order stay shared.
+
+1. Tell your users: switching tabs on one device no longer switches them on another, and the first load after the update opens on the first tab or on the tabs its address names.
+2. A page that lists what it stores in the browser adds `wt-arrangement:` and the session API's path, in `sessionStorage` and in `localStorage`.
+3. The terminal sends no `PUT /api/sessions/layout` and raises no "Could not save the pane layout" any more. It still asks `GET /api/sessions/layout` before it lists the sessions, and takes a 503 there for "not ready yet".
+
 ## The terminal waits out two more answers of the server
 
 The engine peer is `^6.6.0-dev.131`, whose server limits by itself how fast sessions are created and can say that it is not ready. The tabbed presets wait as long as `Retry-After` says after `429` with `session_rate_limited` and after `503` with `session_not_ready`, and say why in their own words.
