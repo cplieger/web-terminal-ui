@@ -549,12 +549,14 @@ describe("activity-dot vocabulary", () => {
     expect(tabs).toContain("var(--dot-color) 76%");
   });
 
-  it("paints crashed as a SOLID static red disc", () => {
+  it("paints crashed, and a session that never started, as a SOLID static red disc", () => {
     // Solid, not hollow: there is no "hollow means no process" invariant (idle is
     // hollow with a live process). It separates from failed — the same red — by
     // MOTION, so it must carry no animation of its own.
-    const rule = /\[data-status="crashed"\]\s*\{([^}]*)\}/.exec(tabs);
-    expect(rule, ".wt-status-dot[data-status=crashed] rule exists").not.toBeNull();
+    const rule = /:is\(\[data-status="crashed"\], \[data-status="ended"\]\)\s*\{([^}]*)\}/.exec(
+      tabs,
+    );
+    expect(rule, "the rule for crashed and ended exists").not.toBeNull();
     expect(rule![1]).toContain("background: var(--status-failed)");
     expect(rule![1]).toContain("border-color: var(--status-failed)");
     expect(rule![1]).not.toContain("transparent");

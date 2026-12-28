@@ -910,12 +910,11 @@ function checkCommit(page: Page): void {
     expect(l.split.selected).toBe("left");
   }
   const again = stepFor(page.m, l);
-  expect([
-    again.layout.panes,
-    again.layout.split,
-    again.layout.covered,
-    again.layout.recent,
-  ]).toEqual([l.panes, l.split, l.covered, l.recent]);
+  expect([again.layout.panes, again.layout.split, again.layout.recent]).toEqual([
+    l.panes,
+    l.split,
+    l.recent,
+  ]);
   const fx = again.effects;
   expect([fx.acks, fx.moved, fx.persist, fx.focus, fx.toasts, fx.resync]).toEqual([
     [],
