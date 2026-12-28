@@ -447,6 +447,8 @@ async function settleSessionSet(
   };
   for (;;) {
     signal.throwIfAborted();
+    // A question that got no usable answer: the list may be half of a restored set.
+    let unclear = false;
     try {
       await api.complete();
       signal.throwIfAborted();
@@ -461,6 +463,7 @@ async function settleSessionSet(
         throw err;
       }
       signal.throwIfAborted();
+      unclear = !isDefinitive(err);
     }
     let sessions: SessionInfo[];
     asking ??= win.Date.now();
@@ -487,6 +490,11 @@ async function settleSessionSet(
     }
     const settled: Settled = { sessions, listed: true };
     last = settled;
+    if (unclear && win.Date.now() + pause - asking <= LIST_RETRY_MAX_MS) {
+      await retryWait(win, pause, signal);
+      pause *= 2;
+      continue;
+    }
     // An ended session is viewable history, not a working terminal.
     if (sessions.some((s) => !isEndedStatus(s.status))) {
       return settled;
@@ -1015,9 +1023,9 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       const selectedId = (): string | null => shownIn(ctx.shell.selected());
       const otherSide = (side: PaneSide): PaneSide => (side === "left" ? "right" : "left");
       const arrangement = createArrangement(win, apiBase);
-      // False after a placement whose list failed, until one succeeds or the user chooses
-      // a tab: what stands on the screen then is a makeshift, so the arrangement and the
-      // address from before stay for the next page load.
+      // False after a placement whose list failed, until the list of a later placement
+      // succeeds or the user chooses a tab: what stands on the screen then is a makeshift,
+      // so the arrangement and the address from before stay for the next page load.
       let placedByList = true;
       // The page address names the shown tabs only when the terminal owns the page.
       const address: AddressBar | null =
@@ -3068,7 +3076,9 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         update((m) => resyncBegan(m, ids, typing, win.Date.now()));
         commitNow();
         const settled = await settleOrToast();
-        placedByList = settled.listed;
+        // A tab that shows already is the user's choice, made during the wait.
+        placedByList =
+          settled.listed || committed.panes.left !== null || committed.panes.right !== null;
         // Read now, so an address the user navigated to during the wait wins.
         const route = address !== null && settled.listed ? parseTabRoute(win.location.hash) : null;
         update((m) =>
@@ -4366,8 +4376,8 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           } else if (fragment !== lastFragment) {
             address?.schedule("replace");
           }
+          lastFragment = fragment;
         }
-        lastFragment = fragment;
         const focus = effects.focus;
         if (focus !== null && !boot && focus.form === "announce") {
           const label = chips.get(selectedId() ?? "")?.display;

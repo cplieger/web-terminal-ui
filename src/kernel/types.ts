@@ -225,7 +225,7 @@ export interface SplitState {
   readonly collapsed: boolean;
   /** The EFFECTIVE left share of the pane row, 0 to 1. */
   readonly ratio: number;
-  /** The remembered share the layout record holds. */
+  /** The remembered share, kept for the next page load. */
   readonly committedRatio: number;
   readonly selected: PaneSide;
 }
@@ -248,7 +248,7 @@ export interface SplitController {
   close(): boolean;
   /** Close one side; the other pane fills the view. */
   closeSide(side: PaneSide): boolean;
-  /** Set the left share; `commit` writes the record. False when refused. */
+  /** Set the left share; `commit` remembers it. False when refused. */
   setRatio(ratio: number, commit: boolean): boolean;
   onChange(cb: (state: SplitState) => void): Unsubscribe;
 }
@@ -638,11 +638,10 @@ export interface TerminalFeature<Api = void> {
 }
 
 /** The pane-layout-owner registration: the tabs feature's half of the first
- *  connect, where the server's layout record decides what each pane shows. */
+ *  connect, where it decides what each pane shows. */
 export interface PaneLayoutOwnerRegistration {
-  /** Show the initial tabs through the pane handles from the server's layout
-   *  record and the session list; resolve true when any pane shows a tab. Called
-   *  once, after every shell-scoped setup has resolved. A false or a throw means
+  /** Show the initial tabs through the pane handles, from the session list;
+   *  resolve true when any pane shows a tab. Called once, after every shell-scoped setup has resolved. A false or a throw means
    *  nothing could be shown; the terminal dismisses the loading overlay so the
    *  owner's retry chrome is visible. */
   resolveInitialLayout(): Promise<boolean>;

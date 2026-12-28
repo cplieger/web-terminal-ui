@@ -369,6 +369,52 @@ describe("a restart whose list then fails", () => {
   });
 });
 
+describe("a restart that the page has to wait out", () => {
+  /** The page knows of the restart, its question for the whole set is answered, and the
+   *  list that is to place the set is held back. */
+  async function waiting(answer: Parameters<typeof held>[0]) {
+    const m = await splitPage();
+    const list = held(answer);
+    server.list = [ok([X2, Y2]), list.answer];
+    const before = lists();
+    monitor.open();
+    await until(() => lists() === before + 2, 200);
+    monitor.emit(status(X2));
+    monitor.emit(status(Y2));
+    await settleFrames();
+    expect(panes(m)).toEqual([null, null]);
+    return { m, release: list.release };
+  }
+
+  it("asks again when the question for the whole set got no usable answer, and places nothing by half a set", async () => {
+    const m = await splitPage();
+    const before = keptHere();
+    server.layout = [{ status: 500, body: null }, complete];
+    server.list = [ok([X2, Y2]), ok([X2]), ok([X2, Y2])];
+    monitor.open();
+    await until(() => panes(m)[0] !== "X" && panes(m)[0] !== null, 1000);
+    await settleFrames();
+    expect(panes(m)).toEqual(["X2", "Y2"]);
+    expect(keptHere()).toEqual(before);
+    expect(location.hash).toBe("#a,b");
+  });
+
+  it.each([
+    ["succeeds", ok([X2, Y2])],
+    ["fails", { status: 403, body: { code: "forbidden", message: "no" } }],
+  ])("keeps the tab the user chose meanwhile when the list then %s", async (_name, answer) => {
+    const { m, release } = await waiting(answer);
+    m.api.switchTo("Y2");
+    await settleFrames();
+    release();
+    await settleFrames();
+    await settleFrames();
+    expect(panes(m)[0]).toBe("Y2");
+    expect(keptHere()).toMatchObject({ left: "b" });
+    expect(location.hash).toBe("#b");
+  });
+});
+
 describe("explicit requests during a wait", () => {
   it("still creates the tab the user asked for with + once the server stops refusing", async () => {
     server.list = [ok([X])];
