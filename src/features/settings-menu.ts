@@ -118,8 +118,19 @@ export function settingsMenu(opts: SettingsMenuOptions = {}): TerminalFeature<Se
       let page: Promise<Pick<SettingsPage, "changed" | "show">> | null = null;
       function load(): NonNullable<typeof page> {
         if (page === null && sections.length === 0) {
-          body.replaceChildren();
-          page = Promise.resolve({ ...drawDevice(body, shell), show: () => undefined });
+          body.replaceChildren(fromHTML(doc, `<p class="wt-settings-note" role="status"></p>`));
+          const note = pick(body, ".wt-settings-note");
+          const device = drawDevice(body, shell);
+          page = Promise.resolve({
+            changed() {
+              note.textContent = "";
+              device.changed();
+            },
+            show({ section = "device" }) {
+              note.textContent =
+                section === "device" ? "" : "This page of the settings is not there any more.";
+            },
+          });
         }
         page ??= import("@cplieger/ui/settings").then(({ settings }) => {
           body.replaceChildren();

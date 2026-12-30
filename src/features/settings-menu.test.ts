@@ -146,6 +146,18 @@ describe("the settings menu", () => {
     expect(dialog.querySelector("output")?.textContent).toBe("24 px");
   });
 
+  it("says that a section is not there, until the settings open without one", async () => {
+    const { root, menu } = await mounted();
+    menu.api?.open("account");
+    const note = (): string => root.querySelector(".wt-settings [role=status]")?.textContent ?? "";
+    await until(() => note() !== "");
+    expect(note()).toBe("This page of the settings is not there any more.");
+    menu.api?.close();
+    await opened(root);
+    await until(() => note() === "");
+    expect(note()).toBe("");
+  });
+
   it("goes to the last section that was asked for, and to none after it was closed", async () => {
     const open = vi.fn(() => undefined);
     const last = vi.fn(() => undefined);
