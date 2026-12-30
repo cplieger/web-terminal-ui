@@ -564,16 +564,18 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       const server = ctx.shell.server;
       const terminals = server && createLiveTerminals(server, win, lifetime.signal);
       const api: SessionAPI = terminals ?? createSessionAPI(apiBase, win);
-      const forgetQuestion = ctx.shell.beforeRetry?.(() =>
-        server === undefined
-          ? api.list()
-          : Promise.all(
-              (["left", "right"] as const)
-                .map(shownIn)
-                .filter((id) => id !== null)
-                .map((id) => server.calls.terminalsOpenCheck({ id })),
-            ),
-      );
+      const forgetQuestion = ctx.shell.beforeRetry?.(() => {
+        if (server === undefined) {
+          return api.list();
+        }
+        terminals?.again();
+        return Promise.all(
+          (["left", "right"] as const)
+            .map(shownIn)
+            .filter((id) => id !== null)
+            .map((id) => server.calls.terminalsOpenCheck({ id })),
+        );
+      });
       ctx.defer(() => {
         forgetQuestion?.();
       });

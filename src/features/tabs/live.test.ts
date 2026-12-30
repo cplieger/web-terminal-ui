@@ -7,7 +7,16 @@ import type { TerminalServer } from "../../kernel/server.js";
 import { mountTerminal } from "../../test-helpers/mount.js";
 import { presetTabbed } from "../../presets/tabbed.js";
 import { mountScripted, type ScriptedMount } from "./test-helpers/scripted.js";
-import { activeLabels, chips, menuItem, openTabMenu, rootIn, shown, tick, until } from "./test-helpers/split.js";
+import {
+  activeLabels,
+  chips,
+  menuItem,
+  openTabMenu,
+  rootIn,
+  shown,
+  tick,
+  until,
+} from "./test-helpers/split.js";
 import { createTerminalsServer, type Line } from "./test-helpers/terminals-server.js";
 
 const fake = await vi.hoisted(async () => {
@@ -135,12 +144,15 @@ describe("a page over a server with its own API", () => {
     ]);
   });
 
-  it("asks what stands against a connection before it tries again", async () => {
+  it("asks what stands against a connection before it tries again, and reads both lists", async () => {
     server.add("one");
     const { ctx } = await open();
     await until(() => shown(ctx(), "left") === "one");
+    await tick();
+    server.calls.length = 0;
     await fake.callbacks().beforeReconnect?.();
-    expect(server.calls.filter((c) => c === "open.check")).toHaveLength(1);
+    await until(() => server.calls.length === 3);
+    expect([...server.calls].sort()).toEqual(["all", "messages", "open.check"]);
   });
 
   it("leaves a terminal that opened after the page had gone to the next page", async () => {

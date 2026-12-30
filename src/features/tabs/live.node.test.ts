@@ -34,7 +34,8 @@ function page(server: Server, line?: Partial<Line>) {
     said,
     gone,
     restoring: () => restoring,
-    rows: () => (lists.at(-1) ?? []).map((r) => `${r.id}${r.pinnedTitle ? `=${r.pinnedTitle}` : ""}`),
+    rows: () =>
+      (lists.at(-1) ?? []).map((r) => `${r.id}${r.pinnedTitle ? `=${r.pinnedTitle}` : ""}`),
   };
 }
 
@@ -261,7 +262,14 @@ describe("what programs said", () => {
     server.say("one", { notes: [{ volume: 7, duration: 8, note: 1 }] });
     await settle();
     expect(p.said).toEqual([
-      { id: "one", notification: "done", notificationSeq: 1, sound: undefined, soundSeq: 1, statusSeq: 4 },
+      {
+        id: "one",
+        notification: "done",
+        notificationSeq: 1,
+        sound: undefined,
+        soundSeq: 1,
+        statusSeq: 4,
+      },
       {
         id: "one",
         notification: undefined,
@@ -326,79 +334,82 @@ function dice(seed: number): (n: number) => number {
 }
 
 describe("two pages of one server, with calls and answers that get lost", () => {
-  it.each(Array.from({ length: 200 }, (_, i) => i + 1))("end with the server's list, seed %i", async (seed) => {
-    const roll = dice(seed);
-    const server = createTerminalsServer();
-    server.add("one");
-    let calm = false;
-    const line = (): Partial<Line> => ({
-      delay: () => (calm ? 1 : roll(120)),
-      fate: () => (calm || roll(10) > 1 ? "ok" : roll(2) === 0 ? "unsent" : "unanswered"),
-    });
-    const pages = [page(server, line()), page(server, line())];
-    await settle(500);
-    let asked = 0;
-    const had = pages.map(() => new Set<string>());
-    const left = pages.map(() => new Set<string>());
-    const looked = pages.map(() => 0);
-    const look = (): void => {
-      for (const [i, p] of pages.entries()) {
-        for (const rows of p.lists.slice(looked[i])) {
-          const ids = rows.map((r) => r.id);
-          expect(new Set(ids).size).toBe(ids.length);
-          expect(ids.filter((id) => left[i]?.has(id))).toEqual([]);
-          for (const id of ids) {
-            had[i]?.add(id);
-          }
-          for (const id of server.closed) {
-            if (!ids.includes(id) && had[i]?.has(id) === true) {
-              left[i]?.add(id);
+  it.each(Array.from({ length: 200 }, (_, i) => i + 1))(
+    "end with the server's list, seed %i",
+    async (seed) => {
+      const roll = dice(seed);
+      const server = createTerminalsServer();
+      server.add("one");
+      let calm = false;
+      const line = (): Partial<Line> => ({
+        delay: () => (calm ? 1 : roll(120)),
+        fate: () => (calm || roll(10) > 1 ? "ok" : roll(2) === 0 ? "unsent" : "unanswered"),
+      });
+      const pages = [page(server, line()), page(server, line())];
+      await settle(500);
+      let asked = 0;
+      const had = pages.map(() => new Set<string>());
+      const left = pages.map(() => new Set<string>());
+      const looked = pages.map(() => 0);
+      const look = (): void => {
+        for (const [i, p] of pages.entries()) {
+          for (const rows of p.lists.slice(looked[i])) {
+            const ids = rows.map((r) => r.id);
+            expect(new Set(ids).size).toBe(ids.length);
+            expect(ids.filter((id) => left[i]?.has(id))).toEqual([]);
+            for (const id of ids) {
+              had[i]?.add(id);
+            }
+            for (const id of server.closed) {
+              if (!ids.includes(id) && had[i]?.has(id) === true) {
+                left[i]?.add(id);
+              }
             }
           }
+          looked[i] = p.lists.length;
         }
-        looked[i] = p.lists.length;
-      }
-    };
-    for (let step = 0; step < 60; step++) {
-      const p = pages[roll(2)];
-      const id = p?.lists.at(-1)?.[roll(4)]?.id;
-      const quietly = (x: Promise<unknown> | undefined): void => void x?.catch(() => undefined);
-      switch (roll(8)) {
-        case 0:
-        case 1:
-          asked += 1;
-          quietly(p?.api.create());
-          break;
-        case 2:
-          quietly(id === undefined ? undefined : p?.api.close(id));
-          break;
-        case 3:
-        case 4:
-          quietly(id === undefined ? undefined : p?.api.setPinnedTitle(id, `n${String(step)}`));
-          break;
-        case 5: {
-          const ids = p?.lists.at(-1)?.map((r) => r.id) ?? [];
-          ids.push(...ids.splice(roll(4), 1));
-          quietly(p?.api.setOrder(ids));
-          break;
-        }
-        case 6:
-          server.change(server.rows[0]?.id ?? "", { title: `t${String(step)}` });
-          break;
-        default:
-          if (roll(4) === 0) {
-            server.restart({ keep: roll(3) > 0 });
+      };
+      for (let step = 0; step < 60; step++) {
+        const p = pages[roll(2)];
+        const id = p?.lists.at(-1)?.[roll(4)]?.id;
+        const quietly = (x: Promise<unknown> | undefined): void => void x?.catch(() => undefined);
+        switch (roll(8)) {
+          case 0:
+          case 1:
+            asked += 1;
+            quietly(p?.api.create());
+            break;
+          case 2:
+            quietly(id === undefined ? undefined : p?.api.close(id));
+            break;
+          case 3:
+          case 4:
+            quietly(id === undefined ? undefined : p?.api.setPinnedTitle(id, `n${String(step)}`));
+            break;
+          case 5: {
+            const ids = p?.lists.at(-1)?.map((r) => r.id) ?? [];
+            ids.push(...ids.splice(roll(4), 1));
+            quietly(p?.api.setOrder(ids));
+            break;
           }
+          case 6:
+            server.change(server.rows[0]?.id ?? "", { title: `t${String(step)}` });
+            break;
+          default:
+            if (roll(4) === 0) {
+              server.restart({ keep: roll(3) > 0 });
+            }
+        }
+        await settle(roll(200));
+        look();
       }
-      await settle(roll(200));
+      calm = true;
+      await settle(30_000);
       look();
-    }
-    calm = true;
-    await settle(30_000);
-    look();
-    for (const p of pages) {
-      expect(p.rows()).toEqual(rowsOf(server));
-    }
-    expect(server.rows.length + server.closed.size).toBeLessThanOrEqual(asked + 1);
-  });
+      for (const p of pages) {
+        expect(p.rows()).toEqual(rowsOf(server));
+      }
+      expect(server.rows.length + server.closed.size).toBeLessThanOrEqual(asked + 1);
+    },
+  );
 });

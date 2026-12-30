@@ -48,7 +48,9 @@ const fact = (m: TabsModel, id: string): SessionFact => {
 
 describe("setList", () => {
   it("takes every value of a row, also a lower number, an older name and an empty title", () => {
-    const m = booted(row("a", 0, { statusSeq: 5, title: "vim", pinnedTitle: "mine", progressValue: 40 }));
+    const m = booted(
+      row("a", 0, { statusSeq: 5, title: "vim", pinnedTitle: "mine", progressValue: 40 }),
+    );
     const next = setList(m, [row("a", 0, { statusSeq: 2, title: "", pinnedTitle: "" })], 0);
     expect(fact(next, "a")).toMatchObject({
       statusSeq: 2,
@@ -63,7 +65,10 @@ describe("setList", () => {
     const without = setList(m, [row("a", 0)], 0);
     expect([...without.sessions.keys()]).toEqual(["a"]);
     // No list is older than another one, so nothing is held against this one.
-    expect([...setList(without, [row("a", 0), row("b", 1)], 1).sessions.keys()]).toEqual(["a", "b"]);
+    expect([...setList(without, [row("a", 0), row("b", 1)], 1).sessions.keys()]).toEqual([
+      "a",
+      "b",
+    ]);
   });
 
   it("keeps what this page has read, for the same run of the program only", () => {
@@ -76,7 +81,11 @@ describe("setList", () => {
     expect(fact(setList(failed, [row("a", 0, { statusSeq: 3 })], 0), "a").failedSeq).toBe(
       fact(failed, "a").failedSeq,
     );
-    const again = setList(failed, [row("a", 0, { program: "p2", status: "done", statusSeq: 1 })], 0);
+    const again = setList(
+      failed,
+      [row("a", 0, { program: "p2", status: "done", statusSeq: 1 })],
+      0,
+    );
     expect(fact(again, "a")).toMatchObject({ seenSeq: 0, ackSeq: 0, failedSeq: 0, statusSeq: 1 });
   });
 
@@ -92,7 +101,10 @@ describe("setList", () => {
     const m = booted(row("a", 0), row("b", 1));
     const before = layoutFor(m, EMPTY_LAYOUT);
     expect(before.panes.left).toBe("a");
-    const after = stepFor(setList(m, [row("a", 0, { program: "p2" }), row("b", 1, { program: "p2" })], 0), before);
+    const after = stepFor(
+      setList(m, [row("a", 0, { program: "p2" }), row("b", 1, { program: "p2" })], 0),
+      before,
+    );
     expect(after.layout.panes).toEqual(before.panes);
     expect(after.effects).toMatchObject({ moved: "none", resync: null, toasts: [] });
   });

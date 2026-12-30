@@ -3,7 +3,12 @@
 // not read back yet. Nothing is put together from two sources, so nothing is compared by
 // time.
 
-import type { ServerAnswer, TerminalRows, TerminalSayings, TerminalServer } from "../../kernel/server.js";
+import type {
+  ServerAnswer,
+  TerminalRows,
+  TerminalSayings,
+  TerminalServer,
+} from "../../kernel/server.js";
 import {
   PROGRESS_ABSENT,
   SessionAPIError,
@@ -57,6 +62,9 @@ interface LiveHandlers {
 interface LiveTerminals extends SessionAPI {
   /** Begins to read. Call it once, before any call of the API. */
   start(on: LiveHandlers): void;
+  /** Reads both lists now, or as soon as the server answers: a connection to it broke, which
+   *  the line that tells of changes can take half a minute to notice. */
+  again(): void;
 }
 
 type Rows = readonly StatusRecord[];
@@ -76,6 +84,7 @@ export function createLiveTerminals(
 ): LiveTerminals {
   let on: LiveHandlers | undefined;
   let shown: ReturnType<Lists["show"]> | undefined;
+  let sayings: typeof shown;
   let last: Rows = [];
   let restoring = false;
   let refusal: number | undefined;
@@ -179,7 +188,8 @@ export function createLiveTerminals(
       }
       const lost =
         a.code === undefined &&
-        (a.status >= 500 || (a.status === 0 && a.failure !== "invalid" && a.failure !== "cancelled"));
+        (a.status >= 500 ||
+          (a.status === 0 && a.failure !== "invalid" && a.failure !== "cancelled"));
       if (!lost || !again || signal.aborted || win.Date.now() + pause - began > RESEND_MAX_MS) {
         throw a.status === 0
           ? new Error(`web-terminal-ui: session ${operation} got no answer`)
@@ -322,8 +332,7 @@ export function createLiveTerminals(
       const program = last.find((r) => r.id === id)?.program ?? "";
       await send(
         "mark seen",
-        () =>
-          calls.terminalsSeen({ id, body: { program, status_seq: seq } }, { keepalive: true }),
+        () => calls.terminalsSeen({ id, body: { program, status_seq: seq } }, { keepalive: true }),
         false,
       );
     },
@@ -340,6 +349,10 @@ export function createLiveTerminals(
   return {
     ...api,
     orphansStay: true,
+    again() {
+      void shown?.now();
+      void sayings?.now();
+    },
     start(handlers) {
       on = handlers;
       shown = lists.show<TerminalRows>({
@@ -360,7 +373,7 @@ export function createLiveTerminals(
           settled();
         },
       });
-      const sayings = lists.show<TerminalSayings>({
+      sayings = lists.show<TerminalSayings>({
         async read(o) {
           const a = await calls.terminalsMessages(o);
           answeredAt = Date.parse(a.headers?.get("Date") ?? "");
@@ -371,7 +384,7 @@ export function createLiveTerminals(
       });
       signal.addEventListener("abort", () => {
         shown?.stop();
-        sayings.stop();
+        sayings?.stop();
         settled();
       });
     },
