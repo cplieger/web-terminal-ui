@@ -190,7 +190,7 @@ describe("a page over a server with its own API", () => {
     rename("draft");
     rename("final");
     await until(() => surfaces.toastMessages().length > 0, 400);
-    await tick();
+    await until(() => labels(root).join() === "before", 400);
     expect(labels(root)).toEqual(["before"]);
   });
 
