@@ -64,7 +64,7 @@ const button = (root: ParentNode, name: string): HTMLButtonElement => {
   return found;
 };
 async function opened(root: HTMLElement): Promise<HTMLDialogElement> {
-  await userEvent.click(button(root, "Settings"));
+  button(root, "Settings").click();
   await until(() => root.querySelector(".wt-settings output") !== null, 400);
   const dialog = root.querySelector<HTMLDialogElement>("dialog.wt-settings");
   if (dialog === null) {
@@ -91,7 +91,8 @@ describe("the settings menu", () => {
     expect(document.activeElement).toBe(input);
   });
 
-  it("types into the terminal again after somebody clicked in it", async () => {
+  // Real presses: only they move the caret, and they wait for a page at rest.
+  it("types into the terminal again after somebody clicked in it", { timeout: 15000 }, async () => {
     const { root, term } = await mounted();
     term.focus();
     await userEvent.keyboard("a");
@@ -101,8 +102,39 @@ describe("the settings menu", () => {
     await userEvent.keyboard("{Escape}");
     await until(() => document.activeElement?.tagName === "TEXTAREA");
     await new Promise((r) => setTimeout(r, 100)); // Chromium moves the caret a moment later
+    // Also for a key that a feature takes, such as a paste.
+    await userEvent.keyboard("{Control>}v{/Control}");
+    expect((document.activeElement as HTMLTextAreaElement).selectionStart).toBe(1);
     await userEvent.keyboard("x");
     expect(sends()).toBe(2);
+  });
+
+  it("fits a phone of 320 pixels", async () => {
+    const { root, term } = await mounted();
+    term.setTextSize(28);
+    const dialog = await opened(root);
+    dialog.style.inlineSize = "288px";
+    const body = dialog.querySelector(".wt-settings-body");
+    const sample = dialog.querySelector(".wt-settings-sample");
+    expect(body?.scrollWidth).toBe(body?.clientWidth);
+    expect(sample?.scrollWidth).toBe(sample?.clientWidth);
+  });
+
+  it("pastes nothing into the program behind it, wherever the focus is", async () => {
+    vi.spyOn(navigator.clipboard, "readText").mockResolvedValue("echo pasted\n");
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    const { root } = await mounted();
+    const dialog = await opened(root);
+    // As after a click on words in it, where a browser does not focus the dialog.
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    (document.activeElement as HTMLElement).blur();
+    expect(document.activeElement).toBe(document.body);
+    await userEvent.keyboard("{Control>}{Shift>}v{/Shift}{/Control}");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(navigator.clipboard.readText).not.toHaveBeenCalled();
+    expect(sends()).toBe(0);
   });
 
   it("changes the text of the terminal step by step, and stops at the ends", async () => {
@@ -111,9 +143,9 @@ describe("the settings menu", () => {
     const shown = (): string => dialog.querySelector("output")?.textContent ?? "";
     expect(shown()).toBe("14 px");
 
-    await userEvent.click(button(dialog, "Larger text"));
+    button(dialog, "Larger text").click();
     expect([term.textSize(), shown()]).toEqual([16, "16 px"]);
-    await userEvent.click(button(dialog, "Back to 14 px"));
+    button(dialog, "Back to 14 px").click();
     expect([term.textSize(), shown()]).toEqual([14, "14 px"]);
 
     const smaller = button(dialog, "Smaller text");

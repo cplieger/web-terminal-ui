@@ -1046,21 +1046,19 @@ function buildPaneInto(
       if (composition.isComposing()) {
         return;
       }
+      // Text and a paste need the caret in the input, where it always stands at the end.
+      // Chromium leaves it in the page when it gives the focus back from a modal dialog
+      // that somebody clicked in, and both then go nowhere. Selected output stays: the key
+      // may be the one that copies it.
+      const end = input.value.length;
+      if (input.selectionStart !== end && doc.getSelection()?.isCollapsed !== false) {
+        input.setSelectionRange(end, end);
+      }
       if (runKeydownChain(ev)) {
         return;
       }
-      const action = keyAction(ev);
-      if (action === "ignore") {
-        // The `input` listener delivers the character, if the caret is in the input, where
-        // it always stands at the end. Chromium leaves it in the page when it gives the
-        // focus back from a modal dialog that somebody clicked in, and such a key then
-        // makes no text.
-        const end = input.value.length;
-        if (input.selectionStart !== end) {
-          input.setSelectionRange(end, end);
-        }
-      }
-      applyMappedKey(ev, action);
+      // An "ignore" needs nothing more: the `input` listener delivers the character.
+      applyMappedKey(ev, keyAction(ev));
     },
     { signal },
   );
@@ -1252,8 +1250,9 @@ function buildPaneInto(
         return;
       }
       // Nobody owns the keyboard: focus in a shadow root, a dialog or an ARIA
-      // widget all report non-body and all bail.
-      if (doc.activeElement !== doc.body) {
+      // widget all report non-body and all bail. So does an open modal dialog whose
+      // words somebody clicked, which leaves the focus on the body.
+      if (doc.activeElement !== doc.body || doc.querySelector("dialog:modal") !== null) {
         return;
       }
       if (composition.isComposing()) {

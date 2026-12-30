@@ -337,8 +337,6 @@ export interface KeyboardPresence {
   likely(): boolean;
 }
 
-/** The shell a feature reaches through `ctx.shell`: the pane kernels and the
- *  facts shared between them. */
 /** What the settings feature (`features/settings-menu`) offers the tabs, and an app that
  *  opens the settings from a control of its own. */
 export interface SettingsMenuApi {
@@ -347,6 +345,8 @@ export interface SettingsMenuApi {
   close(): void;
 }
 
+/** The shell a feature reaches through `ctx.shell`: the pane kernels and the
+ *  facts shared between them. */
 export interface ShellContext {
   /** The shell root; the pane root in the direct-root topology. */
   readonly root: HTMLElement;

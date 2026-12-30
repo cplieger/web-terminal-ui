@@ -106,7 +106,8 @@ export function settingsMenu(opts: SettingsMenuOptions = {}): TerminalFeature<Se
       const close = (): void => {
         dialog.close();
       };
-      pick(dialog, ".wt-settings-close").addEventListener("click", close);
+      const closeButton = pick(dialog, ".wt-settings-close");
+      closeButton.addEventListener("click", close);
 
       let page: Promise<SettingsPage> | null = null;
       function load(): Promise<SettingsPage> {
@@ -132,6 +133,12 @@ export function settingsMenu(opts: SettingsMenuOptions = {}): TerminalFeature<Se
         return page;
       }
       function show(section: string | undefined): void {
+        if (page === null) {
+          if (body.contains(doc.activeElement)) {
+            closeButton.focus(); // "Try again" goes
+          }
+          body.replaceChildren(fromHTML(doc, `<p role="status">Loading…</p>`));
+        }
         load().then(
           (p) => {
             if (!life.signal.aborted) {
@@ -143,7 +150,7 @@ export function settingsMenu(opts: SettingsMenuOptions = {}): TerminalFeature<Se
             console.error("web-terminal-ui: the settings could not be loaded", err);
             const again = fromHTML(
               doc,
-              `<div role="alert"><p>The settings could not be loaded.</p><button type="button" class="cp-button">Try again</button></div>`,
+              `<div role="alert"><p>The settings could not be loaded. If it fails again, reload the page.</p><button type="button" class="cp-button">Try again</button></div>`,
             );
             pick(again, "button").addEventListener("click", () => {
               show(section);

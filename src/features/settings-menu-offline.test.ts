@@ -34,9 +34,14 @@ it("says that the settings could not be loaded, and offers another try", async (
   expect(alert()?.textContent).toContain("could not be loaded");
 
   const first = alert();
-  alert()?.querySelector("button")?.click();
-  await until(() => alert() !== first, 400);
+  const again = alert()?.querySelector("button");
+  again?.focus();
+  again?.click();
+  expect(root.querySelector("dialog.wt-settings [role=status]")?.textContent).toBe("Loading…");
+  await until(() => alert() !== null && alert() !== first, 400);
   expect(alert()?.textContent).toContain("could not be loaded");
+  // The button that was pressed is gone; the keyboard stays in the dialog.
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Close the settings");
   menu.api?.close();
   expect(root.querySelector<HTMLDialogElement>("dialog.wt-settings")?.open).toBe(false);
 });

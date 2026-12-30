@@ -75,6 +75,7 @@
 
 :where(.wt-root) .wt-settings-steps {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
 }
@@ -92,11 +93,12 @@
 :where(.wt-root) .wt-settings-sample {
   margin: 1rem 0 0;
   padding: var(--sp-3);
+  white-space: pre-wrap;
   border: 1px solid var(--border);
   border-radius: var(--radius-inner);
   font-family: var(--font-mono);
   line-height: 1.22;
-  overflow: auto;
+  overflow: hidden;
 }
 
 /* The bar's button, on a desktop strip and in the phone's switcher. */

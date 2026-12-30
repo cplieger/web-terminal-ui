@@ -24,6 +24,7 @@ const menu = settingsMenu({
       open: async (box, { signal }) => {
         const { account } = await import("./account.js");
         account(box, signal);
+        return undefined;
       },
     },
   ],
@@ -42,4 +43,4 @@ createTerminal("#terminal", { features: () => presetTabbed({ settings: menu }) }
 - The packages `@cplieger/reactive` and `@cplieger/httpwire`, which the forms of `@cplieger/ui` name as optional peers. Only the first one is loaded in the browser.
 - With an import map, entries for `@cplieger/web-terminal-ui/features/settings-menu`, `@cplieger/ui/settings` and `@cplieger/reactive/dom`.
 
-The browser loads the frame when somebody opens the settings for the first time. When that fails, the menu says so and offers another try. A page that does not import `settingsMenu` loads nothing of it.
+The browser loads the frame when somebody opens the settings for the first time. When that fails, the menu says so and offers another try. An older browser may need a reload of the page for it. A page that does not import `settingsMenu` loads nothing of it.
