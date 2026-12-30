@@ -60,6 +60,14 @@
   overflow: auto;
 }
 
+:where(.wt-root) .wt-settings-note {
+  margin: 0 0 1rem;
+}
+
+:where(.wt-root) .wt-settings-note:empty {
+  display: none;
+}
+
 :where(.wt-root) .wt-settings-row {
   display: flex;
   flex-wrap: wrap;

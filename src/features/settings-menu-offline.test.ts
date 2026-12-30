@@ -22,7 +22,9 @@ vi.mock("@cplieger/ui/settings", () => {
 it("says that the settings could not be loaded, and offers another try", async () => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   const root = rootIn();
-  const menu = settingsMenu();
+  const menu = settingsMenu({
+    sections: [{ name: "mine", label: "Mine", open: () => undefined }],
+  });
   const term = await mountTerminal(root, { features: () => [menu] });
   onTestFinished(() => {
     term.destroy();
@@ -44,4 +46,17 @@ it("says that the settings could not be loaded, and offers another try", async (
   expect(document.activeElement?.getAttribute("aria-label")).toBe("Close the settings");
   menu.api?.close();
   expect(root.querySelector<HTMLDialogElement>("dialog.wt-settings")?.open).toBe(false);
+});
+
+it("shows the text size while it is alone without loading anything", async () => {
+  const root = rootIn();
+  const menu = settingsMenu();
+  const term = await mountTerminal(root, { features: () => [menu] });
+  onTestFinished(() => {
+    term.destroy();
+  });
+  menu.api?.open();
+  await until(() => root.querySelector("dialog.wt-settings output") !== null);
+  expect(root.querySelector("dialog.wt-settings output")?.textContent).toBe("14 px");
+  expect(root.querySelector("dialog.wt-settings [role=alert]")).toBeNull();
 });

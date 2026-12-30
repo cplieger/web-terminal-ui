@@ -73,7 +73,30 @@ async function opened(root: HTMLElement): Promise<HTMLDialogElement> {
   return dialog;
 }
 
+const visible = (root: ParentNode, selector: string): Element[] =>
+  [...root.querySelectorAll(selector)].filter((one) => one.checkVisibility());
+
 describe("the settings menu", () => {
+  it.each([896, 288])(
+    "offers no choice of sections with only the text size, %i wide",
+    async (width) => {
+      const { root } = await mounted();
+      const dialog = await opened(root);
+      dialog.style.inlineSize = `${String(width)}px`;
+      expect(visible(dialog, "strong").map((one) => one.textContent)).toEqual(["Text size"]);
+      expect(visible(dialog, "select, input, a, nav, h2")).toEqual([]);
+    },
+  );
+
+  it.each([896, 288])("lists the sections once the app has one, %i wide", async (width) => {
+    const { root } = await mounted([{ name: "mine", label: "Mine", open: () => undefined }]);
+    const dialog = await opened(root);
+    dialog.style.inlineSize = `${String(width)}px`;
+    await until(() => visible(dialog, "select, nav").length > 0);
+    expect(visible(dialog, "select, nav")).toHaveLength(1);
+    expect(visible(dialog, "h2").map((one) => one.textContent)).toEqual(["This device"]);
+  });
+
   it("opens over the terminal and closes to the same keyboard", async () => {
     const { root, term } = await mounted();
     term.focus();
@@ -102,7 +125,7 @@ describe("the settings menu", () => {
       const { root, term } = await mounted();
       term.focus();
       const dialog = await opened(root);
-      await userEvent.click(dialog.querySelector("h2") ?? dialog);
+      await userEvent.click(dialog.querySelector("strong") ?? dialog);
       await userEvent.keyboard("{Escape}");
       await until(() => document.activeElement?.tagName === "TEXTAREA");
       await new Promise((r) => setTimeout(r, 100)); // Chromium moves the caret a moment later
@@ -121,6 +144,18 @@ describe("the settings menu", () => {
     menu.api?.open();
     await until(() => dialog.querySelector("output")?.textContent === "24 px");
     expect(dialog.querySelector("output")?.textContent).toBe("24 px");
+  });
+
+  it("says that a section is not there, until the settings open without one", async () => {
+    const { root, menu } = await mounted();
+    menu.api?.open("account");
+    const note = (): string => root.querySelector(".wt-settings [role=status]")?.textContent ?? "";
+    await until(() => note() !== "");
+    expect(note()).toBe("This page of the settings is not there any more.");
+    menu.api?.close();
+    await opened(root);
+    await until(() => note() === "");
+    expect(note()).toBe("");
   });
 
   it("goes to the last section that was asked for, and to none after it was closed", async () => {
