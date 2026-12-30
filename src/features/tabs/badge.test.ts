@@ -9,6 +9,7 @@ import { tabs } from "./index.js";
 import { mountTerminal } from "../../test-helpers/mount.js";
 import type { TerminalFeature, TerminalHandle } from "../../kernel/types.js";
 import type { ActivityMonitorApi } from "../activity-monitor.js";
+import { until } from "../../test-helpers/until.js";
 
 interface OsBadge {
   badge: number;
@@ -165,12 +166,6 @@ function nextTask(): Promise<void> {
       setTimeout(r, 0);
     });
   });
-}
-
-async function until(pred: () => boolean, tries = 40): Promise<void> {
-  for (let i = 0; i < tries && !pred(); i++) {
-    await new Promise((r) => setTimeout(r, 0));
-  }
 }
 
 async function mount(): Promise<{ root: HTMLElement; monitor: ReturnType<typeof fakeMonitor> }> {

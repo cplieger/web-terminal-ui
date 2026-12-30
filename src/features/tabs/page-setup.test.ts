@@ -18,6 +18,7 @@ import { PRESSED_CLASS } from "../dom.js";
 import { engineNumbering, seenAcks } from "./test-helpers/sessions-server.js";
 import { nextCommit } from "./test-helpers/split.js";
 import { recordingSurfaces } from "../../test-helpers/surfaces.js";
+import { until } from "../../test-helpers/until.js";
 
 // A fake activityMonitor: lets a test push status events into tabs without the
 // real SSE. tabs reads it via ctx.use, so the same feature value goes into the
@@ -226,12 +227,6 @@ afterEach(() => {
   // Reset for every test, so a case that throws mid-way cannot leak "hidden".
   setVisibility("visible");
 });
-
-async function until(pred: () => boolean, tries = 40): Promise<void> {
-  for (let i = 0; i < tries && !pred(); i++) {
-    await new Promise((r) => setTimeout(r, 0));
-  }
-}
 
 /** Mount the terminal with tabs and wait for one chip per listed session. */
 async function mount(opts: Parameters<typeof tabs>[0] = {}): Promise<HTMLElement> {

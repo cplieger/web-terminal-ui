@@ -9,6 +9,7 @@ import { tabs } from "../index.js";
 import { mountTerminal } from "../../../test-helpers/mount.js";
 import type { TerminalFeature, TerminalHandle } from "../../../kernel/types.js";
 import type { ActivityMonitorApi } from "../../activity-monitor.js";
+import { turns, until } from "../../../test-helpers/until.js";
 
 interface ServerSession {
   readonly id: string;
@@ -83,16 +84,6 @@ function jsonResponse(body: unknown, status: number): Response {
     status,
     headers: { "Content-Type": "application/json" },
   });
-}
-
-function nextTask(): Promise<void> {
-  return new Promise((r) => setTimeout(r, 0));
-}
-
-async function until(pred: () => boolean, tries = 60): Promise<void> {
-  for (let i = 0; i < tries && !pred(); i++) {
-    await nextTask();
-  }
 }
 
 export function createSessionsServer(): SessionsServer {
@@ -265,7 +256,7 @@ export function createSessionsServer(): SessionsServer {
       async releaseList() {
         const held = heldLists.shift();
         held?.resolve(jsonResponse(held.body, 200));
-        await until(() => false, 5);
+        await turns(5);
       },
       holdPuts() {
         putsHeld = true;
@@ -275,7 +266,7 @@ export function createSessionsServer(): SessionsServer {
         if (held) {
           held.resolve(answer(held.id, held.seq, a));
         }
-        await until(() => false, 5);
+        await turns(5);
       },
       deliver,
       reopen() {

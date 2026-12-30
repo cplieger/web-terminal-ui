@@ -4,7 +4,7 @@
 // one ended.
 
 import { afterEach, beforeEach } from "vitest";
-import { historyRoom } from "./test-helpers/history-room.js";
+import { historyRoom } from "./test-helpers/safari.js";
 import { destroyMounted } from "./test-helpers/mounted-registry.js";
 
 const inBrowser = typeof document !== "undefined";

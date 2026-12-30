@@ -16,6 +16,8 @@ import type {
 } from "../../../kernel/types.js";
 import type { ActivityMonitorApi } from "../../activity-monitor.js";
 import { engineNumbering } from "./sessions-server.js";
+import { until } from "../../../test-helpers/until.js";
+export { until };
 
 /** The engine driving the pane on `side` right now: the one whose `.term` sits
  *  in that pane's root. Sides are assigned at every open, so this is read when
@@ -174,12 +176,6 @@ export const settle = (): Promise<void> =>
       requestAnimationFrame(() => setTimeout(r, 0));
     });
   });
-export async function until(pred: () => boolean, tries = 40): Promise<void> {
-  for (let i = 0; i < tries && !pred(); i++) {
-    await tick();
-  }
-}
-
 /** A root with real geometry; unstyled it would measure 0 by 0. */
 export function rootIn(width = 1000, height = 600): HTMLElement {
   const root = document.createElement("div");

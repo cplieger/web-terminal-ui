@@ -4,7 +4,7 @@
 // chrome and the requests must be what the reference's committed layout says.
 
 import * as fc from "fast-check";
-import { historyRoom } from "../../test-helpers/history-room.js";
+import { historyRoom } from "../../test-helpers/safari.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
 import type { SessionStatus } from "@cplieger/web-terminal-engine";

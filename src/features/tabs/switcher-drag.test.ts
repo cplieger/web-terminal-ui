@@ -35,6 +35,7 @@ import {
 import { keepOnDevice } from "./test-helpers/kept.js";
 import { engineNumbering } from "./test-helpers/sessions-server.js";
 import { nextCommit } from "./test-helpers/split.js";
+import { until } from "../../test-helpers/until.js";
 
 // The engine is a fake, as in index.test.ts: a switch re-points the renderer
 // and reconnects the socket, and neither belongs in a DOM-only test. getMouseMode
@@ -119,12 +120,6 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
-
-async function until(pred: () => boolean, tries = 30): Promise<void> {
-  for (let i = 0; i < tries && !pred(); i++) {
-    await new Promise((r) => setTimeout(r, 0));
-  }
-}
 
 // A query-aware matchMedia. `motion: false` is the ordinary case (an animating
 // browser); `motion: true` is the opt-out, asserted on its own. Stubbed rather

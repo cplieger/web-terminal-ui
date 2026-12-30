@@ -23,6 +23,7 @@ import {
   REORDER_STILL_MS,
 } from "./strip.js";
 import { nextCommit } from "./test-helpers/split.js";
+import { until } from "../../test-helpers/until.js";
 
 // The queued-row depth past which a frame arms the catching-up cue, and the
 // anti-flicker delay before it appears. Restated rather than imported because
@@ -117,12 +118,6 @@ afterEach(() => {
   term = undefined;
   vi.unstubAllGlobals();
 });
-
-async function until(pred: () => boolean, tries = 30): Promise<void> {
-  for (let i = 0; i < tries && !pred(); i++) {
-    await new Promise((r) => setTimeout(r, 0));
-  }
-}
 
 /** The callbacks the kernel handed the engine. */
 function wire(): Engine.ConnectionCallbacks {

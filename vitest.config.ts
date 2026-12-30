@@ -12,7 +12,7 @@ import type { BrowserCommand } from "vitest/node";
 // snapshots cost time on every browser test and CI has nowhere to publish them.
 const traceView = process.env["VITEST_TRACE"] === "1";
 
-// A test may wait for Safari's history limit (src/test-helpers/history-room.ts).
+// A test may wait for Safari's history limit (src/test-helpers/safari.ts).
 const HISTORY_WAIT_MS = 15_000;
 
 const launchOptions = {

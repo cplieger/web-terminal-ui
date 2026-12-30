@@ -11,6 +11,7 @@ import { tabs } from "./index.js";
 import { mountTerminal } from "../../test-helpers/mount.js";
 import { recordingSurfacesFor, surfacesOf } from "../../test-helpers/surfaces.js";
 import type { TerminalHandle } from "../../kernel/types.js";
+import { turns, until } from "../../test-helpers/until.js";
 
 // --- Pure model pieces (no DOM) ---
 
@@ -128,12 +129,6 @@ afterEach(() => {
   term = undefined;
   vi.unstubAllGlobals();
 });
-
-async function until(pred: () => boolean, tries = 30): Promise<void> {
-  for (let i = 0; i < tries && !pred(); i++) {
-    await new Promise((r) => setTimeout(r, 0));
-  }
-}
 
 async function mount(root: HTMLElement): Promise<void> {
   document.body.appendChild(root);
@@ -363,7 +358,7 @@ describe("inline rename", () => {
     second.value = "second";
     pressEnter(second);
 
-    await until(() => false, 10); // let both promises settle
+    await turns(10); // let both promises settle
     expect(labels(root)[0]).toBe("second");
   });
 
@@ -451,7 +446,7 @@ describe("inline rename", () => {
 
     // Middle-click pastes the primary selection on X11; it must not close the tab.
     input.dispatchEvent(new MouseEvent("auxclick", { button: 1, bubbles: true, cancelable: true }));
-    await until(() => false, 3);
+    await turns(3);
     expect(root.querySelectorAll(".wt-tab")).toHaveLength(2);
     expect(field(root)).not.toBeNull();
     expect(chip).toBeTruthy();
@@ -498,7 +493,7 @@ describe("inline rename", () => {
     input.value = "";
     // Open an edit on the other tab, which resolves this one.
     item(openMenu(root, 1), "Rename\u2026")?.click();
-    await until(() => false, 5);
+    await turns(5);
     expect(labels(root)[0]).toBe("keep me");
     expect(fetchMock.mock.calls.some((c) => (c[1]?.method ?? "") === "DELETE")).toBe(false);
   });
@@ -568,7 +563,7 @@ describe("inline rename", () => {
       throw new Error("no rename field");
     }
     input.dispatchEvent(new FocusEvent("blur"));
-    await until(() => false, 5);
+    await turns(5);
     expect(fetchMock.mock.calls.some((c) => String(c[0]).includes("/pinned-title"))).toBe(false);
     expect(labels(root)[0]).toBe("New tab");
     expect(openMenu(root, 0).find((b) => b.textContent === "Use automatic name")?.disabled).toBe(

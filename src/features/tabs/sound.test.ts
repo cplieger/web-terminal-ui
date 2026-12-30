@@ -14,6 +14,7 @@ import type { TerminalFeature, TerminalHandle } from "../../kernel/types.js";
 import { activityMonitor, type ActivityMonitorApi } from "../activity-monitor.js";
 import { presetSingle } from "../../presets/single.js";
 import type * as Sound from "../../kernel/sound.js";
+import { turns, until } from "../../test-helpers/until.js";
 
 const audio = vi.hoisted(() => ({ fake: undefined as FakeSoundEnv | undefined, envs: 0 }));
 const wire = vi.hoisted(() => ({
@@ -169,12 +170,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function until(pred: () => boolean, tries = 60): Promise<void> {
-  for (let i = 0; i < tries && !pred(); i++) {
-    await new Promise((r) => setTimeout(r, 0));
-  }
-}
-
 function chips(root: HTMLElement): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>(".wt-tab")];
 }
@@ -322,7 +317,7 @@ describe("tabs: sounds from the status stream", () => {
     expect(playing?.cancelled).toBe(false);
     monitor.emit({ id: "s3", removed: true } as SessionStatus);
     expect(playing?.cancelled).toBe(true);
-    await until(() => false, 5);
+    await turns(5);
     expect(chips(root)).toHaveLength(2);
   });
 
