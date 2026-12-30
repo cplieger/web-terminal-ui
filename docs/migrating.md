@@ -6,10 +6,9 @@ Each section below names one change a consumer has to act on, newest first, and 
 
 ## The tab bar can open settings
 
-A new feature, `settingsMenu`, lays the settings of your page over the terminal, with the text size as its first section ([The settings menu](settings-menu.md)). Nothing changes on a page that does not import it. The `@cplieger/ui` peer is `~1.3.0-dev.154`, whose settings page it uses.
+A new feature, `settingsMenu`, lays the settings of your page over the terminal, with the text size as its first section ([The settings menu](settings-menu.md)). Nothing changes on a page that does not import it. The menu needs `@cplieger/ui` 1.3.0-dev.154 or later.
 
-1. Raise `@cplieger/ui` to `~1.3.0-dev.154`.
-2. A test that builds a `ShellContext` by hand adds `textSize()` and `setTextSize(px)`.
+1. A test that builds a `ShellContext` by hand adds `textSize()` and `setTextSize(px)`.
 
 ## The text size can be chosen
 

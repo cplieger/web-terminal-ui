@@ -8,7 +8,7 @@
  * @module
  */
 
-import type { FormSection, OwnSection, SettingsPage } from "@cplieger/ui/settings";
+import type { FormSection, OwnSection, Part, SettingsPage } from "@cplieger/ui/settings";
 import type { SettingsMenuApi, ShellContext, TerminalFeature } from "../kernel/types.js";
 import { DEFAULT_TEXT_SIZE, TEXT_SIZES } from "../kernel/text-size.js";
 import { fromHTML } from "./dom.js";
@@ -59,7 +59,7 @@ function pick(from: ParentNode, selector: string): HTMLElement {
   return el;
 }
 
-function drawDevice(box: HTMLElement, shell: ShellContext): void {
+function drawDevice(box: HTMLElement, shell: ShellContext): Part {
   const el = fromHTML(box.ownerDocument, DEVICE_HTML);
   const value = pick(el, "output");
   const sample = pick(el, ".wt-settings-sample");
@@ -87,6 +87,7 @@ function drawDevice(box: HTMLElement, shell: ShellContext): void {
   }
   paint();
   box.append(el);
+  return { changed: paint };
 }
 
 /** Build the settings feature. Give it to the tabs, which draw the button
@@ -103,7 +104,11 @@ export function settingsMenu(opts: SettingsMenuOptions = {}): TerminalFeature<Se
       const dialog = fromHTML(doc, DIALOG_HTML) as HTMLDialogElement;
       const body = pick(dialog, ".wt-settings-body");
       shell.root.append(dialog);
+      // The section that was asked for and is not shown yet; the last call counts.
+      let wanted: string | undefined;
+      let hasSection = false;
       const close = (): void => {
+        wanted = undefined;
         dialog.close();
       };
       const closeButton = pick(dialog, ".wt-settings-close");
@@ -119,10 +124,7 @@ export function settingsMenu(opts: SettingsMenuOptions = {}): TerminalFeature<Se
                 name: "device",
                 label: "This device",
                 terms: ["Text size"],
-                open(box) {
-                  drawDevice(box, shell);
-                  return undefined;
-                },
+                open: (box) => drawDevice(box, shell),
               },
               ...(opts.sections ?? []),
             ],
@@ -132,7 +134,7 @@ export function settingsMenu(opts: SettingsMenuOptions = {}): TerminalFeature<Se
         });
         return page;
       }
-      function show(section: string | undefined): void {
+      function show(): void {
         if (page === null) {
           if (body.contains(doc.activeElement)) {
             closeButton.focus(); // "Try again" goes
@@ -141,8 +143,11 @@ export function settingsMenu(opts: SettingsMenuOptions = {}): TerminalFeature<Se
         }
         load().then(
           (p) => {
-            if (!life.signal.aborted) {
-              p.show(section === undefined ? {} : { section });
+            p.changed("device"); // the page may have set another size meanwhile
+            if (dialog.open && (wanted !== undefined || !hasSection)) {
+              p.show(wanted === undefined ? {} : { section: wanted });
+              hasSection = true;
+              wanted = undefined;
             }
           },
           (err: unknown) => {
@@ -152,28 +157,28 @@ export function settingsMenu(opts: SettingsMenuOptions = {}): TerminalFeature<Se
               doc,
               `<div role="alert"><p>The settings could not be loaded. If it fails again, reload the page.</p><button type="button" class="cp-button">Try again</button></div>`,
             );
-            pick(again, "button").addEventListener("click", () => {
-              show(section);
-            });
+            pick(again, "button").addEventListener("click", show);
             body.replaceChildren(again);
           },
         );
       }
-
       return {
         api: {
           open(section) {
+            if (life.signal.aborted) {
+              return;
+            }
             if (!dialog.open) {
               dialog.showModal();
             }
-            if (page === null || section !== undefined) {
-              show(section);
-            }
+            wanted = section ?? wanted;
+            show();
           },
           close,
         },
         teardown() {
           life.abort();
+          close(); // first, so that the browser gives the focus back
           dialog.remove();
         },
       };

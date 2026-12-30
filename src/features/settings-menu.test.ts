@@ -91,22 +91,52 @@ describe("the settings menu", () => {
     expect(document.activeElement).toBe(input);
   });
 
-  // Real presses: only they move the caret, and they wait for a page at rest.
-  it("types into the terminal again after somebody clicked in it", { timeout: 15000 }, async () => {
-    const { root, term } = await mounted();
-    term.focus();
-    await userEvent.keyboard("a");
-    expect(sends()).toBe(1);
+  // A real press: only that moves the caret, and it waits for a page at rest.
+  it.each([
+    ["a letter", "x"],
+    ["a paste", "{Control>}v{/Control}"],
+  ])(
+    "gives %s to the terminal again after somebody clicked in it",
+    { timeout: 15000 },
+    async (_, keys) => {
+      const { root, term } = await mounted();
+      term.focus();
+      const dialog = await opened(root);
+      await userEvent.click(dialog.querySelector("h2") ?? dialog);
+      await userEvent.keyboard("{Escape}");
+      await until(() => document.activeElement?.tagName === "TEXTAREA");
+      await new Promise((r) => setTimeout(r, 100)); // Chromium moves the caret a moment later
+      const input = document.activeElement as HTMLTextAreaElement;
+      await userEvent.keyboard(keys);
+      expect(input.selectionStart).toBe(input.value.length);
+      expect(sends()).toBe(keys === "x" ? 1 : 0);
+    },
+  );
+
+  it("shows the size that the page set while it was closed", async () => {
+    const { root, term, menu } = await mounted();
     const dialog = await opened(root);
-    await userEvent.click(dialog.querySelector("h2") ?? dialog);
-    await userEvent.keyboard("{Escape}");
-    await until(() => document.activeElement?.tagName === "TEXTAREA");
-    await new Promise((r) => setTimeout(r, 100)); // Chromium moves the caret a moment later
-    // Also for a key that a feature takes, such as a paste.
-    await userEvent.keyboard("{Control>}v{/Control}");
-    expect((document.activeElement as HTMLTextAreaElement).selectionStart).toBe(1);
-    await userEvent.keyboard("x");
-    expect(sends()).toBe(2);
+    menu.api?.close();
+    term.setTextSize(24);
+    menu.api?.open();
+    await until(() => dialog.querySelector("output")?.textContent === "24 px");
+    expect(dialog.querySelector("output")?.textContent).toBe("24 px");
+  });
+
+  it("goes to the last section that was asked for, and to none after it was closed", async () => {
+    const open = vi.fn(() => undefined);
+    const last = vi.fn(() => undefined);
+    const { root, menu } = await mounted([
+      { name: "one", label: "One", open },
+      { name: "two", label: "Two", open: last },
+    ]);
+    menu.api?.open("one");
+    menu.api?.close();
+    menu.api?.open("two");
+    await until(() => last.mock.calls.length > 0, 400);
+    expect(last).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
+    expect(root.querySelector<HTMLDialogElement>("dialog.wt-settings")?.open).toBe(true);
   });
 
   it("fits a phone of 320 pixels", async () => {
@@ -172,9 +202,13 @@ describe("the settings menu", () => {
   });
 
   it("leaves nothing behind", async () => {
-    const { root, term } = await mounted();
+    const { root, term, menu } = await mounted();
+    const { open } = menu.api ?? { open: () => undefined };
     await opened(root);
     term.destroy();
     expect(document.querySelector("dialog")).toBeNull();
+    expect(() => {
+      open();
+    }).not.toThrow();
   });
 });
