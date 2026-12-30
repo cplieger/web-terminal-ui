@@ -84,6 +84,10 @@ interface Own {
   answered: boolean;
 }
 
+/** What became of a call whose answer was lost: done or overtaken, still to do, or nobody
+ *  can say because the server is away. */
+type Stands = "settled" | "open" | "away";
+
 type Lists = TerminalServer["lists"];
 
 export function createLiveTerminals(
@@ -95,8 +99,11 @@ export function createLiveTerminals(
   let shown: ReturnType<Lists["show"]> | undefined;
   let sayings: typeof shown;
   let last: Rows = [];
+  let known = false;
   let restoring = false;
   let failed = false;
+  // Goes up when the server or the account takes the list back: nothing of before counts then.
+  let era = 0;
   let refusal: number | undefined;
   const whole: (() => void)[] = [];
   // The id of a terminal that was asked for and that neither an answer nor a list has
@@ -138,6 +145,7 @@ export function createLiveTerminals(
       own.delete(o);
     }
     last = data.terminals.map(recordOf);
+    known = true;
     if (last.some((r) => r.id === wanted)) {
       wanted = undefined;
     }
@@ -200,10 +208,20 @@ export function createLiveTerminals(
     }
   }
 
-  async function send<T>(operation: string, call: () => Promise<ServerAnswer<T>>): Promise<T> {
+  // After a lost answer `stands` says what became of the call, where sending it again could
+  // undo what somebody else has done since.
+  async function send<T>(
+    operation: string,
+    call: () => Promise<ServerAnswer<T>>,
+    stands?: () => Promise<Stands>,
+  ): Promise<T | undefined> {
+    const mine = era;
     let began = win.Date.now();
+    let a = await call();
     for (let pause = RESEND_FIRST_MS; ; pause *= 2) {
-      const a = await call();
+      if (era !== mine) {
+        throw takenBack(operation);
+      }
       if (a.ok) {
         return a.data;
       }
@@ -212,6 +230,7 @@ export function createLiveTerminals(
         await wait(win, a.retryAfterMs ?? RESTORING_MS, signal);
         began = win.Date.now();
         pause = RESEND_FIRST_MS / 2;
+        a = await call();
         continue;
       }
       const lost =
@@ -224,7 +243,29 @@ export function createLiveTerminals(
           : new SessionAPIError(operation, a.status, a.retryAfterMs, CODES.get(a.code));
       }
       await wait(win, pause, signal);
+      const now = (await stands?.()) ?? "open";
+      if (now === "settled") {
+        return undefined;
+      }
+      if (now === "open") {
+        a = await call();
+      }
     }
+  }
+
+  /** `stands` for a change of a terminal: `at` reads from the rows what the change is about.
+   *  Another value than the page has shown since it asked is somebody else's, and stays. */
+  function standing(at: (rows: Rows) => string | undefined, to: string): () => Promise<Stands> {
+    const before = new Set([at(last), at(view())]);
+    return async () => {
+      try {
+        await fresh();
+      } catch {
+        return "away";
+      }
+      const now = at(last);
+      return now !== to && before.has(now) ? "open" : "settled";
+    };
   }
 
   // One change of a terminal is on its way at a time, so an older name never arrives after
@@ -248,11 +289,12 @@ export function createLiveTerminals(
     line: string,
     call: () => Promise<ServerAnswer<unknown>>,
     onRows: Own["on"],
+    stands?: () => Promise<Stands>,
   ): Promise<void> {
     const mine: Own = { on: onRows, answered: false };
     own.add(mine);
     try {
-      await inLine(line, () => send(operation, call));
+      await inLine(line, () => send(operation, call, stands));
       mine.answered = true;
     } catch (err) {
       if (err instanceof SessionAPIError && err.code === "session_close_unsaved") {
@@ -269,11 +311,18 @@ export function createLiveTerminals(
 
   const api: SessionAPI = {
     async complete() {
-      await fresh();
+      // What is known is of now, since every change is read.
+      if (!known || failed) {
+        await fresh();
+      }
+      const mine = era;
       if (restoring) {
         await new Promise<void>((resolve) => {
           whole.push(resolve);
         });
+      }
+      if (era !== mine) {
+        throw takenBack("list");
       }
       return view();
     },
@@ -291,9 +340,10 @@ export function createLiveTerminals(
       let got: string;
       let here: boolean;
       try {
-        ({ id: got } = await send(CREATE, () =>
+        const answer = await send(CREATE, () =>
           calls.terminalsCreate({ body: ifNone ? { id, if_none: true } : { id } }),
-        ));
+        );
+        got = answer?.id ?? id;
         here = !closed.has(got);
       } catch (err) {
         // It was opened after all, and somebody has closed it since.
@@ -349,6 +399,7 @@ export function createLiveTerminals(
         MOVES,
         () => calls.terminalsMove({ id, body: before === undefined ? {} : { before } }),
         (rows) => moved(rows, id, before),
+        standing((rows) => placeOf(rows, id), before ?? ""),
       );
     },
     async markSeen(id, seq) {
@@ -369,6 +420,7 @@ export function createLiveTerminals(
       id,
       () => calls.terminalsRename({ id, body: { name } }),
       (rows) => rows.map((r) => (r.id === id ? { ...r, pinnedTitle: name } : r)),
+      standing((rows) => rows.find((r) => r.id === id)?.pinnedTitle, name),
     );
   }
 
@@ -399,8 +451,12 @@ export function createLiveTerminals(
         },
         draw: drawList,
         clear() {
+          era += 1;
           last = [];
-          restoring = false;
+          own.clear();
+          readBack = [];
+          wanted = undefined;
+          known = restoring = false;
           tell();
           settled();
         },
@@ -439,6 +495,16 @@ function recordOf(t: TerminalRows["terminals"][number]): StatusRecord {
     activity: t.activity ?? "",
     activityCount: t.activity_count,
   };
+}
+
+function takenBack(operation: string): Error {
+  return new Error(`web-terminal-ui: the list was taken back during session ${operation}`);
+}
+
+/** Which terminal `id` stands before, "" at the end, undefined where it is gone. */
+function placeOf(rows: Rows, id: string): string | undefined {
+  const at = rows.findIndex((r) => r.id === id);
+  return at < 0 ? undefined : (rows[at + 1]?.id ?? "");
 }
 
 function moved(rows: Rows, id: string, before: string | undefined): Rows {

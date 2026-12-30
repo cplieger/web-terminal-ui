@@ -2115,12 +2115,15 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       }
 
       // A shown session's OSC 0/2 title arrives on its live socket and relabels
-      // the tab at once; a background tab's title waits for the status sweep.
-      ctx.defer(
-        ctx.on("wire:title", ({ session, title }) => {
-          serverInput((m) => wireTitle(m, session, title));
-        }),
-      );
+      // the tab at once; a background tab's title waits for the status sweep. Where a
+      // list alone says how a tab is called, the socket does not speak into it.
+      if (terminals === undefined) {
+        ctx.defer(
+          ctx.on("wire:title", ({ session, title }) => {
+            serverInput((m) => wireTitle(m, session, title));
+          }),
+        );
+      }
       // A pane's 4001 close with a reason: the session never started.
       ctx.defer(
         ctx.on("session:startFailed", ({ session }) => {
@@ -2657,9 +2660,17 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           }
           return true;
         };
-        // All at once: a live list that comes between two of these leaves out only what has
-        // been asked for.
-        if ((await Promise.all(closing.map(close))).includes(false)) {
+        const closed: boolean[] = [];
+        if (terminals === undefined) {
+          for (const id of closing) {
+            closed.push(await close(id));
+          }
+        } else {
+          // All at once: a list that comes between two of these leaves out only what has been
+          // asked for.
+          closed.push(...(await Promise.all(closing.map(close))));
+        }
+        if (closed.includes(false)) {
           await inReconcileSlot(reconcileNow);
         }
       }
@@ -2773,7 +2784,9 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           if (tornDown() || chips.get(id) !== t || t.nameSeq !== seq) {
             return; // gone, reused, or superseded: the newer state stands
           }
-          userInput((m) => renamed(m, id, before));
+          if (terminals === undefined) {
+            userInput((m) => renamed(m, id, before)); // else the list has said it already
+          }
           ctx.toast(failureText("Could not save the terminal name", err), undefined, "danger");
         });
         return true;
@@ -3301,6 +3314,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           },
           said(m) {
             notify(m, "", m.statusSeq);
+            scheduleCommit(); // which closes it where that has been seen already
             if (model.sessions.has(m.id)) {
               sounds?.deliver(m);
             }

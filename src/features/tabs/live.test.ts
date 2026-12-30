@@ -157,6 +157,43 @@ describe("a page over a server with its own API", () => {
     expect(seen.filter((x) => x.includes(","))).toEqual([]);
   });
 
+  it("calls a tab what the list says, whatever its program tells the socket", async () => {
+    server.add("one");
+    const { root, ctx } = await open();
+    await until(() => shown(ctx(), "left") === "one");
+    fake.callbacks().onMessage({ type: "title", title: "newer" });
+    await tick();
+    expect(labels(root)).toEqual(["one"]);
+    server.change("one", { title: "newer" });
+    await until(() => labels(root).join() === "newer");
+    expect(labels(root)).toEqual(["newer"]);
+  });
+
+  it("goes back to the name the server has when two are refused", async () => {
+    server.add("one", { name: "before" });
+    const { root, surfaces } = await open({
+      delay: (row) => (row === "rename" ? 10 : 0),
+      fate: () => "ok",
+    });
+    await until(() => labels(root).join() === "before");
+    const page = root;
+    const rename = (name: string): void => {
+      menuItem(openTabMenu(page, labels(page)[0] ?? ""), "Rename\u2026").click();
+      const input = page.querySelector<HTMLInputElement>(".wt-tab-rename");
+      if (input === null) {
+        throw new Error("no field");
+      }
+      input.value = name;
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    };
+    server.refuses = "terminal_unknown";
+    rename("draft");
+    rename("final");
+    await until(() => surfaces.toastMessages().length > 0, 400);
+    await tick();
+    expect(labels(root)).toEqual(["before"]);
+  });
+
   it("says why no terminal opens", async () => {
     server.add("one");
     const page = server.page();

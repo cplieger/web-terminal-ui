@@ -38,6 +38,8 @@ export interface TerminalsServer {
   /** Starts again: with its terminals, whose programs are new ones, or with none. */
   restart(o: { readonly keep: boolean }): void;
   restoring: boolean;
+  /** What each change of a terminal is refused with, "" for none. */
+  refuses: string;
   moved(): void;
   page(line?: Partial<Line>): TerminalServer;
 }
@@ -66,6 +68,7 @@ export function createTerminalsServer(): TerminalsServer {
     calls: [],
     notReady: "",
     restoring: false,
+    refuses: "",
     moved() {
       version += 1;
       for (const f of [...moves]) {
@@ -161,6 +164,9 @@ export function createTerminalsServer(): TerminalsServer {
         }
         if (r === undefined) {
           return refuse(404, "terminal_unknown");
+        }
+        if (s.refuses !== "") {
+          return refuse(409, s.refuses);
         }
         f(r);
         return ok(undefined);

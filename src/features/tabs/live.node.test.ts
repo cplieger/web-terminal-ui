@@ -190,7 +190,75 @@ describe("what this page asks for", () => {
     void p.api.setPinnedTitle("one", "first");
     void p.api.setPinnedTitle("one", "second");
     await settle(10_000);
-    expect(names).toEqual(["first", "first", "second"]);
+    expect(names).toEqual(["first", "second"]); // the lost answer's name was read, not sent again
+  });
+
+  it("does not undo what another device did after an answer was lost", async () => {
+    const server = createTerminalsServer();
+    for (const id of ["a", "b", "c"]) {
+      server.add(id, { name: "old" });
+    }
+    const lost = new Set(["rename", "move"]);
+    const p = page(server, { fate: (row) => (lost.delete(row) ? "unanswered" : "ok") });
+    await settle();
+    const named = p.api.setPinnedTitle("a", "draft");
+    await settle(5);
+    expect(server.rows[0]?.name).toBe("draft");
+    server.change("a", { name: "final" });
+    const placed = p.api.setOrder(["b", "a", "c"], "a");
+    await settle(5);
+    expect(rowsOf(server)).toEqual(["b=old", "a=final", "c=old"]);
+    server.rows.splice(
+      0,
+      3,
+      ...["b", "c", "a"].flatMap((id) => server.rows.filter((r) => r.id === id)),
+    );
+    server.moved();
+    await settle(9000);
+    expect([await named, await placed]).toEqual([undefined, undefined]);
+    expect(rowsOf(server)).toEqual(["b=old", "c=old", "a=final"]);
+    expect(p.rows()).toEqual(rowsOf(server));
+  });
+
+  it("sends a name again that never arrived, also behind another one of its own", async () => {
+    const server = createTerminalsServer();
+    server.add("a");
+    let renames = 0;
+    const p = page(server, {
+      fate: (row) => (row === "rename" && ++renames === 2 ? "unsent" : "ok"),
+    });
+    await settle();
+    void p.api.setPinnedTitle("a", "first");
+    void p.api.setPinnedTitle("a", "second");
+    await settle(9000);
+    expect(rowsOf(server)).toEqual(["a=second"]);
+  });
+
+  it("keeps nothing of its own when the list is taken back", async () => {
+    const server = createTerminalsServer();
+    server.add("one");
+    let away = false;
+    const calm = server.page({ delay: (row) => (row === "all" ? 200 : 0) });
+    const p = page(server, undefined, {
+      ...calm,
+      calls: {
+        ...calm.calls,
+        terminalsAll: async (o) =>
+          away
+            ? { ok: false, status: 401, code: "auth_required", headers: new Headers() }
+            : calm.calls.terminalsAll(o),
+      },
+    });
+    await settle(500);
+    const opened = p.api.create();
+    await settle();
+    expect(((await opened) as StatusRecord).id).toMatch(/^[a-z2-7]{16}$/);
+    away = true;
+    await settle(1000);
+    server.moved();
+    await settle(1000);
+    expect(p.rows()).toEqual([]);
+    expect(await settled(p.api.complete(), 1000)).toBeInstanceOf(Error);
   });
 
   it("holds a change while the saved terminals come back, and does it then", async () => {
