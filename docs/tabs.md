@@ -10,6 +10,10 @@ Both presets need a server that serves the engine's session API: `/api/sessions`
 
 On a wide screen the tabs sit in a strip along the bottom edge. When the terminal is 600 px wide or less, or 500 px tall or less, the strip becomes a switcher bar that shows the current tab. Swipe the bar sideways to change tab. Swipe it up or tap it to open a list of your other tabs. The switch button carries a dot for the most urgent unread tab you cannot see: a crash or an error before a request for input, and that before a finished turn.
 
+## How many tabs a server takes
+
+A server can keep only so many terminals at once, 50 for the engine unless its operator says otherwise. When you open the last one it takes, a toast says "Max tab count reached" and the plus button leaves both bars. It comes back once fewer are open, whoever closed one and on whatever device. The page learns the number from the engine's list of sessions, so a server with an engine before 6.6.0-dev.147 keeps the button, and a press of it then shows the toast alone.
+
 ## The settings button
 
 With `settings`, passed as `features: () => presetTabbed({ settings: settingsMenu() })`, both bars end with a button that opens [the settings menu](settings-menu.md). Without it they have none.

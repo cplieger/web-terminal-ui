@@ -34,6 +34,17 @@ const tabsFeature = readFileSync(path.join(packageDir, "src/features/tabs/index.
 // but text can hold the two together.
 const paneSource = readFileSync(path.join(packageDir, "src/kernel/pane.ts"), "utf8");
 
+describe("the page kit places @cplieger/ui's toasts", () => {
+  it("names the stack as ui's own stylesheet does", () => {
+    const ui = readFileSync(
+      path.join(packageDir, "node_modules/@cplieger/ui/css/system.css"),
+      "utf8",
+    );
+    expect(ui).toMatch(/\.cp-toaster\s*\{/);
+    expect(page).toMatch(/:root \.cp-toaster[^{]*\{[^}]*inset:[^;]* auto;/);
+  });
+});
+
 describe("engine-toggled class contract", () => {
   it("styles DECSCNM reverse video (.term-reverse-video) as a default-pair swap", () => {
     // The rule must exist...

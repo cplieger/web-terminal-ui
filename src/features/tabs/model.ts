@@ -423,6 +423,8 @@ interface SessionAPIRealm {
  *  bootstrap await pending forever. */
 export interface SessionAPI {
   list(): Promise<SessionInfo[]>;
+  /** How many sessions the server keeps at once, as the last list said. 0 is no limit. */
+  limit(): number;
   /** With `ifNone` a server that can answers a living session in place of a new one. */
   create(ifNone?: boolean): Promise<SessionInfo>;
   close(id: string): Promise<void>;
@@ -621,7 +623,9 @@ export function createSessionAPI(apiBase: string, realm: SessionAPIRealm): Sessi
     realm.fetch(url, { ...init, signal: realm.AbortSignal.timeout(SESSION_API_TIMEOUT_MS) });
   const sessionError = (operation: string, r: Response): Promise<SessionAPIError> =>
     failedResponse(operation, r, realm.Date.now());
+  let limit = 0;
   return {
+    limit: () => limit,
     async list(): Promise<SessionInfo[]> {
       const r = await request(apiBase, {
         headers: { Accept: "application/json" },
@@ -634,6 +638,8 @@ export function createSessionAPI(apiBase: string, realm: SessionAPIRealm): Sessi
       if (!Array.isArray(data)) {
         throw new Error("web-terminal-ui: session list returned a non-array body");
       }
+      const most = Number(r.headers.get("Session-Limit"));
+      limit = Number.isSafeInteger(most) && most > 0 ? most : 0;
       return data as SessionInfo[];
     },
     async create(): Promise<SessionInfo> {

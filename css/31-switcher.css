@@ -419,6 +419,10 @@
   color: var(--accent);
 }
 
+:where(.wt-root) .wt-switcher-new[hidden] {
+  display: none;
+}
+
 @media (any-hover: hover) {
   :where(.wt-root) .wt-switcher-new:hover {
     background: var(--tab-hover-bg);

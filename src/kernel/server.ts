@@ -25,6 +25,8 @@ export interface TerminalRows {
   readonly terminals: readonly TerminalRow[];
   /** Saved terminals come back, so the list is not there yet. */
   readonly restoring: boolean;
+  /** How many terminals the server keeps at once; 0 or absent is no limit. */
+  readonly limit?: number;
 }
 
 /** What `terminals.messages` answers: what programs said once in the last minute. */

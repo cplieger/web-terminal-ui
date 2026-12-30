@@ -144,6 +144,7 @@ const DEFAULT_POLL_MS = 4000;
 // URL and NAVIGATES to it when no handler cancels the drop, so a bare session id
 // loaded /<session-id> on iPadOS. It also keeps the id out of the pasteboard.
 const TAB_DRAG_TYPE = "application/x-web-terminal-tab";
+const FULL_NOTICE = "Max tab count reached";
 const STALE_TAB_NOTICE = "That tab is no longer open";
 
 /** The value a peer or a host reads through `ctx.use(tabs(...))`. `create` and
@@ -307,7 +308,6 @@ const ERROR_WORDING: Partial<Record<SessionErrorCode, string>> = {
   session_not_ready: "Server is not ready yet",
   session_rate_limited: "Too many were opened at once",
   session_shutting_down: "Server is shutting down",
-  session_limit: "Too many are open, so close one first",
   cross_origin_refused: "Server does not accept changes from this page's address",
 };
 
@@ -597,6 +597,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // Every keyboard button (the switcher's and the strip's) reflects the grid's
       // open state and the sticky-Ctrl armed state.
       const kbButtons: HTMLElement[] = [];
+      const newButtons: HTMLElement[] = [];
       function makeNewButton(cls: string): HTMLElement {
         const btn = fromHTML(doc, newButtonHTML(cls));
         // Keeps the keyboard on the terminal and paints its own press state;
@@ -607,7 +608,20 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         btn.addEventListener("click", () => {
           void create();
         });
+        newButtons.push(btn);
         return btn;
+      }
+      function isServerFull(): boolean {
+        const limit = api.limit();
+        return limit > 0 && tabList.length >= limit;
+      }
+      function paintNewButtons(): void {
+        const hidden = isServerFull();
+        for (const b of newButtons) {
+          if (b.hidden !== hidden) {
+            b.hidden = hidden;
+          }
+        }
       }
       function makeKbButton(cls: string): HTMLElement {
         const btn = fromHTML(doc, kbButtonHTML(cls));
@@ -2553,7 +2567,8 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       let roomFreedAt: number | null = null;
       // Resolves to why no terminal opened, or null. A caller that asks for room
       // hears of a full server and says nothing yet; one that has freed room waits
-      // for it, also in a create it joins.
+      // for it, also in a create it joins. So does one that sees fewer tabs than the
+      // server takes: a tab that was just closed counts there until it has ended.
       function create(
         opening: SplitOpening | null = null,
         room: "any" | "ask" | "freed" = "any",
@@ -2561,7 +2576,8 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         if (creating === null) {
           createOpening = opening;
           createRoom = room;
-          roomFreedAt = null;
+          const hasRoom = room !== "ask" && api.limit() > 0 && !isServerFull();
+          roomFreedAt = hasRoom ? win.Date.now() : null;
           creating = openNewSession().finally(() => {
             creating = null;
           });
@@ -2601,6 +2617,9 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         creatingId = info.id;
         userInput((m) => ownCreated(m, info, createOpening, typing, win.Date.now()));
         creatingId = null;
+        if (createRoom === "any" && isServerFull()) {
+          ctx.toast(FULL_NOTICE); // the "+" has just gone
+        }
         return null;
       }
 
@@ -4265,6 +4284,10 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // The give-up path (a refusal was already retried on the server's
       // schedule): toast and leave the chrome up so "+" can retry.
       function toastCreateFailure(err: unknown): void {
+        if (isFull(err)) {
+          ctx.toast(FULL_NOTICE);
+          return;
+        }
         ctx.toast(failureText("Could not open a terminal", err), undefined, "danger");
       }
 
@@ -4436,6 +4459,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         applying = next;
         try {
           applyStrip(next);
+          paintNewButtons();
           reels = applyPanes(next, boot);
           reelReconcile = reels.length > 0;
           paintChrome();

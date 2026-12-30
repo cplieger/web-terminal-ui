@@ -670,6 +670,20 @@ describe("the session API's requests", () => {
     );
   });
 
+  it.each([
+    ["50", 50],
+    [undefined, 0],
+    ["many", 0],
+    ["-1", 0],
+    ["1.5", 0],
+  ])("reads how many sessions the server keeps from %s", async (header, limit) => {
+    stubFetch(response(200, [], header === undefined ? {} : { "Session-Limit": header }));
+    const api = createSessionAPI("/api/sessions", window);
+    expect(api.limit()).toBe(0);
+    await api.list();
+    expect(api.limit()).toBe(limit);
+  });
+
   it("rejects a 200 whose body is not an array", async () => {
     // A Go server marshals a nil session slice as JSON `null`, and a proxy can
     // answer 200 with an error object. Either one reaching the bootstrap's

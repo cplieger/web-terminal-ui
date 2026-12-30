@@ -4,6 +4,13 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each section below names one change a consumer has to act on, newest first, and lists the edits in the order to make them. The sections cover every such change since the last stable release, v9.0.0. The engine's own changes, for code that calls `@cplieger/web-terminal-engine` directly and for the server's Go module, are in the engine's [migrating guide](https://github.com/cplieger/web-terminal-engine/blob/dev/docs/migrating.md).
 
+## A full server takes the plus button away
+
+While as many terminals are open as the server keeps, the tab bar has no plus button. A toast says "Max tab count reached" when this page opens the last tab, in place of "Could not open a terminal. Too many are open, so close one first".
+
+1. Raise `@cplieger/web-terminal-engine` to `^6.6.0-dev.147`, and the server's Go module to the same version, whose lists say how many terminals the server keeps.
+2. A page with `server` whose `terminalsAll` is not the engine's own row adds `limit` to its answer, `0` for no limit. Without it the button stays.
+
 ## The tab bar can open settings
 
 A new feature, `settingsMenu`, lays the settings of your page over the terminal, with the text size as its first section ([The settings menu](settings-menu.md)). Nothing changes on a page that does not import it. The menu needs `@cplieger/ui` 1.3.0-dev.154 or later.

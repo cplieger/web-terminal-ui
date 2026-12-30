@@ -105,6 +105,7 @@ export function createLiveTerminals(
   // Goes up when the server or the account takes the list back: nothing of before counts then.
   let era = 0;
   let refusal: number | undefined;
+  let limit = 0;
   const whole: (() => void)[] = [];
   // The id of a terminal that was asked for and that neither an answer nor a list has
   // confirmed: asking again with it cannot open a second one.
@@ -145,6 +146,7 @@ export function createLiveTerminals(
       own.delete(o);
     }
     last = data.terminals.map(recordOf);
+    limit = data.limit ?? 0;
     known = true;
     if (last.some((r) => r.id === wanted)) {
       wanted = undefined;
@@ -310,6 +312,7 @@ export function createLiveTerminals(
   }
 
   const api: SessionAPI = {
+    limit: () => limit,
     async complete() {
       // What is known is of now, since every change is read.
       if (!known || failed) {

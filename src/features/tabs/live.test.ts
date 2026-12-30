@@ -194,24 +194,71 @@ describe("a page over a server with its own API", () => {
     expect(labels(root)).toEqual(["before"]);
   });
 
-  it("says why no terminal opens", async () => {
+  const plus = (root: HTMLElement): unknown[] =>
+    [".wt-tab-new", ".wt-switcher-new"].map((c) => root.querySelector<HTMLElement>(c)?.hidden);
+
+  it("takes both plus buttons away with the last tab the server takes, and says so", async () => {
+    server.limit = 2;
     server.add("one");
+    const { root, api, surfaces } = await open();
+    await until(() => labels(root).length === 1);
+    expect(plus(root)).toEqual([false, false]);
+    root.querySelector<HTMLElement>(".wt-tab-new")?.click();
+    await until(() => labels(root).length === 2);
+    expect(plus(root)).toEqual([true, true]);
+    expect(surfaces.toastMessages()).toEqual(["Max tab count reached"]);
+    await api.create();
+    expect(server.rows).toHaveLength(2);
+    expect(surfaces.toastMessages()).toEqual(["Max tab count reached", "Max tab count reached"]);
+    server.close("one");
+    await until(() => labels(root).length === 1);
+    expect(plus(root)).toEqual([false, false]);
+  });
+
+  it("says nothing of a full server that another device has filled", async () => {
+    server.limit = 2;
+    server.add("one");
+    const { root, surfaces } = await open();
+    await until(() => labels(root).length === 1);
+    server.add("two");
+    await until(() => labels(root).length === 2);
+    expect(plus(root)).toEqual([true, true]);
+    expect(surfaces.toastMessages()).toEqual([]);
+  });
+
+  it("keeps the plus buttons where the server sets no limit", async () => {
+    for (const id of ["one", "two", "three"]) {
+      server.add(id);
+    }
+    const { root } = await open();
+    await until(() => labels(root).length === 3);
+    expect(plus(root)).toEqual([false, false]);
+  });
+
+  it("opens the terminal once the server has ended the one just closed", async () => {
+    server.limit = 2;
+    server.add("one");
+    server.add("two");
     const page = server.page();
-    const refused = {
+    let refusals = 2;
+    const busy: TerminalServer = {
       ...page,
       calls: {
         ...page.calls,
-        terminalsCreate: () =>
-          Promise.resolve({ ok: false, status: 409, code: "terminal_limit" } as const),
+        terminalsCreate: (args) =>
+          refusals-- > 0
+            ? Promise.resolve({ ok: false, status: 409, code: "terminal_limit" } as const)
+            : page.calls.terminalsCreate(args),
       },
     };
     const root = rootIn(1000);
-    const { api, surfaces } = await mountScripted(root, { opts: { server: refused } });
-    await until(() => labels(root).length === 1);
+    const { api, surfaces } = await mountScripted(root, { opts: { server: busy } });
+    await until(() => labels(root).length === 2);
+    await api.close("one");
     await api.create();
-    expect(surfaces.toastMessages()).toEqual([
-      "Could not open a terminal. Too many are open, so close one first",
-    ]);
+    expect(refusals).toBeLessThan(0);
+    expect(server.rows).toHaveLength(2);
+    expect(surfaces.toastMessages()).toEqual(["Max tab count reached"]);
   });
 
   it("asks what stands against a connection before it tries again, and reads both lists", async () => {
