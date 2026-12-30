@@ -2576,7 +2576,8 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         if (creating === null) {
           createOpening = opening;
           createRoom = room;
-          roomFreedAt = isServerFull() || api.limit() === 0 ? null : win.Date.now();
+          const hasRoom = room !== "ask" && api.limit() > 0 && !isServerFull();
+          roomFreedAt = hasRoom ? win.Date.now() : null;
           creating = openNewSession().finally(() => {
             creating = null;
           });

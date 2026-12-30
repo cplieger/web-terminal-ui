@@ -38,6 +38,15 @@ body {
   touch-action: pan-x pan-y;
 }
 
+/* ===== The page's toasts =====
+   @cplieger/ui stacks them in the bottom corner, which is where a terminal has its
+   newest lines and its bar. Top-centre is clear on every form factor. */
+:root .cp-toaster,
+:root .cp-toaster:dir(rtl) {
+  inset: calc(env(safe-area-inset-top, 0px) + 0.25rem) 0 auto;
+  margin-inline: auto;
+}
+
 /* ===== The pre-JS loading overlay =====
    The one definition, so a full-page consumer links it rather than carrying a
    drifting inline copy. A full-page host loads this bundle render-blocking in
