@@ -3,26 +3,30 @@
 // one somebody looks at.
 
 import { readPaneLayout, type PaneLayout, type StatusRecord } from "./model.js";
-import type { TabAlias } from "./route.js";
 
 const VERSION = 1;
 
 /** The window's own store before the device's. */
 const STORES = ["sessionStorage", "localStorage"] as const;
 
-/** Named by the tabs' public names, which outlive a restart of the server. */
+/** Named by names of the tabs that outlive a restart of the server. */
 type Kept = PaneLayout & { readonly version: typeof VERSION };
 
 interface Arrangement {
   /** What was kept, with the sessions it names among `sessions`; null when it names none. */
   read(sessions: readonly StatusRecord[]): PaneLayout | null;
-  /** Keeps `record`. A tab without a public name cannot be kept, so then nothing changes. */
-  keep(record: PaneLayout, aliasOf: (id: string) => TabAlias | undefined): void;
+  /** Keeps `record`. A tab without such a name cannot be kept, so then nothing changes. */
+  keep(record: PaneLayout, nameOf: (id: string) => string | undefined): void;
 }
 
-/** The arrangement of the terminal whose session API is `apiBase`. A browser that keeps
- *  nothing for a site leaves each page load to the address and the first tab. */
-export function createArrangement(win: Window, apiBase: string): Arrangement {
+/** The arrangement of the terminal whose session API is `apiBase`, with each tab kept
+ *  under what `nameOf` calls it. A browser that keeps nothing for a site leaves each page
+ *  load to the address and the first tab. */
+export function createArrangement(
+  win: Window,
+  apiBase: string,
+  nameOf: (s: StatusRecord) => unknown = (s) => s.alias,
+): Arrangement {
   const key = `wt-arrangement:${apiBase}`;
   // What this page last had, kept or read: a page that only shows it again is no change.
   let last = "";
@@ -30,7 +34,7 @@ export function createArrangement(win: Window, apiBase: string): Arrangement {
   let own = "";
   return {
     read(sessions) {
-      const idOf = new Map(sessions.map((s) => [s.alias, s.id]));
+      const idOf = new Map(sessions.map((s) => [nameOf(s), s.id]));
       for (const name of STORES) {
         const text = attempt(() => win[name].getItem(key)) ?? null;
         const kept = parse(text);
@@ -46,9 +50,9 @@ export function createArrangement(win: Window, apiBase: string): Arrangement {
       }
       return null;
     },
-    keep(record, aliasOf) {
-      const left = record.left === null ? null : aliasOf(record.left);
-      const right = record.right === null ? null : aliasOf(record.right);
+    keep(record, nameNow) {
+      const left = record.left === null ? null : nameNow(record.left);
+      const right = record.right === null ? null : nameNow(record.right);
       if (left === undefined || right === undefined) {
         return;
       }

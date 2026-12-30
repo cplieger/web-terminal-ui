@@ -1,0 +1,447 @@
+// The tabs of a server whose terminals are in the app's own API. The page shows the last
+// list it read, one read after another, and over it only what it has asked for itself and
+// not read back yet. Nothing is put together from two sources, so nothing is compared by
+// time.
+
+import type {
+  ServerAnswer,
+  TerminalRows,
+  TerminalSayings,
+  TerminalServer,
+} from "../../kernel/server.js";
+import {
+  PROGRESS_ABSENT,
+  SessionAPIError,
+  type SessionAPI,
+  type SessionErrorCode,
+  type SessionInfo,
+  type StatusRecord,
+} from "./model.js";
+
+/** A call whose answer was lost goes out again after a pause that doubles from the first,
+ *  as long as the next one would not begin past the second. The server does each of them
+ *  once, however often it comes. */
+const RESEND_FIRST_MS = 500;
+const RESEND_MAX_MS = 8000;
+
+/** A sound heard late is wrong: a page that slept plays none from before. */
+const SOUND_LATE_MS = 10_000;
+
+/** What this page's words for a refusal are kept under. */
+const CODES: ReadonlyMap<string | undefined, SessionErrorCode> = new Map([
+  ["terminal_unknown", "session_unknown"],
+  ["terminal_limit", "session_limit"],
+  ["terminal_rate_limited", "session_rate_limited"],
+  ["terminal_not_ready", "session_not_ready"],
+  ["terminal_order_stale", "session_order_stale"],
+  ["terminal_close_unsaved", "session_close_unsaved"],
+  ["terminals_restoring", "session_restoring"],
+  ["terminals_stopping", "session_shutting_down"],
+  ["cross_origin_refused", "cross_origin_refused"],
+]);
+
+/** What a program said once, in the form the notifier and the sound player take. */
+export interface Saying {
+  readonly id: string;
+  readonly notification: string | undefined;
+  readonly notificationSeq: number;
+  readonly sound: unknown;
+  readonly soundSeq: number;
+  /** The occurrence of the terminal's status that it belongs to. */
+  readonly statusSeq: number;
+}
+
+interface LiveHandlers {
+  /** The list as it is now. */
+  list(rows: readonly StatusRecord[]): void;
+  said(m: Saying): void;
+  /** Somebody waits for a list that is not there yet: the saved terminals come back. */
+  restoring(): void;
+}
+
+interface LiveTerminals extends SessionAPI {
+  /** Begins to read. Call it once, before any call of the API. */
+  start(on: LiveHandlers): void;
+}
+
+type Rows = readonly StatusRecord[];
+
+/** One thing this page asked for, as it changes the list until the list has it. */
+interface Own {
+  readonly on: (rows: Rows) => Rows;
+  answered: boolean;
+}
+
+type Lists = TerminalServer["lists"];
+
+export function createLiveTerminals(
+  { calls, lists }: TerminalServer,
+  win: Window & typeof globalThis,
+  signal: AbortSignal,
+): LiveTerminals {
+  let on: LiveHandlers | undefined;
+  let shown: ReturnType<Lists["show"]> | undefined;
+  let last: Rows = [];
+  let restoring = false;
+  let refusal: number | undefined;
+  const whole: (() => void)[] = [];
+  const own = new Set<Own>();
+  // Those answered before the read under way began: that read has them.
+  let readBack: readonly Own[] = [];
+  // What was closed while a create was on its way: the late answer to a create does not
+  // bring a terminal back that somebody has closed since.
+  let creating = 0;
+  const closed = new Set<string>();
+
+  function view(): SessionInfo[] {
+    let rows = last;
+    for (const o of own) {
+      rows = o.on(rows);
+    }
+    return rows.map((r, order) => ({ ...r, order }));
+  }
+  function tell(): void {
+    if (!signal.aborted) {
+      on?.list(view());
+    }
+  }
+  function drawList(data: TerminalRows): void {
+    refusal = undefined;
+    restoring = data.restoring;
+    if (restoring) {
+      return; // what is shown stays until the list is there
+    }
+    const before = view();
+    for (const o of readBack) {
+      own.delete(o);
+    }
+    last = data.terminals.map(recordOf);
+    const now = new Set(view().map((r) => r.id));
+    for (const { id } of before) {
+      if (!now.has(id)) {
+        noteClosed(id);
+      }
+    }
+    tell();
+    settled();
+  }
+  function noteClosed(id: string): void {
+    if (creating > 0) {
+      closed.add(id);
+    }
+  }
+  function settled(): void {
+    for (const done of whole.splice(0)) {
+      done();
+    }
+  }
+
+  let run: string | undefined;
+  let heard = 0;
+  let told = 0;
+  let answeredAt = NaN;
+  function drawSayings(data: TerminalSayings): void {
+    if (run !== data.run) {
+      // What was said before the page came is not news. What a new run says is.
+      heard = run === undefined ? data.last : 0;
+      run = data.run;
+    }
+    for (const m of data.messages) {
+      if (m.number > heard) {
+        told += 1;
+        on?.said({
+          id: m.id,
+          notification: m.text,
+          notificationSeq: told,
+          sound: answeredAt - Date.parse(m.at) > SOUND_LATE_MS ? undefined : m.notes,
+          soundSeq: told,
+          statusSeq: m.status_seq,
+        });
+      }
+    }
+    heard = data.last;
+  }
+
+  async function fresh(): Promise<void> {
+    const r = await shown?.now();
+    if (r?.ok !== true) {
+      throw refusal === undefined
+        ? new Error("web-terminal-ui: the list of terminals could not be read")
+        : new SessionAPIError("list", refusal);
+    }
+  }
+
+  async function send<T>(
+    operation: string,
+    call: () => Promise<ServerAnswer<T>>,
+    again = true,
+  ): Promise<T> {
+    const began = win.Date.now();
+    for (let pause = RESEND_FIRST_MS; ; pause *= 2) {
+      const a = await call();
+      if (a.ok) {
+        return a.data;
+      }
+      const lost =
+        a.code === undefined &&
+        (a.status >= 500 ||
+          (a.status === 0 && a.failure !== "invalid" && a.failure !== "cancelled"));
+      if (!lost || !again || signal.aborted || win.Date.now() + pause - began > RESEND_MAX_MS) {
+        throw a.status === 0
+          ? new Error(`web-terminal-ui: session ${operation} got no answer`)
+          : new SessionAPIError(operation, a.status, a.retryAfterMs, CODES.get(a.code));
+      }
+      await wait(win, pause, signal);
+    }
+  }
+
+  // One change of a terminal is on its way at a time, so an older name never arrives after
+  // a newer one.
+  const lines = new Map<string, Promise<unknown>>();
+  function inLine<T>(id: string, f: () => Promise<T>): Promise<T> {
+    const mine = (lines.get(id) ?? Promise.resolve()).then(f, f);
+    lines.set(id, mine);
+    const done = (): void => {
+      if (lines.get(id) === mine) {
+        lines.delete(id);
+      }
+    };
+    mine.then(done, done);
+    return mine;
+  }
+
+  /** Asks for a change that is shown at once, until a read has it or the server refuses. */
+  async function change(
+    operation: string,
+    id: string,
+    call: () => Promise<ServerAnswer<unknown>>,
+    onRows: Own["on"],
+  ): Promise<void> {
+    const mine: Own = { on: onRows, answered: false };
+    own.add(mine);
+    try {
+      await inLine(id, () => send(operation, call));
+      mine.answered = true;
+    } catch (err) {
+      if (err instanceof SessionAPIError && err.code === "session_close_unsaved") {
+        mine.answered = true; // it is closed, and only a restart could bring it back
+      } else {
+        own.delete(mine);
+        tell();
+      }
+      throw err;
+    } finally {
+      void shown?.now();
+    }
+  }
+
+  // The id of a terminal that was asked for and never confirmed: asking again with it
+  // cannot open a second one.
+  let wanted: string | undefined;
+
+  const api: SessionAPI = {
+    async complete() {
+      await fresh();
+      if (restoring) {
+        on?.restoring();
+        await new Promise<void>((resolve) => {
+          whole.push(resolve);
+        });
+      }
+      return view();
+    },
+    async list() {
+      await fresh();
+      if (restoring) {
+        throw new SessionAPIError("list", 503, undefined, "session_restoring");
+      }
+      return view();
+    },
+    async create(ifNone = false) {
+      if (wanted === undefined || last.some((r) => r.id === wanted)) {
+        wanted = newId(win);
+      }
+      const id = wanted;
+      creating += 1;
+      let got: string;
+      let here: boolean;
+      try {
+        ({ id: got } = await send("create", () =>
+          calls.terminalsCreate({ body: ifNone ? { id, if_none: true } : { id } }),
+        ));
+        here = !closed.has(got);
+      } finally {
+        creating -= 1;
+        if (creating === 0) {
+          closed.clear();
+        }
+      }
+      wanted = undefined;
+      const row: SessionInfo = {
+        id: got,
+        title: "",
+        status: "",
+        createdAt: new win.Date().toISOString(),
+      };
+      if (here) {
+        own.add({
+          on: (rows) => (rows.some((r) => r.id === got) ? rows : [...rows, row]),
+          answered: true,
+        });
+      }
+      void shown?.now();
+      return view().find((r) => r.id === got) ?? row;
+    },
+    close(id) {
+      noteClosed(id);
+      return change(
+        "close",
+        id,
+        async () => {
+          const a = await calls.terminalsClose({ id });
+          return !a.ok && a.code === "terminal_unknown"
+            ? { ok: true, data: undefined, headers: a.headers ?? new win.Headers() }
+            : a;
+        },
+        (rows) => rows.filter((r) => r.id !== id),
+      );
+    },
+    setPinnedTitle: rename,
+    clearPinnedTitle: (id) => rename(id, ""),
+    async setOrder(ids) {
+      const move = moveBetween(
+        view().map((r) => r.id),
+        ids,
+      );
+      if (move === null) {
+        return;
+      }
+      const { id, before } = move;
+      await change(
+        "set order",
+        id,
+        () => calls.terminalsMove({ id, body: before === undefined ? {} : { before } }),
+        (rows) => moved(rows, id, before),
+      );
+    },
+    async markSeen(id, seq) {
+      const program = last.find((r) => r.id === id)?.program ?? "";
+      await send(
+        "mark seen",
+        () => calls.terminalsSeen({ id, body: { program, status_seq: seq } }, { keepalive: true }),
+        false,
+      );
+    },
+  };
+  function rename(id: string, name: string): Promise<void> {
+    return change(
+      "set pinned title",
+      id,
+      () => calls.terminalsRename({ id, body: { name } }),
+      (rows) => rows.map((r) => (r.id === id ? { ...r, pinnedTitle: name } : r)),
+    );
+  }
+
+  return {
+    ...api,
+    orphansStay: true,
+    start(handlers) {
+      on = handlers;
+      shown = lists.show<TerminalRows>({
+        async read(o) {
+          const after = [...own].filter((x) => x.answered);
+          const a = await calls.terminalsAll(o);
+          readBack = after;
+          if (!a.ok) {
+            refusal = a.status;
+          }
+          return a;
+        },
+        draw: drawList,
+        clear() {
+          last = [];
+          restoring = false;
+          tell();
+          settled();
+        },
+      });
+      const sayings = lists.show<TerminalSayings>({
+        async read(o) {
+          const a = await calls.terminalsMessages(o);
+          answeredAt = Date.parse(a.headers?.get("Date") ?? "");
+          return a;
+        },
+        draw: drawSayings,
+        clear: () => undefined,
+      });
+      signal.addEventListener("abort", () => {
+        shown?.stop();
+        sayings.stop();
+        settled();
+      });
+    },
+  };
+}
+
+function recordOf(t: TerminalRows["terminals"][number]): StatusRecord {
+  return {
+    id: t.id,
+    createdAt: t.created_at,
+    alias: t.alias,
+    program: t.program,
+    title: t.title,
+    pinnedTitle: t.name,
+    status: t.status,
+    statusSeq: t.status_seq,
+    seenSeq: t.seen_seq,
+    reportsActivity: t.reports_activity,
+    progressValue: t.progress ?? PROGRESS_ABSENT,
+    activity: t.activity ?? "",
+    activityCount: t.activity_count,
+  };
+}
+
+/** Which one terminal went where, null when none did: `from` with that one moved is `to`. */
+export function moveBetween(
+  from: readonly string[],
+  to: readonly string[],
+): { readonly id: string; readonly before: string | undefined } | null {
+  const old = from.filter((id) => to.includes(id));
+  const at = to.findIndex((id, i) => id !== old[i]);
+  for (const id of at < 0 ? [] : [to[at], old[at]]) {
+    if (id !== undefined) {
+      const rest = to.filter((x) => x !== id);
+      if (old.filter((x) => x !== id).every((x, i) => x === rest[i])) {
+        return { id, before: to[to.indexOf(id) + 1] };
+      }
+    }
+  }
+  return null;
+}
+
+function moved(rows: Rows, id: string, before: string | undefined): Rows {
+  const row = rows.find((r) => r.id === id);
+  const rest = rows.filter((r) => r.id !== id);
+  const at = before === undefined ? rest.length : rest.findIndex((r) => r.id === before);
+  return row === undefined || at < 0 ? rows : [...rest.slice(0, at), row, ...rest.slice(at)];
+}
+
+const ID_ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
+
+/** An id for a new terminal: 16 characters, 80 random bits. */
+function newId(win: Window & typeof globalThis): string {
+  const bytes = win.crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => ID_ALPHABET[b % 32]).join("");
+}
+
+function wait(win: Window, ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      win.clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = win.setTimeout(done, ms);
+    signal.addEventListener("abort", done);
+  });
+}

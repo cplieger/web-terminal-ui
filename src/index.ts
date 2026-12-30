@@ -5,6 +5,15 @@ export { STARTUP_FAILURE_COPY } from "./kernel/startup-copy.js";
 export { LOADING_OVERLAY_CLASSES, PUBLIC_THEME_TOKENS } from "./kernel/style-contract.js";
 export type { PublicThemeToken } from "./kernel/style-contract.js";
 export type {
+  CallOptions,
+  ServerAnswer,
+  ServerLists,
+  TerminalCalls,
+  TerminalRows,
+  TerminalSayings,
+  TerminalServer,
+} from "./kernel/server.js";
+export type {
   CreateTerminalOptions,
   TerminalStartupFailure,
   TerminalHandle,

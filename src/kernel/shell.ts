@@ -222,6 +222,11 @@ function createShellInto(
   if (splitEnabled && owner?.paneLayoutOwner === undefined) {
     throw new Error("web-terminal-ui: split requires the tabs feature (tabs() or a tabbed preset)");
   }
+  if (opts.server !== undefined && owner === undefined) {
+    throw new Error(
+      "web-terminal-ui: server requires the tabs feature (tabs() or a tabbed preset)",
+    );
+  }
   const managed = owner !== undefined;
   const scrollbackLines = optionalPositiveIntOption(opts.scrollbackLines, "scrollbackLines");
   // The terminal writes each feature object's `api` and resolves `ctx.use` on
@@ -893,7 +898,9 @@ function createShellInto(
       keyboardInsets.refresh();
     },
     attention,
-    subscribeStatus: (path, callbacks) => statusShare.subscribe(path, callbacks),
+    server: opts.server,
+    subscribeStatus: (path, callbacks) =>
+      opts.server === undefined ? statusShare.subscribe(path, callbacks) : () => undefined,
     beforeRetry(ask) {
       retryQuestions.add(ask);
       return () => retryQuestions.delete(ask);

@@ -1,0 +1,415 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createLiveTerminals, moveBetween, type Saying } from "./live.js";
+import { SessionAPIError, type StatusRecord } from "./model.js";
+import { createTerminalsServer, type Fate, type Line } from "./test-helpers/terminals-server.js";
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+type Server = ReturnType<typeof createTerminalsServer>;
+
+/** One page of the server, and every list it was told of. */
+function page(server: Server, line?: Partial<Line>) {
+  const gone = new AbortController();
+  const api = createLiveTerminals(
+    server.page(line),
+    globalThis as unknown as Window & typeof globalThis,
+    gone.signal,
+  );
+  const lists: (readonly StatusRecord[])[] = [];
+  const said: Saying[] = [];
+  let restoring = 0;
+  api.start({
+    list: (rows) => lists.push(rows),
+    said: (m) => said.push(m),
+    restoring: () => (restoring += 1),
+  });
+  return {
+    api,
+    lists,
+    said,
+    gone,
+    restoring: () => restoring,
+    rows: () =>
+      (lists.at(-1) ?? []).map((r) => `${r.id}${r.pinnedTitle ? `=${r.pinnedTitle}` : ""}`),
+  };
+}
+
+const settle = (ms = 20): Promise<unknown> => vi.advanceTimersByTimeAsync(ms);
+const rowsOf = (server: Server): string[] =>
+  server.rows.map((r) => `${r.id}${r.name === "" ? "" : `=${r.name}`}`);
+
+describe("the list of a server with an API of its own", () => {
+  it("is what the last read says, after each change", async () => {
+    const server = createTerminalsServer();
+    server.add("one");
+    const p = page(server);
+    await settle();
+    server.add("two", { name: "builds", progress: 40, activity: "working", activity_count: 2 });
+    await settle();
+    expect(p.lists.at(-1)).toMatchObject([
+      { id: "one", order: 0, pinnedTitle: "", progressValue: -1, activity: "" },
+      {
+        id: "two",
+        order: 1,
+        title: "two",
+        alias: "a-two",
+        pinnedTitle: "builds",
+        progressValue: 40,
+        activity: "working",
+        activityCount: 2,
+      },
+    ]);
+  });
+
+  it("keeps what it shows while the saved terminals come back", async () => {
+    const server = createTerminalsServer();
+    server.add("one");
+    const p = page(server);
+    await settle();
+    server.restoring = true;
+    server.moved();
+    await settle();
+    expect(p.rows()).toEqual(["one"]);
+
+    let complete: readonly StatusRecord[] | undefined;
+    void p.api.complete().then((rows) => (complete = rows));
+    await settle(60_000);
+    expect({ complete, told: p.restoring() }).toEqual({ complete: undefined, told: 1 });
+
+    server.restoring = false;
+    server.add("two");
+    await settle();
+    expect(complete?.map((r) => r.id)).toEqual(["one", "two"]);
+  });
+
+  it("stops when the page goes", async () => {
+    const server = createTerminalsServer();
+    const p = page(server);
+    await settle();
+    const { length } = p.lists;
+    p.gone.abort();
+    server.add("one");
+    await settle();
+    expect(p.lists).toHaveLength(length);
+  });
+});
+
+describe("what this page asks for", () => {
+  it("stands in every list from then on, and is dropped once a read has it", async () => {
+    const server = createTerminalsServer();
+    server.add("one");
+    server.add("two");
+    const p = page(server, { delay: () => 50 });
+    await settle(200);
+    const before = p.lists.length;
+
+    void p.api.setPinnedTitle("one", "mine");
+    server.add("three"); // a list is read while the name is on its way
+    await settle(60);
+    void p.api.close("two");
+    await settle(1000);
+    expect(p.lists.slice(before).map((l) => l.map((r) => r.pinnedTitle || r.id).join())).toEqual([
+      ...new Array<string>(p.lists.length - before).fill("mine,three"),
+    ]);
+
+    server.change("one", { name: "theirs" });
+    await settle(1000);
+    expect(p.rows()).toEqual(["one=theirs", "three"]);
+  });
+
+  it("is taken back when the server refuses it, and the error says why", async () => {
+    const server = createTerminalsServer();
+    server.add("one");
+    server.add("two");
+    const p = page(server, { delay: () => 50 });
+    await settle(200);
+    server.rows.splice(0, 1); // gone, and this page has not heard of it
+    const failed = p.api.setPinnedTitle("one", "mine").catch((err: unknown) => err);
+    await settle(1000);
+    expect(await failed).toMatchObject({ status: 404, code: "session_unknown" });
+    expect(p.rows()).toEqual(["two"]);
+  });
+
+  it("sends a lost change again, and one of a terminal after the other", async () => {
+    const server = createTerminalsServer();
+    server.add("one");
+    const fates: Fate[] = ["unsent", "unanswered", "ok", "ok"];
+    const p = page(server, { fate: (row) => (row === "rename" ? (fates.shift() ?? "ok") : "ok") });
+    await settle();
+    const names: string[] = [];
+    vi.spyOn(server, "moved").mockImplementation(() => names.push(server.rows[0]?.name ?? ""));
+    void p.api.setPinnedTitle("one", "first");
+    void p.api.setPinnedTitle("one", "second");
+    await settle(10_000);
+    expect(names).toEqual(["first", "first", "second"]);
+  });
+
+  it("gives a change up that gets no answer for eight seconds", async () => {
+    const server = createTerminalsServer();
+    server.add("one");
+    const p = page(server, { fate: (row) => (row === "close" ? "unsent" : "ok") });
+    await settle();
+    const failed = p.api.close("one").catch((err: unknown) => err);
+    await settle();
+    expect(p.rows()).toEqual(["one"]); // told once, before it was asked to close
+    await settle(9000);
+    expect(await failed).toBeInstanceOf(Error);
+    expect(await failed).not.toBeInstanceOf(SessionAPIError);
+    expect(p.rows()).toEqual(["one"]);
+  });
+
+  it("opens one terminal, however often its answer is lost", async () => {
+    const server = createTerminalsServer();
+    let answers = 0;
+    const p = page(server, {
+      fate: (row) => (row === "create" && ++answers < 8 ? "unanswered" : "ok"),
+    });
+    await settle();
+    const first = p.api.create().catch((err: unknown) => err);
+    await settle(20_000);
+    expect(await first).toBeInstanceOf(Error);
+    expect(server.rows).toHaveLength(1);
+  });
+
+  it("asks again with the id nobody confirmed, and shows a new terminal before a read has it", async () => {
+    const server = createTerminalsServer();
+    let down = true;
+    const p = page(server, { fate: (row) => (row === "create" && down ? "unsent" : "ok") });
+    await settle();
+    const first = p.api.create().catch((err: unknown) => err);
+    await settle(20_000);
+    expect(await first).toBeInstanceOf(Error);
+    down = false;
+    const second = p.api.create();
+    await settle();
+    expect((await second).id).toMatch(/^[a-z2-7]{16}$/);
+    expect(server.rows.map((r) => r.id)).toEqual([(await second).id]);
+    const third = p.api.create();
+    await settle();
+    expect(server.rows.map((r) => r.id)).toEqual([(await second).id, (await third).id]);
+  });
+
+  it("takes the living terminal of another page where it only needs one", async () => {
+    const server = createTerminalsServer();
+    const [a, b] = [page(server), page(server)];
+    await settle();
+    const both = Promise.all([a.api.create(true), b.api.create(true)]);
+    await settle();
+    expect(new Set((await both).map((r) => r.id))).toEqual(new Set(server.rows.map((r) => r.id)));
+    expect(server.rows).toHaveLength(1);
+  });
+
+  it("does not take a closed terminal that nobody knows for a failure", async () => {
+    const server = createTerminalsServer();
+    server.add("one");
+    server.add("two");
+    const p = page(server);
+    await settle();
+    server.rows.shift();
+    const done = p.api.close("one");
+    await settle();
+    await expect(done).resolves.toBeUndefined();
+  });
+
+  it("moves one terminal, and names the one it stands before", async () => {
+    const server = createTerminalsServer();
+    for (const id of ["one", "two", "three"]) {
+      server.add(id);
+    }
+    const p = page(server);
+    await settle();
+    void p.api.setOrder(["three", "one", "two"]);
+    await settle();
+    expect(rowsOf(server)).toEqual(["three", "one", "two"]);
+    void p.api.setOrder(["one", "two", "three"]);
+    await settle();
+    expect(rowsOf(server)).toEqual(["one", "two", "three"]);
+    expect(server.calls.filter((c) => c === "move")).toHaveLength(2);
+  });
+
+  it("marks a state as seen for the run of the program that it saw", async () => {
+    const server = createTerminalsServer();
+    server.add("one", { status: "input", status_seq: 3 });
+    const p = page(server);
+    await settle();
+    const first = p.api.markSeen("one", 3);
+    await settle();
+    await first;
+    expect(server.rows[0]?.seen_seq).toBe(3);
+    const seen = p.api.markSeen("one", 3);
+    server.restart({ keep: true });
+    server.change("one", { status: "input", status_seq: 3 });
+    await settle();
+    await seen;
+    expect(server.rows[0]?.seen_seq).toBe(0);
+  });
+});
+
+describe("what programs said", () => {
+  it("is told once, and only what came after the page did", async () => {
+    const server = createTerminalsServer();
+    server.add("one", { status_seq: 4 });
+    server.say("one", { text: "old" });
+    const p = page(server);
+    await settle();
+    server.say("one", { text: "done" });
+    await settle();
+    server.say("one", { notes: [{ volume: 7, duration: 8, note: 1 }] });
+    await settle();
+    expect(p.said).toEqual([
+      {
+        id: "one",
+        notification: "done",
+        notificationSeq: 1,
+        sound: undefined,
+        soundSeq: 1,
+        statusSeq: 4,
+      },
+      {
+        id: "one",
+        notification: undefined,
+        notificationSeq: 2,
+        sound: [{ volume: 7, duration: 8, note: 1 }],
+        soundSeq: 2,
+        statusSeq: 4,
+      },
+    ]);
+  });
+
+  it("counts from the beginning after a restart of the server", async () => {
+    const server = createTerminalsServer();
+    server.add("one");
+    server.say("one", { text: "a" });
+    server.say("one", { text: "b" });
+    const p = page(server);
+    await settle();
+    server.restart({ keep: true });
+    server.say("one", { text: "c" });
+    await settle();
+    expect(p.said.map((m) => m.notification)).toEqual(["c"]);
+  });
+
+  it("does not play a sound that is ten seconds old", async () => {
+    const server = createTerminalsServer();
+    server.add("one");
+    let away = false;
+    const p = page(server, { fate: (row) => (row === "messages" && away ? "unsent" : "ok") });
+    await settle();
+    away = true;
+    server.say("one", { notes: [{ volume: 7, duration: 8, note: 1 }] });
+    await settle(12_000);
+    away = false;
+    await settle(1000);
+    expect(p.said.map((m) => m.sound)).toEqual([undefined]);
+  });
+});
+
+describe("moveBetween", () => {
+  it.each([
+    [["a", "b", "c"], ["a", "b", "c"], null],
+    [["a", "b", "c"], ["c", "a", "b"], { id: "c", before: "a" }],
+    [["a", "b", "c"], ["b", "c", "a"], { id: "a", before: undefined }],
+    [["a", "b"], ["b", "a"], { id: "b", before: "a" }],
+    [["a", "x", "b", "c"], ["a", "c", "b"], { id: "c", before: "b" }],
+    [["a", "b", "c", "d"], ["b", "a", "d", "c"], null],
+  ])("%j to %j", (from, to, want) => {
+    expect(moveBetween(from, to)).toEqual(want);
+  });
+});
+
+/** Numbers that a seed fixes (mulberry32). */
+function dice(seed: number): (n: number) => number {
+  let a = seed;
+  return (n) => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) % n;
+  };
+}
+
+describe("two pages of one server, with calls and answers that get lost", () => {
+  it.each(Array.from({ length: 200 }, (_, i) => i + 1))(
+    "end with the server's list, seed %i",
+    async (seed) => {
+      const roll = dice(seed);
+      const server = createTerminalsServer();
+      server.add("one");
+      let calm = false;
+      const line = (): Partial<Line> => ({
+        delay: () => (calm ? 1 : roll(120)),
+        fate: () => (calm || roll(10) > 1 ? "ok" : roll(2) === 0 ? "unsent" : "unanswered"),
+      });
+      const pages = [page(server, line()), page(server, line())];
+      await settle(500);
+      let asked = 0;
+      const had = pages.map(() => new Set<string>());
+      const left = pages.map(() => new Set<string>());
+      const looked = pages.map(() => 0);
+      const look = (): void => {
+        for (const [i, p] of pages.entries()) {
+          for (const rows of p.lists.slice(looked[i])) {
+            const ids = rows.map((r) => r.id);
+            expect(new Set(ids).size).toBe(ids.length);
+            expect(ids.filter((id) => left[i]?.has(id))).toEqual([]);
+            for (const id of ids) {
+              had[i]?.add(id);
+            }
+            for (const id of server.closed) {
+              if (!ids.includes(id) && had[i]?.has(id) === true) {
+                left[i]?.add(id);
+              }
+            }
+          }
+          looked[i] = p.lists.length;
+        }
+      };
+      for (let step = 0; step < 60; step++) {
+        const p = pages[roll(2)];
+        const id = p?.lists.at(-1)?.[roll(4)]?.id;
+        const quietly = (x: Promise<unknown> | undefined): void => void x?.catch(() => undefined);
+        switch (roll(8)) {
+          case 0:
+          case 1:
+            asked += 1;
+            quietly(p?.api.create());
+            break;
+          case 2:
+            quietly(id === undefined ? undefined : p?.api.close(id));
+            break;
+          case 3:
+          case 4:
+            quietly(id === undefined ? undefined : p?.api.setPinnedTitle(id, `n${String(step)}`));
+            break;
+          case 5: {
+            const ids = p?.lists.at(-1)?.map((r) => r.id) ?? [];
+            ids.push(...ids.splice(roll(4), 1));
+            quietly(p?.api.setOrder(ids));
+            break;
+          }
+          case 6:
+            server.change(server.rows[0]?.id ?? "", { title: `t${String(step)}` });
+            break;
+          default:
+            if (roll(4) === 0) {
+              server.restart({ keep: roll(3) > 0 });
+            }
+        }
+        await settle(roll(200));
+        look();
+      }
+      calm = true;
+      await settle(30_000);
+      look();
+      for (const p of pages) {
+        expect(p.rows()).toEqual(rowsOf(server));
+      }
+      expect(server.rows.length + server.closed.size).toBeLessThanOrEqual(asked + 1);
+    },
+  );
+});

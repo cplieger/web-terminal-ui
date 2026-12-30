@@ -15,6 +15,9 @@ export type { SessionInfo };
 export type StatusRecord = SessionInfo & {
   readonly progressValue?: number;
   readonly alias?: unknown;
+  /** Which run of its program the session is in, from a server that keeps a session's id
+   *  over a restart. */
+  readonly program?: string;
 };
 
 // The status vocabulary is module-private so a status's MEANING has one home:
@@ -418,9 +421,10 @@ interface SessionAPIRealm {
 /** The session REST client, bound to an apiBase. Every call is timeout-bounded:
  *  fetch has no default timeout, and a stalled-but-open server would leave a
  *  bootstrap await pending forever. */
-interface SessionAPI {
+export interface SessionAPI {
   list(): Promise<SessionInfo[]>;
-  create(): Promise<SessionInfo>;
+  /** With `ifNone` a server that can answers a living session in place of a new one. */
+  create(ifNone?: boolean): Promise<SessionInfo>;
   close(id: string): Promise<void>;
   /** Set the user's pinned name. THROWS on failure: a rename that silently did
    *  not persist looks correct until the next reload. */
@@ -436,8 +440,9 @@ interface SessionAPI {
   /** Resolves once the server's set of sessions is complete, and throws while it is
    *  not. The layout route is the one that says so: an engine that restores saved
    *  sessions refuses it until the last one is back, while its list already answers.
-   *  A server without the route has nothing to restore. */
-  complete(): Promise<void>;
+   *  A server without the route has nothing to restore. Answers the set where the same
+   *  read has it. */
+  complete(): Promise<SessionInfo[] | undefined>;
   /** Acknowledge `seq` for every reader. The server keeps the higher floor and
    *  caps it at its own statusSeq, so a resolve confirms the floor reached `seq`
    *  only for a `seq` this page received. Throws a SessionAPIError on non-2xx;
@@ -445,6 +450,8 @@ interface SessionAPI {
    *  gone. Sent with `keepalive`, so a read just before the page goes away still
    *  lands. */
   markSeen(id: string, seq: number): Promise<void>;
+  /** A session whose page went away before the answer stays, for the next page to show. */
+  readonly orphansStay?: true;
 }
 
 /** Which session each pane shows, the handle's left share, the pane that receives
@@ -677,7 +684,7 @@ export function createSessionAPI(apiBase: string, realm: SessionAPIRealm): Sessi
         throw await sessionError("set order", r);
       }
     },
-    async complete(): Promise<void> {
+    async complete(): Promise<undefined> {
       const r = await request(`${apiBase}/layout`, {
         headers: { Accept: "application/json" },
       });

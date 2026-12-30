@@ -321,7 +321,17 @@ function buildPaneInto(
   const acquire = (release: () => void): void => {
     held.push(release);
   };
-  const wsPath = opts.wsPath ?? WS_PATH;
+  const { server } = opts;
+  const wsPath =
+    server === undefined
+      ? (opts.wsPath ?? WS_PATH)
+      : (id: string): string => {
+          const path = server.calls.terminalsOpenAddress({ id });
+          if (path === undefined) {
+            throw new Error("web-terminal-ui: the client has no address for a terminal");
+          }
+          return path;
+        };
   const fontReady = opts.fontReady ?? DEFAULT_FONT_READY;
   const scrollbackLines = services.scrollbackLines;
   const encoder = new TextEncoder();
