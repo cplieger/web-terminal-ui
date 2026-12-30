@@ -25,6 +25,7 @@ const switcher = readFileSync(path.join(cssDir, "31-switcher.css"), "utf8");
 const primitives = readFileSync(path.join(cssDir, "10-primitives.css"), "utf8");
 const scrollToBottomCss = readFileSync(path.join(cssDir, "21-scroll-to-bottom.css"), "utf8");
 const page = readFileSync(path.join(cssDir, "page.css"), "utf8");
+const fonts = readFileSync(path.join(cssDir, "fonts.css"), "utf8");
 const animations = readFileSync(path.join(cssDir, "40-animations.css"), "utf8");
 // The one non-CSS source read here: the strip's height is measured in TS and
 // consumed in CSS, so the pairing spans the two.
@@ -98,7 +99,7 @@ describe("cell-background contract", () => {
   };
 
   const termRule = /:where\(\.wt-root\)\s*\.term\s*\{([\s\S]*?)\n\}/.exec(terminal);
-  const fontFaces = [...page.matchAll(/@font-face\s*\{([\s\S]*?)\n\}/g)].map((m) => m[1]!);
+  const fontFaces = [...fonts.matchAll(/@font-face\s*\{([\s\S]*?)\n\}/g)].map((m) => m[1]!);
 
   it("keeps the cell at 14px / 17px, the geometry the padding is sized for", () => {
     expect(termRule, ":where(.wt-root) .term rule exists in 02-terminal.css").not.toBeNull();
@@ -160,8 +161,8 @@ describe("tiling-overlay contract (the cell-glyph font)", () => {
     return m ? m[1]!.trim() : null;
   };
 
-  /** Every @font-face rule in page.css, reduced to the descriptors pinned here. */
-  const faces = [...page.matchAll(/@font-face\s*\{([\s\S]*?)\n\}/g)].map((m) => {
+  /** Every @font-face rule in fonts.css, reduced to the descriptors pinned here. */
+  const faces = [...fonts.matchAll(/@font-face\s*\{([\s\S]*?)\n\}/g)].map((m) => {
     const body = m[1]!;
     return {
       family: (descriptor(body, "font-family") ?? "").replaceAll('"', ""),

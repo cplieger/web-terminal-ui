@@ -1,5 +1,7 @@
 # Third-party notices
 
+The four `fonts/MonaspaceNeonNF-*.woff2` files are [Monaspace](https://github.com/githubnext/monaspace) Neon, copied unchanged from the release that `fonts/SHA256SUMS` names (SIL Open Font License 1.1). The license text ships beside them as `fonts/LICENSE-monaspace`.
+
 No third-party code is included in this package. Three designs are followed, and each is named at the line of ours that follows it:
 
 - The IME composition module mirrors [xterm.js](https://github.com/xtermjs/xterm.js)'s `CompositionHelper` (MIT): the `\u200E` marker pair wrapped around the in-progress text (`src/composition.ts:197`) and the deferred finaliser that reads the textarea one tick after `compositionend` instead of trusting the event's `data` property (`src/composition.ts:211`).

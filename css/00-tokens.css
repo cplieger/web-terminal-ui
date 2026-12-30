@@ -139,7 +139,7 @@
      font has no constant, so no value could ever be right on both.
 
      Monaspace Neon NF is already served at /vendor/fonts by every full-page host
-     (page.css declares the faces, the Dockerfiles ship the files), so this adds
+     (fonts.css declares the faces), so this adds
      no download. A consumer serving a component-only manifest has no face for
      this family and falls back to the platform monospace — and also ships no tab
      strip (MANIFEST.touch excludes 30-tabs.css), so nothing metric-dependent
@@ -151,7 +151,7 @@
      those cells from it and everything else from Monaspace by ordinary family
      fallback. It leads deliberately, so its cell-exact glyphs win where the
      companion also has a codepoint; carrying no text glyphs, it cannot move the
-     companion's metrics or its look. page.css declares the four faces and owns
+     companion's metrics or its look. fonts.css declares the four faces and owns
      the rest of the reasoning.
 
      --font-ui above does NOT get the overlay, and that is a scope choice rather

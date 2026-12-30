@@ -18,12 +18,33 @@ export interface ClipboardApi {
   paste(): void;
 }
 
+/** What became of the pictures of a paste. */
+export type StoredPictures =
+  | { readonly ok: true; readonly paths: readonly string[] }
+  | { readonly ok: false; readonly tooLarge: boolean };
+
+/** Where the pictures of a paste go: what `pictures(...)` of
+ *  `@cplieger/web-terminal-ui/features/pictures` returns. */
+export interface PicturePaste {
+  /** How many pictures of one paste are stored. */
+  readonly maxFiles: number;
+  /** The pictures of a paste event, none for a paste of text. */
+  inEvent(data: DataTransfer | null): readonly Blob[];
+  /** The pictures on the clipboard, or its text when it holds none. */
+  inClipboard(clip: Clipboard): Promise<readonly Blob[] | string>;
+  /** Store them and answer the path of each. Never rejects. */
+  store(pictures: readonly Blob[], signal: AbortSignal): Promise<StoredPictures>;
+}
+
 /** Options for the clipboard feature. */
 export interface ClipboardOptions {
   /** Let a program in the terminal write to the system clipboard with OSC 52 (default
    *  true). With false its copies are ignored in silence; the user's own copy and
    *  paste stay. */
   readonly programCopy?: boolean;
+  /** Store a pasted picture and type its path at the prompt. Without it a picture pastes
+   *  nothing. */
+  readonly pictures?: PicturePaste;
 }
 
 /** Build the clipboard feature: Ctrl+Shift+C copies the browser selection,
@@ -73,28 +94,106 @@ export function clipboard(opts: ClipboardOptions = {}): TerminalFeature<Clipboar
         }
       });
 
+      /** Whether what a wait ends with still belongs to the shell the user asked in, and
+       *  not to one shown or started meanwhile. */
+      function sameShell(): () => boolean {
+        const session = ctx.session.id;
+        const shell = shells;
+        return () => (session === null || ctx.session.id === session) && shells === shell;
+      }
+
+      const life = new AbortController();
+      ctx.defer(() => {
+        life.abort();
+      });
+
+      async function insert(
+        taker: PicturePaste,
+        found: readonly Blob[],
+        current: () => boolean,
+      ): Promise<void> {
+        const stored = await taker.store(found.slice(0, taker.maxFiles), life.signal);
+        if (life.signal.aborted) {
+          return;
+        }
+        if (!stored.ok) {
+          const why = stored.tooLarge ? "Image too large to paste" : "Image upload failed";
+          ctx.toast(why, undefined, "warning");
+          return;
+        }
+        if (!current()) {
+          ctx.toast("Image uploaded but not inserted: the terminal changed", undefined, "warning");
+          return;
+        }
+        // Typed, not bracketed, and no Enter: the user goes on writing around it.
+        ctx.send(new TextEncoder().encode(`${stored.paths.join(" ")} `));
+        const skipped = found.length - taker.maxFiles;
+        if (skipped > 0) {
+          ctx.toast(
+            `Skipped ${String(skipped)} ${skipped === 1 ? "image" : "images"}: over ${String(taker.maxFiles)} at once`,
+            undefined,
+            "warning",
+          );
+        }
+      }
+
       function paste(): void {
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- undefined outside secure contexts
-        if (!win.navigator.clipboard) {
+        // Undefined outside a secure context, whatever the DOM types say.
+        const clip = win.navigator.clipboard as Clipboard | undefined;
+        if (clip === undefined) {
           ctx.toast("Clipboard unavailable", undefined, "warning");
           return;
         }
-        // The read can wait on the browser's permission prompt; the text belongs
-        // to the shell the user asked in, never to one shown or started meanwhile.
-        const session = ctx.session.id;
-        const shell = shells;
-        win.navigator.clipboard
-          .readText()
-          .then((text) => {
-            if ((session !== null && ctx.session.id !== session) || shells !== shell) {
+        const taker = opts.pictures;
+        // The read can wait on the browser's permission prompt.
+        const current = sameShell();
+        const text = (): Promise<string> => clip.readText();
+        // A read() that is refused or unknown leaves the text, as without pictures.
+        (taker === undefined ? text() : taker.inClipboard(clip).catch(text))
+          .then((found) => {
+            if (!current()) {
               ctx.toast("Paste cancelled", undefined, "warning");
               return;
             }
-            ctx.paste(text);
+            if (typeof found === "string") {
+              ctx.paste(found);
+            } else if (taker !== undefined) {
+              void insert(taker, found, current);
+            }
           })
           .catch(() => {
             ctx.toast("Paste blocked", undefined, "warning");
           });
+      }
+
+      /** Whether a paste with nothing focused is this pane's: only a terminal over the
+       *  whole window may take one, in its selected pane, with no dialog open over it. */
+      const ownsPage = (): boolean =>
+        ctx.shell.layoutMode === "viewport" &&
+        ctx.shell.panes().find(({ root }) => root.contains(surface))?.side ===
+          ctx.shell.selected() &&
+        doc.querySelector("dialog:modal") === null;
+
+      const { pictures } = opts;
+      if (pictures !== undefined) {
+        // Ahead of the input's own listener, which pastes the text of the same event.
+        doc.addEventListener(
+          "paste",
+          (ev) => {
+            const { target } = ev;
+            const here =
+              target === doc.body
+                ? ownsPage()
+                : target instanceof win.Node && surface.contains(target);
+            const found = here ? pictures.inEvent(ev.clipboardData) : [];
+            if (found.length > 0) {
+              ev.preventDefault();
+              ev.stopPropagation();
+              void insert(pictures, found, sameShell());
+            }
+          },
+          { capture: true, signal: life.signal },
+        );
       }
 
       ctx.registerKeydown((ev) => {

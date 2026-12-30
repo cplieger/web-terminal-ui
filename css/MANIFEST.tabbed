@@ -1,7 +1,7 @@
 # Component bundle for presetTabbed() / presetAgentTabbed() compositions: the
 # touch set plus tabs (strip + mobile switcher) and the animations feature's
 # motion. Library styles only — root-scoped, no page-level rules. A full-page
-# host serves the reference MANIFEST instead (this set + page.css).
+# host serves the reference MANIFEST instead (this set + page.css and fonts.css).
 # Files concatenate in declared order; the order IS the cascade.
 00-tokens.css
 01-scope.css

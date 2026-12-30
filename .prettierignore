@@ -7,3 +7,6 @@ coverage/
 # end tags), which conflicts with prettier's HTML preferences. Lint it with
 # html-validate, not prettier.
 scaffold/
+
+# Written by scripts/fonts.sh, as released.
+src/test-helpers/glyphs-cell.json

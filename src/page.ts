@@ -1,0 +1,145 @@
+/**
+ * The terminal as the whole page of an app. `start` puts together what a full page needs
+ * around `createTerminal`: tabs, split view, the settings menu, toasts, what a screen reader
+ * hears and the loading screen. It brings its stylesheet and fonts along, so it is for a page
+ * that a bundler with support for CSS builds.
+ *
+ * @module
+ */
+
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference -- the ambient module of a stylesheet, which no import can bring to a consumer
+/// <reference path="./css.d.ts" />
+import "../css/bundles/page.css";
+
+import { announce, installAnnouncer } from "@cplieger/ui/announce";
+import { toast } from "@cplieger/ui/toast";
+import { pictures, type PicturesOptions } from "./features/pictures.js";
+import { settingsMenu } from "./features/settings-menu.js";
+import { hideVisually } from "./kernel/a11y.js";
+import { createTerminal } from "./kernel/kernel.js";
+import { clearLocalScrollback, localScrollbackStorage } from "./kernel/scrollback-storage.js";
+import type { TerminalServer } from "./kernel/server.js";
+import { LOADING_OVERLAY_CLASSES, type PublicThemeToken } from "./kernel/style-contract.js";
+import type { CreateTerminalOptions, TerminalHandle } from "./kernel/types.js";
+import { buildTabbed } from "./presets/tabbed.js";
+
+/** What an app says about its terminal page. All of it but `server` is plain data. */
+export interface PageOptions {
+  /** The name of the app, which is the page's heading for a screen reader. */
+  readonly name: string;
+  /** Every tab runs a program that reports what it is doing, as an agent does, so each tab
+   *  shows its activity dot from the start. */
+  readonly agents?: boolean;
+  /** The page serves the status variants of its icons; `docs/tabs.md` names the files. */
+  readonly attentionIcons?: boolean;
+  /** Keep the last lines of each terminal in this browser, for the next load of the page.
+   *  Without it nothing is kept, and what an earlier load kept is deleted. */
+  readonly persistScrollback?: boolean;
+  /** Whether a program may write to the clipboard, true by default; see `docs/input.md`. */
+  readonly programCopy?: boolean;
+  /** Where a pasted picture goes. Without it only text is pasted. */
+  readonly pictures?: PicturesOptions;
+  /** The app's colors. The accent also colors the loading screen. */
+  readonly theme?: Readonly<Partial<Record<PublicThemeToken, string>>>;
+  /** The terminals in an API of the app's own, in place of `/ws` and `/api/sessions`. */
+  readonly server?: TerminalServer;
+}
+
+const raiseToast: NonNullable<CreateTerminalOptions["toast"]> = ({
+  message,
+  ms,
+  sticky,
+  busy,
+  severity,
+}) => {
+  const rest = {
+    ...(severity === undefined ? {} : { kind: severity }),
+    ...(ms === undefined ? {} : { life: ms }),
+    ...(sticky === undefined ? {} : { sticky }),
+    ...(busy === undefined ? {} : { busy }),
+  };
+  const handle = toast({ ...rest, title: message });
+  return {
+    // An update replaces every option of the toast, so the others come again.
+    update: (next) => {
+      handle.update({ ...rest, title: next });
+    },
+    dismiss: () => {
+      handle.dismiss();
+    },
+  };
+};
+
+function loadingScreen(doc: Document): HTMLElement {
+  const screen = doc.createElement("div");
+  screen.className = LOADING_OVERLAY_CLASSES.overlay;
+  screen.setAttribute("role", "status");
+  screen.setAttribute("aria-label", "Loading");
+  const bar = doc.createElement("div");
+  bar.className = LOADING_OVERLAY_CLASSES.bar;
+  bar.setAttribute("aria-hidden", "true");
+  screen.append(bar);
+  return screen;
+}
+
+/** What stands in the page: the heading, the place of the terminal and the loading screen,
+ *  which is the page's own where it has one already. */
+function furnish(
+  root: HTMLElement,
+  name: string,
+  accent: string | undefined,
+): { main: HTMLElement; loading: HTMLElement } {
+  const doc = root.ownerDocument;
+  const heading = doc.createElement("h1");
+  heading.textContent = name;
+  hideVisually(heading);
+  const main = doc.createElement("main");
+  const loading =
+    root.querySelector<HTMLElement>(`.${LOADING_OVERLAY_CLASSES.overlay}`) ?? loadingScreen(doc);
+  if (accent !== undefined) {
+    loading.style.setProperty("--wt-loading-accent", accent);
+  }
+  root.replaceChildren(heading, main, loading);
+  return { main, loading };
+}
+
+/** Makes `target`, an element or a selector for one, the whole page of an app. The element
+ *  holds nothing yet, or the loading screen. Call it once: a second call throws and leaves
+ *  the page as it is. When the element is missing, or something else ends the start, the
+ *  page shows the panel of `createTerminal` with its Reload button. */
+export function start(target: HTMLElement | string, options: PageOptions): TerminalHandle {
+  const {
+    name,
+    agents,
+    attentionIcons,
+    persistScrollback,
+    programCopy,
+    theme = {},
+    server,
+  } = options;
+  const root = typeof target === "string" ? document.querySelector<HTMLElement>(target) : target;
+  // With a terminal in it already, `createTerminal` refuses, and nothing is touched before.
+  const free = root?.querySelector(".wt-root") === null;
+  const made = root !== null && free ? furnish(root, name, theme["--accent"]) : null;
+
+  if (persistScrollback !== true) {
+    clearLocalScrollback();
+  }
+  installAnnouncer();
+  return createTerminal(made?.main ?? target, {
+    features: () =>
+      buildTabbed(agents === true, {
+        attentionIcons: attentionIcons === true,
+        settings: settingsMenu(),
+        ...(programCopy === undefined ? {} : { programCopy }),
+        ...(options.pictures === undefined ? {} : { pictures: pictures(options.pictures) }),
+      }),
+    split: true,
+    announce,
+    toast: raiseToast,
+    theme,
+    ...(made === null ? {} : { loading: made.loading }),
+    ...(persistScrollback === true ? { persistScrollback: localScrollbackStorage() } : {}),
+    ...(server === undefined ? {} : { server }),
+  });
+}

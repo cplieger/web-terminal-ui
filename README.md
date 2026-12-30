@@ -8,7 +8,7 @@ web-terminal-ui builds a browser terminal on [web-terminal-engine](https://githu
 
 ![The terminal UI with six tabs carrying progress, working and error indicators, the split view open with a git log on the left and a build and fuzz run on the right, and the tab menu open on Snap to left](docs/images/header.png)
 
-It replaces the tabs, key bar, paste menu, IME handling and soft-keyboard resizing you would otherwise build around the engine's renderer. It ships as TypeScript source on npm and JSR, with CSS bundles and a reference page. It has two peer dependencies, `@cplieger/web-terminal-engine` 6.6.0-dev.145 or later and `@cplieger/ui` 1.3.0-dev.110 or later in 1.3, and two optional ones for its [settings menu](docs/settings-menu.md). It is licensed under MPL-2.0.
+It replaces the tabs, key bar, paste menu, IME handling and soft-keyboard resizing you would otherwise build around the engine's renderer. It ships as TypeScript source on npm and JSR, with CSS bundles and a reference page. It has two peer dependencies, `@cplieger/web-terminal-engine` 6.6.0-dev.145 or later and `@cplieger/ui` 1.3.0-dev.154 or later in 1.3, and two optional ones for its [settings menu](docs/settings-menu.md). It is licensed under MPL-2.0.
 
 ## Why use it
 
@@ -24,11 +24,11 @@ Consider [xterm.js](https://github.com/xtermjs/xterm.js) if you want a terminal 
 ## Install
 
 ```sh
-npm install @cplieger/web-terminal-ui @cplieger/web-terminal-engine @cplieger/ui@~1.3.0-dev.110
+npm install @cplieger/web-terminal-ui @cplieger/web-terminal-engine @cplieger/ui@~1.3.0-dev.154
 npx jsr add @cplieger/web-terminal-ui @cplieger/web-terminal-engine
 ```
 
-With npm, the engine and `@cplieger/ui` are peer dependencies, so install all three; on JSR this package and the engine each map `@cplieger/ui` themselves. `@cplieger/ui` is required at 1.3.0-dev.110 or later in 1.3, since its minor releases may remove or rename exports. The engine's renderer imports `@cplieger/ui/link` and the split-view divider imports `@cplieger/ui/splitter`, so your bundler or import map must resolve both specifiers.
+With npm, the engine and `@cplieger/ui` are peer dependencies, so install all three; on JSR this package and the engine each map `@cplieger/ui` themselves. `@cplieger/ui` is required at 1.3.0-dev.154 or later in 1.3, since its minor releases may remove or rename exports. The engine's renderer imports `@cplieger/ui/link` and the split-view divider imports `@cplieger/ui/splitter`, so your bundler or import map must resolve both specifiers.
 
 ## Usage
 
@@ -61,7 +61,9 @@ toast?: (t: {
 
 Pass the mount target as a selector and the preset as a function, as above. A missing element or a throwing preset then reaches the library's startup-failure handling instead of escaping at your call site. Call `createTerminal` once per document, or `destroy()` the first terminal before you build another.
 
-No prebuilt JavaScript ships, so your build compiles the TypeScript source. Serve the CSS too. For a full-page terminal, join the files listed in `css/MANIFEST` into one stylesheet and serve the Monaspace Neon NF font files at `/vendor/fonts/`. For a terminal inside your own layout, use `css/MANIFEST.single`, `css/MANIFEST.touch` or `css/MANIFEST.tabbed` instead and pass `layout: "container"`. `scaffold/index.html` is a complete page with an import map.
+No prebuilt JavaScript ships, so your build compiles the TypeScript source. Serve the CSS too. For a full-page terminal, join the files listed in `css/MANIFEST` into one stylesheet and serve the Monaspace Neon NF font files at `/vendor/fonts/`. For a terminal inside your own layout, use `css/MANIFEST.single`, `css/MANIFEST.touch` or `css/MANIFEST.tabbed` instead and pass `layout: "container"`. The package has the font files under `fonts/`. `scaffold/index.html` is a complete page with an import map.
+
+An app that shows nothing but terminals and builds with a bundler needs none of that. `start` of `@cplieger/web-terminal-ui/page` brings [the whole page](docs/whole-page.md) with its stylesheet and fonts.
 
 The four presets:
 
@@ -103,6 +105,7 @@ Scrollback persistence is off by default, because turning it on writes terminal 
 
 ## Documentation
 
+- [The terminal as a whole page](docs/whole-page.md) covers the one call for an app that shows nothing else.
 - [Setting up the host page](docs/host-page.md) covers the CSS, fonts, import map, presets and loading overlay.
 - [Options and the terminal handle](docs/configuration.md) lists every option and the theme tokens.
 - [Tabs, activity dots and notifications](docs/tabs.md) describes what the tabbed presets show.
@@ -133,6 +136,6 @@ This project was built with AI assistance. The human maintainer defines architec
 
 MPL-2.0. See [LICENSE](LICENSE).
 
-The `Web Terminal Glyphs` tiling overlay named in `css/page.css` is a separate Apache-2.0 work, and its licence travels with the FONT FILE, which this package does not ship. It only names the URL. So no new obligation lands on an npm or JSR consumer. The obligation is the serving host's, which is why the full-page host notes in [Setting up the host page](docs/host-page.md) ask for the font's `LICENSE` and `NOTICE` beside the `.woff2`.
+The npm package holds two fonts under `fonts/` with licenses of their own beside them: Monaspace Neon under the SIL Open Font License 1.1, and Web Terminal Glyphs under Apache-2.0. A page that serves the fonts serves these licenses with them.
 
 Third-party attributions are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

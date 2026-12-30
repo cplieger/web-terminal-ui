@@ -20,10 +20,11 @@
     "./features/mobile-toolbar": "./src/features/mobile-toolbar.ts",
     "./features/tabs": "./src/features/tabs/index.ts",
     "./features/activity-monitor": "./src/features/activity-monitor.ts",
-    "./features/animations": "./src/features/animations.ts"
+    "./features/animations": "./src/features/animations.ts",
+    "./features/pictures": "./src/features/pictures.ts"
   },
   "imports": {
-    "@cplieger/ui": "npm:@cplieger/ui@~1.3.0-dev.110",
+    "@cplieger/ui": "npm:@cplieger/ui@~1.3.0-dev.154",
     "@cplieger/web-terminal-engine": "jsr:@cplieger/web-terminal-engine@^6.6.0-dev.145"
   },
   "publish": {
@@ -40,6 +41,6 @@
       "css/MANIFEST.tabbed",
       "scaffold/index.html"
     ],
-    "exclude": ["src/**/*.test.ts", "src/**/*-setup.ts", "src/**/test-helpers/**"]
+    "exclude": ["src/**/*.test.ts", "src/**/*-setup.ts", "src/**/test-helpers/**", "css/bundles/**"]
   }
 }

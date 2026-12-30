@@ -6,7 +6,7 @@ import type { PaneSide, TablistController, TabHandle } from "./types.js";
 
 /** Visually-hidden style applied inline so it holds without external CSS
  *  (tests run without the stylesheet). Standard sr-only clip technique. */
-function hideVisually(el: HTMLElement): void {
+export function hideVisually(el: HTMLElement): void {
   const s = el.style;
   s.position = "absolute";
   s.width = "1px";

@@ -4,6 +4,14 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each section below names one change a consumer has to act on, newest first, and lists the edits in the order to make them. The sections cover every such change since the last stable release, v9.0.0. The engine's own changes, for code that calls `@cplieger/web-terminal-engine` directly and for the server's Go module, are in the engine's [migrating guide](https://github.com/cplieger/web-terminal-engine/blob/dev/docs/migrating.md).
 
+## The page's fonts have a stylesheet of their own
+
+The `@font-face` rules moved from `css/page.css` to `css/fonts.css`, which `css/MANIFEST` names after it. The package has the font files under `fonts/` now, with their licenses, and an entry for bundlers in place of each manifest: `@cplieger/web-terminal-ui/css/page`, `/css/single`, `/css/touch` and `/css/tabbed`. An app that shows nothing but terminals can [start the whole page](whole-page.md) with one call, and [a paste can carry pictures](input.md#pasting-pictures).
+
+1. Raise `@cplieger/ui` to `~1.3.0-dev.154`, which the settings menu needed already.
+2. A build that joins the files of `css/MANIFEST` changes nothing. A page that links `css/page.css` by itself adds `css/fonts.css` after it.
+3. A build that downloads the fonts can copy `fonts/*.woff2`, `fonts/LICENSE-*` and `fonts/NOTICE-*` from this package instead.
+
 ## A full server takes the plus button away
 
 While as many terminals are open as the server keeps, the tab bar has no plus button. A toast says "Max tab count reached" when this page opens the last tab, in place of "Could not open a terminal. Too many are open, so close one first".

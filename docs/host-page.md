@@ -12,7 +12,7 @@ The core shows terminal output in a display-only element, so native text selecti
 
 `@cplieger/web-terminal-engine` is a peer dependency, so your page pins the engine version itself. The page needs engine 6.6.0-dev.145 or later, whose client API this UI calls. The server needs engine 6.4.0 or later: unread cues need the server's seen route and the two status-stream fields that number each status, which no wire floor checks. A server older than 6.6.0-dev.1 drops a program's copy that is too large without telling the page, so the user sees no "Copy too large" notice. Whether an engine and this UI can talk is decided by the engine's [wire contract](https://github.com/cplieger/web-terminal-engine#wire-protocol), not by matching package versions. When the two cannot talk, the connection banner stays up and asks the user to update the server or reload the page.
 
-`@cplieger/ui` is a peer dependency too, at 1.3.0-dev.110 or later in 1.3. The [settings menu](settings-menu.md) needs 1.3.0-dev.154. The engine's renderer imports `@cplieger/ui/link` and the split-view divider imports `@cplieger/ui/splitter`, so the import map below resolves both.
+`@cplieger/ui` is a peer dependency too, at 1.3.0-dev.154 or later in 1.3. The engine's renderer imports `@cplieger/ui/link` and the split-view divider imports `@cplieger/ui/splitter`, so the import map below resolves both.
 
 ## Choose the CSS bundle
 
@@ -22,12 +22,16 @@ The CSS ships as separate files plus manifests that list them. Concatenate the f
 
 When the terminal is the whole page, concatenate `css/MANIFEST` into the `style.css` your page links. It holds `css/page.css` and the complete component set. A full-page terminal with tabs also owns the page address fragment, so keep your own page state out of `location.hash`.
 
-`css/page.css` is the page kit. It resets `html` and `body`, styles the loading overlay, places the toasts of `@cplieger/ui` at the top of the window, clear of the newest lines, and declares the `@font-face` rules for two font families, expecting the font files at `/vendor/fonts/`:
+`css/page.css` is the page kit. It resets `html` and `body`, styles the loading overlay and places the toasts of `@cplieger/ui` at the top of the window, clear of the newest lines. `css/fonts.css` declares the `@font-face` rules for two font families and expects their files, which this package has under `fonts/`, at `/vendor/fonts/`:
 
 - The four `MonaspaceNeonNF-*.woff2` faces back both the terminal display and the chrome text. A full-page host must serve them.
-- `WebTerminalGlyphs.woff2` is a tiling overlay that draws the box-drawing, block, braille and powerline cells. Serve it with that font's `LICENSE` and `NOTICE` beside it.
+- `WebTerminalGlyphs.woff2` is a tiling overlay that draws the box-drawing, block, braille and powerline cells. Serve each font with its `LICENSE-*` file beside it, and this one with its `NOTICE-*` file too.
 
 A host that does not serve the overlay file still works. That face fails to load, and the terminal draws those cells from Monaspace and the system font instead.
+
+### With a bundler
+
+Import `@cplieger/web-terminal-ui/css/page` in place of the joined file. It names the same stylesheets in the same order, that of `@cplieger/ui` before them, and the font files of this package. `/css/single`, `/css/touch` and `/css/tabbed` stand for the other three manifests. For a page that shows nothing but terminals, [one call](whole-page.md) brings the page and its stylesheet.
 
 ### A terminal inside your own layout
 
@@ -130,5 +134,8 @@ A host answers the engine's `cross_origin_refused` when it does not accept chang
 | --- | --- |
 | `src/**/*.ts` | The UI modules: the core (`kernel/`), the features (`features/`), the per-preset entries (`presets/`), IME, predictive echo and viewport handling |
 | `css/*.css` and manifests | Component styles scoped to the terminal root. `MANIFEST` is the full-page bundle, and `MANIFEST.single`, `MANIFEST.touch` and `MANIFEST.tabbed` are the embedder bundles |
-| `css/page.css` | The page kit for full-page hosts only: the `html` and `body` reset, the loading overlay and the `@font-face` rules for `Monaspace Neon NF` and `Web Terminal Glyphs` |
+| `css/page.css` | The page kit for full-page hosts only: the `html` and `body` reset and the loading overlay |
+| `css/fonts.css` | The `@font-face` rules for `Monaspace Neon NF` and `Web Terminal Glyphs`, for full-page hosts |
+| `css/bundles/*.css` | The entry of each manifest for a bundler, on npm only |
+| `fonts/` | The font files and their licenses, on npm only |
 | `scaffold/index.html` | A reference full-page host: the `<head>`, one empty root element and the import map |
