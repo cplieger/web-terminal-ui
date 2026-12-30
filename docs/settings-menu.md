@@ -42,7 +42,7 @@ createTerminal("#terminal", { features: () => presetTabbed({ settings: menu }) }
 ## What your page needs
 
 - The stylesheet `css/33-settings.css`, which `css/MANIFEST` and `css/MANIFEST.tabbed` name, and `@cplieger/ui/css/system` before it. The menu takes its colours, its font and its corners from the terminal's [theme tokens](configuration.md#themes).
-- `@cplieger/ui` 1.3.0-dev.154 or later, and the packages `@cplieger/reactive` and `@cplieger/httpwire`, which the forms of `@cplieger/ui` name as optional peers. Only the first one is loaded in the browser.
+- `@cplieger/ui` 1.3.0-dev.154 or later, and the packages `@cplieger/reactive` and `@cplieger/httpwire`, which are optional peers of this package. Only the first one is loaded in the browser.
 - With an import map, entries for `@cplieger/web-terminal-ui/features/settings-menu`, `@cplieger/ui/settings` and `@cplieger/reactive/dom`.
 
 The browser loads the frame when somebody opens the settings for the first time. When that fails, the menu says so and offers another try. An older browser may need a reload of the page for it. A page that does not import `settingsMenu` loads nothing of it.
