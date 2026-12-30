@@ -3,12 +3,7 @@
 // not read back yet. Nothing is put together from two sources, so nothing is compared by
 // time.
 
-import type {
-  ServerAnswer,
-  TerminalRows,
-  TerminalSayings,
-  TerminalServer,
-} from "../../kernel/server.js";
+import type { ServerAnswer, TerminalRows, TerminalSayings, TerminalServer } from "../../kernel/server.js";
 import {
   PROGRESS_ABSENT,
   SessionAPIError,
@@ -184,8 +179,7 @@ export function createLiveTerminals(
       }
       const lost =
         a.code === undefined &&
-        (a.status >= 500 ||
-          (a.status === 0 && a.failure !== "invalid" && a.failure !== "cancelled"));
+        (a.status >= 500 || (a.status === 0 && a.failure !== "invalid" && a.failure !== "cancelled"));
       if (!lost || !again || signal.aborted || win.Date.now() + pause - began > RESEND_MAX_MS) {
         throw a.status === 0
           ? new Error(`web-terminal-ui: session ${operation} got no answer`)
@@ -328,7 +322,8 @@ export function createLiveTerminals(
       const program = last.find((r) => r.id === id)?.program ?? "";
       await send(
         "mark seen",
-        () => calls.terminalsSeen({ id, body: { program, status_seq: seq } }, { keepalive: true }),
+        () =>
+          calls.terminalsSeen({ id, body: { program, status_seq: seq } }, { keepalive: true }),
         false,
       );
     },

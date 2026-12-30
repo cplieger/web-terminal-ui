@@ -1,0 +1,196 @@
+// The page over a server with its terminals in an API of its own, through the real feature
+// and kernel. What the source does with lost calls stands in live.node.test.ts.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type * as Engine from "@cplieger/web-terminal-engine";
+import type { TerminalServer } from "../../kernel/server.js";
+import { mountTerminal } from "../../test-helpers/mount.js";
+import { presetTabbed } from "../../presets/tabbed.js";
+import { mountScripted, type ScriptedMount } from "./test-helpers/scripted.js";
+import { activeLabels, chips, menuItem, openTabMenu, rootIn, shown, tick, until } from "./test-helpers/split.js";
+import { createTerminalsServer, type Line } from "./test-helpers/terminals-server.js";
+
+const fake = await vi.hoisted(async () => {
+  const { createEngineFake } = await import("../../test-helpers/fake-engine.js");
+  return createEngineFake();
+});
+vi.mock("@cplieger/web-terminal-engine", async (importActual) => {
+  const actual = await importActual<typeof Engine>();
+  fake.bindActual(actual);
+  return { ...actual, createTerminalEngine: fake.createTerminalEngine };
+});
+
+let server: ReturnType<typeof createTerminalsServer>;
+const elsewhere = vi.fn();
+const basePath = location.pathname + location.search;
+
+beforeEach(() => {
+  fake.reset();
+  server = createTerminalsServer();
+  elsewhere.mockReset();
+  vi.stubGlobal("fetch", elsewhere);
+  vi.stubGlobal("EventSource", elsewhere);
+  localStorage.clear();
+  sessionStorage.clear();
+  document.body.replaceChildren();
+  history.replaceState(null, "", basePath);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  history.replaceState(null, "", basePath);
+});
+
+const labels = (root: HTMLElement): string[] =>
+  chips(root).map((c) => c.querySelector(".wt-tab-label")?.textContent ?? "");
+
+async function open(line?: Partial<Line>): Promise<ScriptedMount & { root: HTMLElement }> {
+  const root = rootIn(1000);
+  const page: TerminalServer = server.page(line);
+  return { ...(await mountScripted(root, { opts: { server: page } })), root };
+}
+
+describe("a page over a server with its own API", () => {
+  it("opens a terminal where none lives, at the address the client gives", async () => {
+    const { root, ctx } = await open();
+    await until(() => shown(ctx(), "left") !== null);
+    const id = server.rows[0]?.id ?? "";
+    expect(shown(ctx(), "left")).toBe(id);
+    expect(server.rows).toHaveLength(1);
+    const { wsPath } = fake.options();
+    expect(typeof wsPath === "function" ? wsPath(id) : wsPath).toBe(`/api/terminals/${id}/open`);
+    server.add("two");
+    await until(() => labels(root).length === 2);
+    expect(elsewhere).not.toHaveBeenCalled();
+  });
+
+  it("waits for the saved terminals, says so, and opens none beside them", async () => {
+    server.restoring = true;
+    const { root, surfaces, ctx } = await open();
+    await until(() => surfaces.toastMessages().length > 0);
+    expect(surfaces.toastMessages()).toEqual(["Restoring sessions, waiting…"]);
+    server.add("one");
+    await tick();
+    expect(labels(root)).toEqual([]);
+    server.restoring = false;
+    server.moved();
+    await until(() => shown(ctx(), "left") === "one");
+    expect(server.calls).not.toContain("create");
+  });
+
+  it("finds its tab again by the id when the short name has gone to another", async () => {
+    server.add("one", { alias: "first" });
+    server.add("two", { alias: "second" });
+    const before = await open();
+    await until(() => activeLabels(before.root).join() === "one");
+    before.api.switchTo("two");
+    await until(() => activeLabels(before.root).join() === "two");
+    before.term.destroy();
+    history.replaceState(null, "", basePath);
+    server.change("one", { alias: "second" });
+    server.change("two", { alias: "first" });
+    const after = await open();
+    await until(() => shown(after.ctx(), "left") !== null);
+    expect(shown(after.ctx(), "left")).toBe("two");
+  });
+
+  it("shows no tab again that is being closed, whatever is read in between", async () => {
+    for (const id of ["one", "two", "three", "four"]) {
+      server.add(id);
+    }
+    const { root } = await open({ delay: () => 15 });
+    await until(() => labels(root).length === 4);
+    vi.stubGlobal("confirm", () => true);
+    const seen: string[] = [];
+    const watch = new MutationObserver(() => seen.push(labels(root).join()));
+    menuItem(openTabMenu(root, "one"), "Close others").click();
+    await until(() => labels(root).length === 1);
+    watch.observe(root, { childList: true, subtree: true });
+    for (let i = 0; i < 5; i++) {
+      server.change("one", { title: `one ${String(i)}` });
+      await new Promise((r) => setTimeout(r, 12));
+    }
+    await until(() => server.rows.length === 1);
+    await new Promise((r) => setTimeout(r, 60));
+    watch.disconnect();
+    expect(seen.filter((x) => x.includes(","))).toEqual([]);
+  });
+
+  it("says why no terminal opens", async () => {
+    server.add("one");
+    const page = server.page();
+    const refused = {
+      ...page,
+      calls: {
+        ...page.calls,
+        terminalsCreate: () =>
+          Promise.resolve({ ok: false, status: 409, code: "terminal_limit" } as const),
+      },
+    };
+    const root = rootIn(1000);
+    const { api, surfaces } = await mountScripted(root, { opts: { server: refused } });
+    await until(() => labels(root).length === 1);
+    await api.create();
+    expect(surfaces.toastMessages()).toEqual([
+      "Could not open a terminal. Too many are open, so close one first",
+    ]);
+  });
+
+  it("asks what stands against a connection before it tries again", async () => {
+    server.add("one");
+    const { ctx } = await open();
+    await until(() => shown(ctx(), "left") === "one");
+    await fake.callbacks().beforeReconnect?.();
+    expect(server.calls.filter((c) => c === "open.check")).toHaveLength(1);
+  });
+
+  it("leaves a terminal that opened after the page had gone to the next page", async () => {
+    server.add("one");
+    const { api, term, root } = await open({ delay: () => 10 });
+    await until(() => labels(root).length === 1);
+    void api.create();
+    term.destroy();
+    await until(() => server.rows.length === 2);
+    await new Promise((r) => setTimeout(r, 60));
+    expect(server.calls).not.toContain("close");
+  });
+
+  it("posts a program's message with the tab's name, until somebody has seen what it was about", async () => {
+    const posts: { title: string; body: string | undefined; open: boolean }[] = [];
+    vi.stubGlobal(
+      "Notification",
+      class {
+        static permission = "granted";
+        readonly post;
+        constructor(title: string, o?: { body?: string }) {
+          this.post = { title, body: o?.body, open: true };
+          posts.push(this.post);
+        }
+        close(): void {
+          this.post.open = false;
+        }
+      },
+    );
+    server.add("one");
+    server.add("two", { name: "builds" });
+    const { root } = await open();
+    await until(() => labels(root).length === 2);
+    server.change("two", { status: "done", status_seq: 1, seen_seq: 0 });
+    server.say("two", { text: "Task finished" });
+    await until(() => posts.length === 1);
+    expect(posts).toEqual([{ title: "builds", body: "Task finished", open: true }]);
+    await tick();
+    server.change("two", { seen_seq: 1 }); // on another device
+    await until(() => posts[0]?.open === false);
+  });
+
+  it("needs the tabs feature, and opens no status stream with a tabbed preset", async () => {
+    await expect(mountTerminal(rootIn(), { server: server.page() })).rejects.toThrow(
+      /server requires the tabs feature/,
+    );
+    document.body.replaceChildren();
+    const root = rootIn();
+    await mountTerminal(root, { server: server.page(), features: presetTabbed });
+    await until(() => labels(root).length === 1);
+    expect(elsewhere).not.toHaveBeenCalled();
+  });
+});

@@ -4,7 +4,7 @@ This page describes what `presetTabbed()` and `presetAgentTabbed()` show on each
 
 ## What the tabbed presets need
 
-Both presets need a server that serves the engine's session API: `/api/sessions`, `/ws?session=` and the status stream `/api/sessions/events`. A server that mounts the engine's `SessionManager` routes (`MountSessionRoutes` or `MountAPI`) serves them. The server also keeps the tab order, so every device shows the same row. Which tab a page shows is its own ([Where the arrangement is kept](split-view.md#where-the-arrangement-is-kept)).
+Both presets need a server that serves the engine's session API: `/api/sessions`, `/ws?session=` and the status stream `/api/sessions/events`. A server that mounts the engine's `SessionManager` routes (`MountSessionRoutes` or `MountAPI`) serves them. A server that has its terminals in an API of its own hands them to the page through the [`server` option](server-api.md) instead. The server also keeps the tab order, so every device shows the same row. Which tab a page shows is its own ([Where the arrangement is kept](split-view.md#where-the-arrangement-is-kept)).
 
 ## Tabs on a phone
 
