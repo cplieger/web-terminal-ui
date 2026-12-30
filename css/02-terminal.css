@@ -49,11 +49,11 @@
      obliques an italic run over the tiling overlay despite its exact italic face,
      so this line is the only thing keeping box drawing upright there. */
   font-synthesis: none;
-  font-size: 14px;
+  font-size: var(--wt-text-size);
   /* The cell height. The engine reads it (render.ts updateFontMetrics) and sizes
      the PTY from it. The row background owes it nothing: see the run padding
      below. */
-  line-height: 17px;
+  line-height: var(--wt-row-height);
   /* The top band is a border, outside the scrollport: as padding it scrolls
      away while following and leaves its height of a history row at the top
      edge. viewport.ts writes --wt-row-fill, the part of the height that is not
@@ -66,7 +66,7 @@
 
 :where(.wt-root) .term-row {
   white-space: pre;
-  min-height: 17px;
+  min-height: var(--wt-row-height);
   font-variant-ligatures: none;
   font-feature-settings:
     "liga" 0,
@@ -85,7 +85,7 @@
 }
 
 /* The cell background is THIS padding, not the font: an inline run paints its
-   font's content area (16px of the 17px row), and shipping Safari has no
+   font's content area (16px of the 17px row at 14px text), and shipping Safari has no
    ascent-override to widen it (webkit.org/b/219735, fixed in trunk 2026-08). */
 :where(.wt-root) .term-row span,
 :where(.wt-root) .term-row a {
@@ -181,7 +181,7 @@
   color: var(--text);
   border: 1px solid var(--border);
   font-family: var(--font-mono);
-  font-size: 14px;
+  font-size: var(--wt-text-size);
   padding: 0 2px;
   white-space: nowrap;
   direction: rtl;
@@ -263,8 +263,8 @@
 :where(.wt-root) .term-cursor-bar {
   box-sizing: border-box;
   display: inline-block;
-  height: 17px;
-  line-height: 17px;
+  height: var(--wt-row-height);
+  line-height: var(--wt-row-height);
   vertical-align: top;
 }
 

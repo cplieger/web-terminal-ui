@@ -45,6 +45,7 @@ import type {
   TerminalFeature,
   Unsubscribe,
 } from "./types.js";
+import { applyTextSize } from "./text-size.js";
 
 const { mapKeyboardEvent, bracketPaste, prepareTextForTerminal } = keyboard;
 
@@ -195,6 +196,7 @@ export interface PaneServices {
   titleBase(text: string): void;
   /** `TerminalHandle.setShown`'s last word as this pane is built. */
   shown(): boolean;
+  textSize(): number;
   readonly loading: PaneLoading;
   /** `ShellContext.beforeRetry`: settles once every question has an answer. */
   askBeforeRetry(): Promise<void>;
@@ -259,6 +261,8 @@ export interface PaneKernel extends PaneHandle {
   setHidden(value: boolean): void;
   /** `TerminalHandle.setShown` for this pane. */
   setShown(value: boolean): void;
+  /** Draw at another text size, one of `TEXT_SIZES`. */
+  setTextSize(px: number): void;
   /** The shell is about to slide this pane's box: nothing it measures from now
    *  until its viewport settles after the returned release is final, and the
    *  settle sends the size. Live panes only: a failed pane is torn down before
@@ -355,6 +359,7 @@ function buildPaneInto(
   });
 
   applyTheme(root, opts.theme);
+  applyTextSize(root, services.textSize());
 
   // .wt-root scopes every library token and style rule to this subtree; the
   // layout-mode class decides how the root claims space (the full viewport, or
@@ -1686,6 +1691,7 @@ function buildPaneInto(
     clearActiveSession,
     announceSize() {
       if (!destroyed && fontsLoaded && shown) {
+        viewport.fitRows();
         engine.connection.sendResize();
       }
     },
@@ -1753,6 +1759,10 @@ function buildPaneInto(
     },
     setHidden(value) {
       hidden = value;
+      if (!value && !destroyed) {
+        // Without a layout no letter has a width: a size chosen meanwhile is measured now.
+        engine.renderer.updateFontMetrics();
+      }
     },
     setShown(value) {
       shown = value;
@@ -1761,8 +1771,28 @@ function buildPaneInto(
       }
       engine.renderer.setShown?.(value);
       if (value) {
+        viewport.fitRows();
         announce();
       }
+    },
+    setTextSize(px) {
+      if (destroyed) {
+        return;
+      }
+      const { renderer } = engine;
+      // Taken before the letters change: the browser lays the rows out anew at once, and
+      // the offset then stands at another line.
+      const view = renderer.captureViewMemory();
+      applyTextSize(root, px);
+      renderer.updateFontMetrics();
+      // Every row is drawn anew: a wide character carries the width of its own cells.
+      if (view?.following === false) {
+        renderer.bind(renderer.boundStore(), { view });
+      } else {
+        renderer.rebuild();
+      }
+      // The way of a resize: the rows are fitted and the server is told once it settles.
+      viewport.hold()();
     },
     holdGeometry() {
       return viewport.hold();

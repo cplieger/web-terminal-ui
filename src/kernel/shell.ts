@@ -46,6 +46,7 @@ import type {
   TerminalStartupFailure,
   Unsubscribe,
 } from "./types.js";
+import { keepTextSize, keptTextSize, TEXT_SIZES } from "./text-size.js";
 
 // The title, the overlay, the status stream and the notification permission are
 // the DOCUMENT's, so their owner is one per document; the key IS the document.
@@ -367,6 +368,7 @@ function createShellInto(
   const panesListeners = new Set<() => void>();
   // `TerminalHandle.setShown`'s last word, for a pane built while it says no.
   let shown = true;
+  let textSize = keptTextSize(win);
   let closing: ClosingTransition | null = null;
   let opening: Slide | null = null;
   held.push(() => {
@@ -952,6 +954,7 @@ function createShellInto(
         paintTitle();
       },
       shown: () => shown,
+      textSize: () => textSize,
       loading: {
         reason: (message) => loadingStatus.reason(message),
         firstFrame: dismissLoadingOverlay,
@@ -1606,6 +1609,20 @@ function createShellInto(
       for (const p of builtPanes()) {
         p.setShown(value);
       }
+    },
+    textSize: () => textSize,
+    setTextSize(px) {
+      if (!TEXT_SIZES.includes(px)) {
+        return false;
+      }
+      keepTextSize(win, px);
+      if (px !== textSize) {
+        textSize = px;
+        for (const p of builtPanes()) {
+          p.setTextSize(px);
+        }
+      }
+      return true;
     },
     destroy() {
       if (rootReleased) {

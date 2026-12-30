@@ -8,6 +8,7 @@
 // the machine's `monospace`, since this package ships none; hence the text box.
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { shippedBundle } from "../test-helpers/stylesheet.js";
+import { applyTextSize, TEXT_SIZES } from "./text-size.js";
 
 // The bundle the full-page product serves.
 const BUNDLE = shippedBundle("MANIFEST");
@@ -93,6 +94,15 @@ describe("the run background, with the shipped stylesheet loaded", () => {
       // whose area is at least that lands at 18 or more once padded.
       expect(box.height).toBeGreaterThanOrEqual(18);
     }
+  });
+
+  it.each(TEXT_SIZES)("makes the backgrounds of two rows meet at %ipx text", (px) => {
+    const { rows, painted } = mountRows(RUNS[0].html);
+    const root = host?.querySelector<HTMLElement>(".wt-root");
+    applyTextSize(root!, px);
+    expect(getComputedStyle(rows[0]!).fontSize).toBe(`${String(px)}px`);
+    const [first, second] = painted.map((el) => el.getBoundingClientRect());
+    expect(second!.top).toBeLessThanOrEqual(first!.bottom);
   });
 
   it.each(RUNS)("makes $name's background meet the next row's", ({ html }) => {

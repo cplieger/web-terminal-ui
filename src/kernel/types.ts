@@ -904,6 +904,12 @@ export interface TerminalHandle {
    *  changed, at the line the reader was on if it is still kept, and sends its size. A hidden browser tab needs no call. No-op after
    *  destroy(). */
   setShown(shown: boolean): void;
+  /** The text size of every pane, in CSS pixels. */
+  textSize(): number;
+  /** Draw the text of every pane at another of `TEXT_SIZES` and keep it on this device
+   *  for the next page load. Columns and rows follow, and each program hears of them as
+   *  after a resize of the window. False, and nothing changes, for any other size. */
+  setTextSize(px: number): boolean;
   /** Tear down every feature in reverse order, dispose all subscriptions, and
    *  release the kernel's DOM and engine wiring. */
   destroy(): void;

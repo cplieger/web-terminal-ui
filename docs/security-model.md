@@ -37,6 +37,7 @@ The library replaces the escape character in a paste when the program asked for 
 | Stored in | Key | What it holds | When it goes |
 | --- | --- | --- | --- |
 | `sessionStorage` and `localStorage` | `wt-arrangement:` and the session API's path | Which tab each half shows, by the tabs' public names | With the site's data |
+| `localStorage` | `wt-text-size` | The text size, once somebody has chosen one | With the site's data |
 | `localStorage` | `wt-swipe-hint-seen` | That the swipe hint was shown | With the site's data |
 | `sessionStorage` | `vterm-session-id`, and `vterm-session-id:2` for a second pane | The session id of a terminal without tabs | When the browser tab closes |
 | `localStorage` | `wt.scrollback.` and the session id | The newest lines of a terminal, only with `persistScrollback` | When the session closes, or at the next visit once it is seven days old |
