@@ -22,7 +22,9 @@ vi.mock("@cplieger/ui/settings", () => {
 it("says that the settings could not be loaded, and offers another try", async () => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   const root = rootIn();
-  const menu = settingsMenu();
+  const menu = settingsMenu({
+    sections: [{ name: "mine", label: "Mine", open: () => undefined }],
+  });
   const term = await mountTerminal(root, { features: () => [menu] });
   onTestFinished(() => {
     term.destroy();

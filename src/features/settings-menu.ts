@@ -1,14 +1,14 @@
 /**
  * The settings of a page, laid over its terminal: a button at the end of the tab bar
  * opens them, the programs go on meanwhile, and closing them shows the same screen. The
- * frame (the list of sections, the search, the forms) is `@cplieger/ui/settings`, loaded
- * when somebody opens it for the first time. The first section is this library's own, the
- * text size of this device; an app adds its sections after it.
+ * first thing in them is this library's own, the text size of this device. Once an app adds
+ * sections, the list of them, the search and the forms are `@cplieger/ui/settings`, loaded
+ * when somebody opens the settings for the first time.
  *
  * @module
  */
 
-import type { FormSection, OwnSection, Part, SettingsPage } from "@cplieger/ui/settings";
+import type { FormSection, OwnSection, SettingsPage } from "@cplieger/ui/settings";
 import type { SettingsMenuApi, ShellContext, TerminalFeature } from "../kernel/types.js";
 import { DEFAULT_TEXT_SIZE, TEXT_SIZES } from "../kernel/text-size.js";
 import { fromHTML } from "./dom.js";
@@ -59,7 +59,7 @@ function pick(from: ParentNode, selector: string): HTMLElement {
   return el;
 }
 
-function drawDevice(box: HTMLElement, shell: ShellContext): Part {
+function drawDevice(box: HTMLElement, shell: ShellContext): { changed: () => void } {
   const el = fromHTML(box.ownerDocument, DEVICE_HTML);
   const value = pick(el, "output");
   const sample = pick(el, ".wt-settings-sample");
@@ -99,6 +99,7 @@ export function settingsMenu(opts: SettingsMenuOptions = {}): TerminalFeature<Se
     scope: "shell",
     setup(ctx) {
       const { shell } = ctx;
+      const { sections = [] } = opts;
       const doc = shell.root.ownerDocument;
       const life = new AbortController();
       const dialog = fromHTML(doc, DIALOG_HTML) as HTMLDialogElement;
@@ -114,8 +115,12 @@ export function settingsMenu(opts: SettingsMenuOptions = {}): TerminalFeature<Se
       const closeButton = pick(dialog, ".wt-settings-close");
       closeButton.addEventListener("click", close);
 
-      let page: Promise<SettingsPage> | null = null;
-      function load(): Promise<SettingsPage> {
+      let page: Promise<Pick<SettingsPage, "changed" | "show">> | null = null;
+      function load(): NonNullable<typeof page> {
+        if (page === null && sections.length === 0) {
+          body.replaceChildren();
+          page = Promise.resolve({ ...drawDevice(body, shell), show: () => undefined });
+        }
         page ??= import("@cplieger/ui/settings").then(({ settings }) => {
           body.replaceChildren();
           return settings(body, {
@@ -126,7 +131,7 @@ export function settingsMenu(opts: SettingsMenuOptions = {}): TerminalFeature<Se
                 terms: ["Text size"],
                 open: (box) => drawDevice(box, shell),
               },
-              ...(opts.sections ?? []),
+              ...sections,
             ],
             words: { search: "Search" },
             signal: life.signal,
