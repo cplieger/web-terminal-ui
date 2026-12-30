@@ -84,6 +84,8 @@ export interface Viewport {
    *  transition does; a settle that came due while held runs SETTLE_MS after the
    *  last release instead. */
   hold(): () => void;
+  /** Fit the rows to the box now, for a size that is asked for before the settle. */
+  fitRows(): void;
   /** Release every listener and observer and stop the settle timer. */
   teardown(): void;
 }
@@ -314,6 +316,7 @@ export function createViewport(opts: ViewportOptions): Viewport {
   return {
     isInTransition: () => inTransition,
     hold,
+    fitRows,
     teardown: release,
   };
 }

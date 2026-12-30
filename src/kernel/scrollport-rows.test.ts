@@ -136,25 +136,77 @@ describe("the scrollport a box of any height shows", () => {
     },
   );
 
-  it.each(TEXT_SIZES)(
-    "shows whole rows and counts them after a change to %ipx text",
-    async (px) => {
-      const { ctx, term, handle } = await showing(311, lines(120));
+  // The height of a row at each size, as docs/configuration.md gives them.
+  const ROWS = [
+    [12, 15],
+    [14, 17],
+    [16, 20],
+    [18, 22],
+    [20, 24],
+    [24, 29],
+    [28, 34],
+  ] as const;
 
-      handle.setTextSize(px);
-      await shortSettled();
-      await frame();
-      await frame();
+  it("knows the row of every size on offer", () => {
+    expect(ROWS.map(([px]) => px)).toEqual(TEXT_SIZES);
+  });
 
-      const cell = parseFloat(getComputedStyle(term).lineHeight);
-      expect(ctx.render.computeSize().rows).toBe(Math.floor((311 - 2 * BAND) / cell));
-      expect(rowEdges(term).top).toBeCloseTo(BAND, 0);
-    },
-  );
+  it.each(ROWS)("shows whole rows after a change to %ipx text, of %ipx each", async (px, row) => {
+    const { ctx, term, handle } = await showing(311, lines(120));
 
-  it("keeps the line a reader is on when the text grows", async () => {
-    const { ctx, term, handle } = await showing(210, lines(400));
-    term.scrollTop = 200 * CELL;
+    handle.setTextSize(px);
+    await shortSettled();
+    await frame();
+    await frame();
+
+    expect(ctx.render.computeSize().rows).toBe(Math.floor((311 - 2 * BAND) / row));
+    expect(rowEdges(term).top).toBeCloseTo(BAND, 0);
+  });
+
+  it("counts the rows of a size chosen off the screen as soon as it is back", async () => {
+    const { ctx, handle } = await showing(311, lines(120));
+    handle.setTextSize(28);
+    await shortSettled();
+
+    handle.setShown(false);
+    handle.setTextSize(12);
+    handle.setShown(true);
+
+    expect(ctx.render.computeSize().rows).toBe(Math.floor((311 - 2 * BAND) / 15));
+  });
+
+  it("draws the rows that are there with the new letters' own widths", async () => {
+    const store = lines(3);
+    store.applyScroll({
+      type: "scroll",
+      firstIndex: 3,
+      lines: [[{ t: "\u6f22\uffff", f: -1, b: -1, a: 0, uc: -1 }]],
+    });
+    const { ctx, term, handle } = await showing(210, store);
+    const wide = (): number => {
+      const row = [...term.querySelectorAll(".term-row")].find((el) =>
+        el.textContent.includes("\u6f22"),
+      );
+      return row?.querySelector("span")?.getBoundingClientRect().width ?? 0;
+    };
+    expect(wide()).toBeCloseTo(2 * ctx.render.cellSize().width, 0);
+
+    handle.setTextSize(28);
+    await shortSettled();
+    await frame();
+
+    expect(wide()).toBeCloseTo(2 * ctx.render.cellSize().width, 0);
+  });
+
+  it.each([
+    ["the text grows", [28]],
+    ["a second size follows before the rows are drawn", [28, 12]],
+  ])("keeps the line a reader is on when %s", async (_, sizes) => {
+    const store = lines(2000);
+    // The live window, from which the renderer draws the history upwards.
+    store.applyScreen({ type: "screen", rows: [[]], base: 2000, cursor: [0, 0], changed: [0] });
+    const { ctx, term, handle } = await showing(210, store);
+    term.scrollTop = 1200 * CELL;
     await frame();
     await frame();
     const topRow = (): string => {
@@ -165,10 +217,17 @@ describe("the scrollport a box of any height shows", () => {
       return row?.textContent ?? "";
     };
     const before = topRow();
+    expect(before).toBe("line-1200");
     expect(ctx.scroll.isUserScrolledUp()).toBe(true);
 
-    handle.setTextSize(28);
+    for (const px of sizes) {
+      handle.setTextSize(px);
+      await frame();
+    }
     await shortSettled();
+    for (let i = 0; i < 60 && ctx.render.pendingRowCount() > 0; i++) {
+      await frame();
+    }
     await frame();
 
     expect(topRow()).toBe(before);

@@ -3,8 +3,8 @@
 /** Each size on offer with the height of its row, both in CSS pixels. At these pairs
  *  blocks and box drawing join from row to row and from cell to cell, measured in
  *  Chromium, Firefox and WebKit at 1 to 3 device pixels for one. The font of those glyphs
- *  is cut for 14 at 17, and other pairs near them leave seams. The last one is twice the
- *  first default, which WCAG 1.4.4 asks for. */
+ *  is cut for 14 at 17, and other pairs near them leave seams. The largest is
+ *  twice the default, as far as WCAG 1.4.4 wants text to grow. */
 const ROW_OF: ReadonlyMap<number, number> = new Map([
   [12, 15],
   [14, 17],
@@ -29,8 +29,8 @@ export function applyTextSize(root: HTMLElement, px: number): void {
 /** The size this device kept, or the default where it kept none that is on offer. */
 export function keptTextSize(win: Window): number {
   try {
-    const px = Number(win.localStorage.getItem(KEY));
-    return ROW_OF.has(px) ? px : DEFAULT_SIZE;
+    const kept = win.localStorage.getItem(KEY);
+    return TEXT_SIZES.find((px) => String(px) === kept) ?? DEFAULT_SIZE;
   } catch {
     return DEFAULT_SIZE; // a browser may refuse the store
   }

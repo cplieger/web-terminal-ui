@@ -1691,6 +1691,7 @@ function buildPaneInto(
     clearActiveSession,
     announceSize() {
       if (!destroyed && fontsLoaded && shown) {
+        viewport.fitRows();
         engine.connection.sendResize();
       }
     },
@@ -1766,6 +1767,7 @@ function buildPaneInto(
       }
       engine.renderer.setShown?.(value);
       if (value) {
+        viewport.fitRows();
         announce();
       }
     },
@@ -1773,13 +1775,18 @@ function buildPaneInto(
       if (destroyed) {
         return;
       }
+      const { renderer } = engine;
       // Taken before the letters change: the browser lays the rows out anew at once, and
-      // the offset then stands at another line.
-      const view = engine.renderer.captureViewMemory();
+      // the offset then stands at another line. A line still on its way back is the
+      // renderer's to keep: the rows drawn so far stand elsewhere.
+      const view = renderer.pendingRestoreAbs() === null ? renderer.captureViewMemory() : null;
       applyTextSize(root, px);
-      engine.renderer.updateFontMetrics();
+      renderer.updateFontMetrics();
+      // Every row is drawn anew: a wide character carries the width of its own cells.
       if (view?.following === false) {
-        engine.renderer.bind(engine.renderer.boundStore(), { view });
+        renderer.bind(renderer.boundStore(), { view });
+      } else {
+        renderer.rebuild();
       }
       // The way of a resize: the rows are fitted and the server is told once it settles.
       viewport.hold()();
