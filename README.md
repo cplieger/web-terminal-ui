@@ -8,7 +8,7 @@ web-terminal-ui builds a browser terminal on [web-terminal-engine](https://githu
 
 ![The terminal UI with six tabs carrying progress, working and error indicators, the split view open with a git log on the left and a build and fuzz run on the right, and the tab menu open on Snap to left](docs/images/header.png)
 
-It replaces the tabs, key bar, paste menu, IME handling and soft-keyboard resizing you would otherwise build around the engine's renderer. It ships as TypeScript source on npm and JSR, with CSS bundles and a reference page. It has two peer dependencies, `@cplieger/web-terminal-engine` 6.6.0-dev.129 or later and `@cplieger/ui` 1.3.0-dev.110 or later in 1.3, and it is licensed under MPL-2.0.
+It replaces the tabs, key bar, paste menu, IME handling and soft-keyboard resizing you would otherwise build around the engine's renderer. It ships as TypeScript source on npm and JSR, with CSS bundles and a reference page. It has two peer dependencies, `@cplieger/web-terminal-engine` 6.6.0-dev.141 or later and `@cplieger/ui` 1.3.0-dev.110 or later in 1.3, and it is licensed under MPL-2.0.
 
 ## Why use it
 
@@ -106,6 +106,7 @@ Scrollback persistence is off by default, because turning it on writes terminal 
 - [Setting up the host page](docs/host-page.md) covers the CSS, fonts, import map, presets and loading overlay.
 - [Options and the terminal handle](docs/configuration.md) lists every option and the theme tokens.
 - [Tabs, activity dots and notifications](docs/tabs.md) describes what the tabbed presets show.
+- [Terminals in your app's own API](docs/server-api.md) covers the `server` option.
 - [Split view](docs/split-view.md) covers two panes side by side.
 - [Keeping scrollback across a reload](docs/scrollback-persistence.md) covers the `persistScrollback` option.
 - [Security of the page](docs/security-model.md) covers what you have to add, untrusted output and what the browser stores.

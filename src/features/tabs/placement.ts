@@ -44,6 +44,9 @@ export interface SessionFact {
   /** The user's pinned name; "" or undefined is none. Outranks every automatic
    *  source in `baseLabel` and enables the menu's "use the automatic name". */
   readonly pinnedTitle: string | undefined;
+  /** The run of the program that `statusSeq` and the read floors count for, "" from a
+   *  server that names none. */
+  readonly program: string;
   /** The raw server status ("" for none). */
   readonly status: string;
   /** The server's number for that status, 0 when none yet. */
@@ -431,6 +434,7 @@ function addFact(d: Draft, rec: StatusRecord, origin: Origin, source: RecordSour
     alias: parseTabAlias(rec.alias) ?? undefined,
     title: typeof rec.title === "string" ? rec.title : "",
     pinnedTitle: rec.pinnedTitle,
+    program: rec.program ?? "",
     status,
     statusSeq: normalizeSeq(rec.statusSeq) ?? 0,
     reports: reportsOf(d, rec.reportsActivity),
@@ -667,6 +671,43 @@ export function mergeList(
   return finish(d);
 }
 
+/** The whole list of a server whose list alone says which sessions there are. Each one is
+ *  newer than everything the model holds, so a row takes a session's place, and only what
+ *  this page knows by itself stays: when it learned of the session and what it has read.
+ *  A new run of the program has nothing read. */
+export function setList(m: TabsModel, list: readonly StatusRecord[], now: number): TabsModel {
+  const d = draft(m);
+  const named = new Set(list.map((s) => s.id));
+  const missing = [...d.sessions.keys()].filter((id) => !named.has(id));
+  if (missing.length > 0 && missing.length === d.sessions.size) {
+    if (d.holds.resync === 0) {
+      const ids = new Set([...(d.resyncOwed?.ids ?? []), ...missing]);
+      d.resyncOwed = { at: d.resyncOwed?.at ?? tick(d), ids: [...ids] };
+    }
+    return finish(d);
+  }
+  for (const rec of list) {
+    const f = d.sessions.get(rec.id);
+    addFact(d, rec, f?.origin ?? (d.page.started ? "elsewhere" : "boot"), { listedAt: 0 });
+    const next = d.sessions.get(rec.id);
+    if (f === undefined || next === undefined) {
+      continue;
+    }
+    const sameRun = f.program === next.program;
+    d.sessions.set(rec.id, {
+      ...next,
+      born: f.born,
+      placeableAt: f.placeableAt,
+      endedAt: next.endedAt === null ? null : (f.endedAt ?? next.endedAt),
+      seenSeq: sameRun ? Math.max(f.seenSeq, next.seenSeq) : next.seenSeq,
+      ackSeq: sameRun ? f.ackSeq : 0,
+      failedSeq: sameRun ? f.failedSeq : 0,
+    });
+  }
+  removeIds(d, missing, { by: "server", keyboardHeld: false, typing: false }, now);
+  return finish(d);
+}
+
 /** A stream open: its list is out until syncEnded. */
 export function syncBegan(m: TabsModel): TabsModel {
   const d = draft(m);
@@ -674,7 +715,8 @@ export function syncBegan(m: TabsModel): TabsModel {
   return finish(d);
 }
 
-/** The stream open's list answered, failed or was coalesced; once per syncBegan. */
+/** The stream open's list answered, failed or was coalesced; once per syncBegan. A server
+ *  with a list alone has no stream, and says here that its list can be read again. */
 export function syncEnded(m: TabsModel): TabsModel {
   const d = draft(m);
   d.holds.sync = Math.max(0, d.holds.sync - 1);

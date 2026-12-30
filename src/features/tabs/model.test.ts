@@ -510,7 +510,7 @@ describe("setOrder sends the arrangement to the server", () => {
       return Promise.resolve(new Response(null, { status: 204 }));
     });
     const api = createSessionAPI("/api/sessions", window);
-    await api.setOrder(["s2", "s1"]);
+    await api.setOrder(["s2", "s1"], "s2");
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toBe("/api/sessions/order");
     expect(calls[0]?.init?.method).toBe("PUT");
@@ -527,7 +527,7 @@ describe("setOrder sends the arrangement to the server", () => {
     for (const status of [409, 404, 500]) {
       vi.stubGlobal("fetch", () => Promise.resolve(new Response("nope", { status })));
       const api = createSessionAPI("/api/sessions", window);
-      await expect(api.setOrder(["s1"])).rejects.toMatchObject({
+      await expect(api.setOrder(["s1"], "s1")).rejects.toMatchObject({
         name: "SessionAPIError",
         status,
       });

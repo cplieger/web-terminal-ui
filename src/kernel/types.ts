@@ -1,4 +1,5 @@
 import type { LoadingMessages } from "./loading-status.js";
+import type { TerminalServer } from "./server.js";
 import type {
   ScreenMessage,
   ModesMessage,
@@ -384,7 +385,8 @@ export interface ShellContext {
    *  caps its stream subscribers; the first subscriber opens it and the last
    *  one's unsubscribe closes it, as does destroy. A subscriber joining a stream
    *  that has already opened has its `onOpen` called at once, since the stream
-   *  carries only future changes and the open is what a consumer resyncs on. */
+   *  carries only future changes and the open is what a consumer resyncs on. With
+   *  `server` there is no such stream, and nothing is ever delivered. */
   subscribeStatus(path: string, callbacks: StatusStreamCallbacks): Unsubscribe;
   /** Name something to do before a pane tries a connection again that the server
    *  refused. A browser does not say why a WebSocket was refused, and one reason is
@@ -393,6 +395,8 @@ export interface ShellContext {
    *  them, at most 10 seconds, whatever they answer. Optional, so a context written
    *  before it still type-checks. */
   beforeRetry?(ask: () => Promise<unknown>): Unsubscribe;
+  /** `CreateTerminalOptions.server`. */
+  readonly server?: TerminalServer | undefined;
   /** The page's one browser notifier. A feature reports the events it sees
    *  through `deliver`, a notification-capable session through `arm` and a user
    *  gesture through `gesture`; the terminal decides whether to post and when to
@@ -784,6 +788,9 @@ export interface CreateTerminalOptions {
   layout?: "viewport" | "container";
   /** WebSocket endpoint path (default "/ws"). */
   wsPath?: string;
+  /** The server's terminals through your app's own API, in place of `wsPath` and the
+   *  session API under `/api/sessions`. It needs the tabs feature. */
+  server?: TerminalServer;
   /** CSS font shorthand awaited before the first resize. */
   fontReady?: string;
   /** Retained scrollback lines per terminal and per tab; the engine's default is

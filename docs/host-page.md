@@ -10,7 +10,7 @@ The core shows terminal output in a display-only element, so native text selecti
 
 ## The engine version
 
-`@cplieger/web-terminal-engine` is a peer dependency, so your page pins the engine version itself. The page needs engine 6.6.0-dev.131 or later, whose client API this UI calls. The server needs engine 6.4.0 or later: unread cues need the server's seen route and the two status-stream fields that number each status, which no wire floor checks. A server older than 6.6.0-dev.1 drops a program's copy that is too large without telling the page, so the user sees no "Copy too large" notice. Whether an engine and this UI can talk is decided by the engine's [wire contract](https://github.com/cplieger/web-terminal-engine#wire-protocol), not by matching package versions. When the two cannot talk, the connection banner stays up and asks the user to update the server or reload the page.
+`@cplieger/web-terminal-engine` is a peer dependency, so your page pins the engine version itself. The page needs engine 6.6.0-dev.141 or later, whose client API this UI calls. The server needs engine 6.4.0 or later: unread cues need the server's seen route and the two status-stream fields that number each status, which no wire floor checks. A server older than 6.6.0-dev.1 drops a program's copy that is too large without telling the page, so the user sees no "Copy too large" notice. Whether an engine and this UI can talk is decided by the engine's [wire contract](https://github.com/cplieger/web-terminal-engine#wire-protocol), not by matching package versions. When the two cannot talk, the connection banner stays up and asks the user to update the server or reload the page.
 
 `@cplieger/ui` is a peer dependency too, at 1.3.0-dev.110 or later in 1.3. The engine's renderer imports `@cplieger/ui/link` and the split-view divider imports `@cplieger/ui/splitter`, so the import map below resolves both.
 
@@ -95,7 +95,7 @@ Four presets are provided. Each is a plain function that returns an array of fea
 
 - `presetSingle()` is the single-pane desktop UI, with the context menu, clipboard, scroll-to-bottom, predictive echo and the connection banner.
 - `presetTouch()` is `presetSingle()` plus the on-screen key bar.
-- `presetTabbed()` is `presetTouch()` plus tabs, the activity monitor and animations. It needs a server that serves the engine's session API: `/api/sessions`, `/ws?session=` and the status stream `/api/sessions/events`.
+- `presetTabbed()` is `presetTouch()` plus tabs, the activity monitor and animations. It needs a server that serves the engine's session API: `/api/sessions`, `/ws?session=` and the status stream `/api/sessions/events`, or one with the terminals in [an API of its own](server-api.md).
 - `presetAgentTabbed()` has the same features as `presetTabbed()`, tuned for an agent shell, a host whose every tab runs a program that reports its activity. Each tab's activity dot shows from the moment the tab opens instead of waiting for the program's first status or progress report.
 
 [Tabs, activity dots and notifications](tabs.md) describes what the two tabbed presets show.

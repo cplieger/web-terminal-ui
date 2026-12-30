@@ -4,6 +4,7 @@
 
 import { SESSIONS_PATH } from "@cplieger/web-terminal-engine";
 import type {
+  NotificationEvent,
   PaneHandle,
   PaneLayoutOwnerRegistration,
   PaneSide,
@@ -23,8 +24,16 @@ import { centreChipLabels } from "./ink-centre.js";
 import { SWITCH_ANIMATIONS, SWITCH_CLASSES } from "./switch-anim.js";
 import { createAddressBar, type AddressBar, type RouteOrigin } from "./address-bar.js";
 import { createArrangement } from "./arrangement.js";
+import { createLiveTerminals } from "./live.js";
 import { formatTabRoute, parseTabRoute, type TabAlias } from "./route.js";
-import type { CueStatus, Labelled, SessionErrorCode, SessionInfo, Tab } from "./model.js";
+import type {
+  CueStatus,
+  Labelled,
+  SessionAPI,
+  SessionErrorCode,
+  SessionInfo,
+  Tab,
+} from "./model.js";
 import {
   MAX_PINNED_NAME,
   PROGRESS_ABSENT,
@@ -70,6 +79,7 @@ import {
   resyncSettled,
   route as routeIntent,
   select as selectIntent,
+  setList,
   shellChanged,
   show,
   snap as snapIntent,
@@ -344,15 +354,13 @@ async function waitOutRefusal(
   return true;
 }
 
-interface SessionAPIClient {
-  list(): Promise<SessionInfo[]>;
-  complete(): Promise<void>;
-  create(): Promise<SessionInfo>;
-  close(id: string): Promise<void>;
-}
+type SessionAPIClient = Pick<SessionAPI, "list" | "complete" | "create" | "close" | "orphansStay">;
 
 /** Close a session a page created after it was torn down: nothing holds it. */
-function closeOrphan(api: Pick<SessionAPIClient, "close">, id: string): void {
+function closeOrphan(api: Pick<SessionAPIClient, "close" | "orphansStay">, id: string): void {
+  if (api.orphansStay === true) {
+    return;
+  }
   void api.close(id).catch((err: unknown) => {
     console.warn(
       `web-terminal-ui: session ${id} was created after teardown and could not be closed`,
@@ -367,7 +375,7 @@ function closeOrphan(api: Pick<SessionAPIClient, "close">, id: string): void {
  *  the page that asked for it has no tab left to hold it. A full server is asked
  *  again for a while after `freedAt`, when a close began to make room. */
 async function createSessionHonouringRetry(
-  api: Pick<SessionAPIClient, "create" | "close">,
+  api: Pick<SessionAPIClient, "create" | "close" | "orphansStay">,
   ctx: TerminalContext,
   signal: AbortSignal,
   freedAt: () => number | null = () => null,
@@ -448,8 +456,9 @@ async function settleSessionSet(
     signal.throwIfAborted();
     // A question that got no usable answer: the list may be half of a restored set.
     let unclear = false;
+    let complete: SessionInfo[] | undefined;
     try {
-      await api.complete();
+      complete = await api.complete();
       signal.throwIfAborted();
     } catch (err) {
       if (isRefusal(err)) {
@@ -467,7 +476,7 @@ async function settleSessionSet(
     let sessions: SessionInfo[];
     asking ??= win.Date.now();
     try {
-      sessions = await api.list();
+      sessions = complete ?? (await api.list());
       signal.throwIfAborted();
     } catch (err) {
       if (isRefusal(err)) {
@@ -500,7 +509,7 @@ async function settleSessionSet(
     }
     let info: SessionInfo;
     try {
-      info = await api.create();
+      info = await api.create(true);
     } catch (err) {
       if (isRefusal(err) && (await waited(err))) {
         continue;
@@ -512,7 +521,7 @@ async function settleSessionSet(
       closeOrphan(api, info.id);
       signal.throwIfAborted();
     }
-    return { sessions: [...sessions, info], listed: true };
+    return { sessions: [...sessions.filter((s) => s.id !== info.id), info], listed: true };
   }
 }
 
@@ -542,11 +551,6 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
     setup(ctx: TerminalContext) {
       const doc = ctx.shell.root.ownerDocument;
       const win = windowOf(doc);
-      const api = createSessionAPI(apiBase, win);
-      const forgetQuestion = ctx.shell.beforeRetry?.(() => api.list());
-      ctx.defer(() => {
-        forgetQuestion?.();
-      });
       // Every request continuation and retry wait checks this after its await, so
       // nothing this feature started can touch the chrome, a pane or the server
       // once the feature is gone.
@@ -557,10 +561,29 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // A live read: a plain property read is narrowed to always-false by TS CFA,
       // which cannot model the abort firing during an await.
       const tornDown = (): boolean => lifetime.signal.aborted;
+      const server = ctx.shell.server;
+      const terminals = server && createLiveTerminals(server, win, lifetime.signal);
+      const api: SessionAPI = terminals ?? createSessionAPI(apiBase, win);
+      const forgetQuestion = ctx.shell.beforeRetry?.(() => {
+        if (server === undefined) {
+          return api.list();
+        }
+        terminals?.again();
+        return Promise.all(
+          (["left", "right"] as const)
+            .map(shownIn)
+            .filter((id) => id !== null)
+            .map((id) => server.calls.terminalsOpenCheck({ id })),
+        );
+      });
+      ctx.defer(() => {
+        forgetQuestion?.();
+      });
       const tablist = ctx.tablist();
-      const monitor = opts.activityMonitor ? ctx.use(opts.activityMonitor) : undefined;
-      // Sounds ride the status stream, so a page without a monitor builds no player.
-      const sounds = monitor ? createSoundPlayer(browserSoundEnv(doc)) : undefined;
+      const monitor =
+        terminals === undefined && opts.activityMonitor ? ctx.use(opts.activityMonitor) : undefined;
+      // Sounds come with the live status, so a page without it builds no player.
+      const sounds = monitor || terminals ? createSoundPlayer(browserSoundEnv(doc)) : undefined;
       if (sounds) {
         ctx.defer(() => {
           sounds.destroy();
@@ -856,11 +879,19 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // The ack effect: the commit already dispatched ackSent, so the answer only
       // settles or fails the floor.
       function sendAck(id: string, seq: number): void {
+        // The numbers of another run of the program have nothing to do with this one's.
+        const run = factOf(id)?.program;
+        const sameRun = (): boolean => factOf(id)?.program === run;
         api.markSeen(id, seq).then(
           () => {
-            serverInput((m) => ackSettled(m, id, seq));
+            if (sameRun()) {
+              serverInput((m) => ackSettled(m, id, seq));
+            }
           },
           (err: unknown) => {
+            if (!sameRun()) {
+              return;
+            }
             const notFound = refusedWith(err, "session_unknown", 404);
             if (!notFound && !warnedSeen && !tornDown()) {
               warnedSeen = true;
@@ -1021,7 +1052,10 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       /** The tab that receives typing: the selected pane's. */
       const selectedId = (): string | null => shownIn(ctx.shell.selected());
       const otherSide = (side: PaneSide): PaneSide => (side === "left" ? "right" : "left");
-      const arrangement = createArrangement(win, apiBase);
+      const arrangement =
+        terminals === undefined
+          ? createArrangement(win, apiBase)
+          : createArrangement(win, "terminals", (s) => s.id);
       // False after a placement whose list failed, until the list of a later placement
       // succeeds or the user chooses a tab: what stands on the screen then is a makeshift,
       // so the arrangement and the address from before stay for the next page load.
@@ -2081,12 +2115,15 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       }
 
       // A shown session's OSC 0/2 title arrives on its live socket and relabels
-      // the tab at once; a background tab's title waits for the status sweep.
-      ctx.defer(
-        ctx.on("wire:title", ({ session, title }) => {
-          serverInput((m) => wireTitle(m, session, title));
-        }),
-      );
+      // the tab at once; a background tab's title waits for the status sweep. Where a
+      // list alone says how a tab is called, the socket does not speak into it.
+      if (terminals === undefined) {
+        ctx.defer(
+          ctx.on("wire:title", ({ session, title }) => {
+            serverInput((m) => wireTitle(m, session, title));
+          }),
+        );
+      }
       // A pane's 4001 close with a reason: the session never started.
       ctx.defer(
         ctx.on("session:startFailed", ({ session }) => {
@@ -2384,7 +2421,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         clearDragGhost();
       }
 
-      function syncOrderFromDom(): void {
+      function syncOrderFromDom(moved: HTMLElement): void {
         const ids: string[] = [];
         for (const el of scroller.querySelectorAll<HTMLElement>(".wt-tab")) {
           const t = tabList.find((x) => x.el === el);
@@ -2392,7 +2429,10 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             ids.push(t.id);
           }
         }
-        publishOrder(ids);
+        const id = tabList.find((x) => x.el === moved)?.id;
+        if (id !== undefined) {
+          publishOrder(ids, id);
+        }
       }
 
       // The write half of tab-order sync, called only from the paths that COMMIT
@@ -2402,12 +2442,12 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // asked for after the refusal and the server's word shows: one already on its way
       // is older than the stream's word, which the move wrote over. `session_order_stale`, or a 409
       // without an engine code, only means that this client's list was stale: no toast.
-      function publishOrder(ids: readonly string[]): void {
+      function publishOrder(ids: readonly string[], moved: string): void {
         userInput((m) => reorder(m, ids));
         if (!started) {
           return;
         }
-        void api.setOrder([...ids]).catch((err: unknown) => {
+        void api.setOrder([...ids], moved).catch((err: unknown) => {
           if (tornDown()) {
             return;
           }
@@ -2475,7 +2515,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           return;
         }
         ids.splice(to, 0, moved);
-        publishOrder(ids);
+        publishOrder(ids, moved);
         ctx.announce(`Moved ${tab.display} to position ${String(to + 1)}`);
       }
 
@@ -2596,8 +2636,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         );
         // The person asked for these closes, so every DELETE still goes out past a
         // teardown.
-        let failed = false;
-        for (const id of closing) {
+        const close = async (id: string): Promise<boolean> => {
           try {
             await api.close(id);
           } catch (err) {
@@ -2605,7 +2644,6 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             // engine's own word says so; a proxy has a 404 too.
             const gone = err instanceof SessionAPIError && err.code === "session_unknown";
             if (!tornDown() && !gone) {
-              failed = true;
               serverInput((m) => closeFailed(m, id));
               ctx.toast(
                 failureText(
@@ -2617,10 +2655,22 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
                 undefined,
                 "danger",
               );
+              return false;
             }
           }
+          return true;
+        };
+        const closed: boolean[] = [];
+        if (terminals === undefined) {
+          for (const id of closing) {
+            closed.push(await close(id));
+          }
+        } else {
+          // All at once: a list that comes between two of these leaves out only what has been
+          // asked for.
+          closed.push(...(await Promise.all(closing.map(close))));
         }
-        if (failed) {
+        if (closed.includes(false)) {
           await inReconcileSlot(reconcileNow);
         }
       }
@@ -2734,7 +2784,9 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           if (tornDown() || chips.get(id) !== t || t.nameSeq !== seq) {
             return; // gone, reused, or superseded: the newer state stands
           }
-          userInput((m) => renamed(m, id, before));
+          if (terminals === undefined) {
+            userInput((m) => renamed(m, id, before)); // else the list has said it already
+          }
           ctx.toast(failureText("Could not save the terminal name", err), undefined, "danger");
         });
         return true;
@@ -3059,7 +3111,9 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         } catch {
           return; // transient; try again on the next trigger
         }
-        serverInput((m) => mergeList(m, list, token, win.Date.now()));
+        if (terminals === undefined) {
+          serverInput((m) => mergeList(m, list, token, win.Date.now()));
+        }
       }
       const reconcileNow = (): Promise<void> => reconcileWith(listToken());
       const reconcileOnce = (): Promise<void> => reconciling ?? inReconcileSlot(reconcileNow);
@@ -3233,7 +3287,46 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       function onScreenNext(id: string): boolean {
         return inSight(layoutFor(model, committed), id);
       }
-      if (monitor) {
+      // Shows a message as a notification, `seq` being the occurrence of the status that
+      // it belongs to: once somebody has seen that, the notification goes.
+      function notify(ev: NotificationEvent, title: string, seq: number): void {
+        const posted = ctx.shell.notifications.deliver(ev, {
+          sessionIsActive: onScreenNext(ev.id),
+          label: displayLabels().get(ev.id) ?? title,
+          // An id that is gone shows nothing: the tab may have closed between
+          // post and click.
+          activate: () => {
+            switchTo(ev.id);
+          },
+        });
+        if (posted) {
+          bannerSeq.set(ev.id, seq);
+        }
+      }
+      if (terminals) {
+        terminals.start({
+          list(rows) {
+            serverInput((m) => setList(m, rows, win.Date.now()));
+          },
+          back() {
+            attention.resync();
+            serverInput(syncEnded);
+          },
+          said(m) {
+            notify(m, "", m.statusSeq);
+            scheduleCommit(); // which closes it where that has been seen already
+            if (model.sessions.has(m.id)) {
+              sounds?.deliver(m);
+            }
+          },
+          restoring() {
+            const reason = `${ERROR_WORDING.session_restoring ?? ""}, waiting…`;
+            if (!ctx.loadingReason(reason) && !ctx.toast(reason, 8000, "warning")) {
+              ctx.announce(reason);
+            }
+          },
+        });
+      } else if (monitor) {
         const offStatus = monitor.onStatus((s) => {
           if (s.removed) {
             serverInput((m) => sessionsRemoved(m, [s.id], { by: "server" }, win.Date.now()));
@@ -3242,19 +3335,8 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           serverInput((m) => mergeRecord(m, s, { stream: true }, win.Date.now()));
           // A notification is an EVENT delivered once, so it is handled here and
           // not by the commit, which also runs on re-delivered STATE.
-          const posted = ctx.shell.notifications.deliver(s, {
-            sessionIsActive: onScreenNext(s.id),
-            label: displayLabels().get(s.id) ?? s.title,
-            // An id that is gone shows nothing: the tab may have closed between
-            // post and click.
-            activate: () => {
-              switchTo(s.id);
-            },
-          });
-          if (posted) {
-            // The event's own number: a skipped tuple leaves the session's newer.
-            bannerSeq.set(s.id, normalizeSeq(s.statusSeq) ?? factOf(s.id)?.statusSeq ?? 0);
-          }
+          // The event's own number: a skipped tuple leaves the session's newer.
+          notify(s, s.title, normalizeSeq(s.statusSeq) ?? factOf(s.id)?.statusSeq ?? 0);
           // The model, which serverInput has already updated, decides: a removed
           // or tombstoned id is not held, so its late sound never plays, and an
           // event that re-admits a session plays before the commit builds its chip.
@@ -3317,7 +3399,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         commitSlot(dropTargetBefore(clientX));
         // The drop ends the preview, so the strip takes the order it commits.
         update((m) => dragChanged(m, false));
-        syncOrderFromDom();
+        syncOrderFromDom(moved);
         announceMoved(moved);
       }
       // The strip is docked at the viewport EDGE, so a pointer can leave it by
@@ -4365,7 +4447,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         attention.report({ count, icon: worst === "" ? null : cueIconName(worst) });
         placedByList ||= effects.moved === "user";
         if (step.keep !== null && placedByList) {
-          arrangement.keep(step.keep, (id) => factOf(id)?.alias);
+          arrangement.keep(step.keep, (id) => (terminals === undefined ? factOf(id)?.alias : id));
         }
         // A resync's drops write no history entry; its settle replaces the entry.
         const fragment = currentFragment();

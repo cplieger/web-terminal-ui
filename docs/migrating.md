@@ -4,6 +4,12 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each section below names one change a consumer has to act on, newest first, and lists the edits in the order to make them. The sections cover every such change since the last stable release, v9.0.0. The engine's own changes, for code that calls `@cplieger/web-terminal-engine` directly and for the server's Go module, are in the engine's [migrating guide](https://github.com/cplieger/web-terminal-engine/blob/dev/docs/migrating.md).
 
+## A terminal can take its tabs from your app's own API
+
+`createTerminal` gains the option `server`, described in [Terminals in your app's own API](server-api.md). Without it nothing changes. The engine peer is `^6.6.0-dev.141`, whose connection takes a path for each session.
+
+1. Raise `@cplieger/web-terminal-engine` to `^6.6.0-dev.141`.
+
 ## Each browser window keeps its own arrangement of tabs
 
 Which tab each pane shows, the divider share and whether the split is open belonged to the server and were the same on every device. Now each window keeps its own, in the browser ([Where the arrangement is kept](split-view.md#where-the-arrangement-is-kept)). The tabs themselves and their order stay shared.
