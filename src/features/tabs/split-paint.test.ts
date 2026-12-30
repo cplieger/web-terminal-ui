@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
-import type {} from "@vitest/browser-playwright";
-import { cdp, page } from "vitest/browser";
+import { page } from "vitest/browser";
+import { commands } from "../../test-helpers/browser-commands.js";
 import { shortenSettle, shortSettled } from "../../test-helpers/delays.js";
 import {
   chipOf,
@@ -123,31 +123,14 @@ describe("the selected pane's chip", () => {
     stripSplit(root).click();
     const one = chipOf(root, "one");
     const rest = lightness(getComputedStyle(one).backgroundColor);
-    // Real input: :hover and :active are the browser's to set. The test frame
-    // sits at the page origin, so its client coordinates are the page's.
+    // Real input: :hover and :active are the browser's to set.
     const box = one.getBoundingClientRect();
-    const at = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-    const input = cdp();
-
-    await input.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+    await commands.move({ x: box.left + box.width / 2, y: box.top + box.height / 2 });
     const hovered = lightness(getComputedStyle(one).backgroundColor);
-    await input.send("Input.dispatchMouseEvent", {
-      type: "mousePressed",
-      ...at,
-      button: "left",
-      buttons: 1,
-      clickCount: 1,
-    });
+    await commands.press("down");
     const pressed = lightness(getComputedStyle(one).backgroundColor);
-    await input.send("Input.dispatchMouseEvent", {
-      type: "mouseReleased",
-      ...at,
-      button: "left",
-      buttons: 0,
-      clickCount: 1,
-    });
+    await commands.press("up");
 
-    expect(window.frameElement?.getBoundingClientRect().left).toBe(0);
     expect(hovered).toBeGreaterThan(rest);
     expect(pressed).toBeGreaterThan(hovered);
   });

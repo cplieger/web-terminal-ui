@@ -4896,8 +4896,10 @@ describe("tabs: the switcher's gesture recogniser", () => {
 
     // The first move that travels far enough locks HORIZONTAL. Later travel
     // upward must not re-decide: a gesture that changed its mind halfway would
-    // open the list under the user's sideways swipe.
+    // open the list under the user's sideways swipe. Safari counts an event's time in
+    // whole milliseconds, and a flick needs some to have a speed.
     h.down(200, 300);
+    await new Promise((r) => setTimeout(r, 5));
     h.move(120, 300);
     h.move(110, 180);
     h.up(110, 180);

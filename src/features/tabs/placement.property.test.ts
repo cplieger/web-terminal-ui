@@ -4,6 +4,7 @@
 // chrome and the requests must be what the reference's committed layout says.
 
 import * as fc from "fast-check";
+import { historyRoom } from "../../test-helpers/history-room.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
 import type { SessionStatus } from "@cplieger/web-terminal-engine";
@@ -684,6 +685,7 @@ describe("the mounted tabs feature against the placement model", () => {
     async () => {
       await fc.assert(
         fc.property(bootRecord, fc.commands(commands, { maxCommands: 8 }), async (record, cmds) => {
+          await historyRoom();
           fake.reset();
           document.body.replaceChildren();
           history.replaceState(null, "", basePath);

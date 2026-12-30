@@ -49,6 +49,26 @@ describe("createAddressBar", () => {
     expect(history.state).toEqual({ wtTabs: 1 });
   });
 
+  it("writes the address a little later when the browser refuses one more entry", () => {
+    vi.useFakeTimers();
+    const shown = { value: "#aaaa" };
+    const b = mount(shown);
+    b.start(true);
+    const push = vi.spyOn(history, "pushState").mockImplementation(() => {
+      throw new DOMException("more than 100 times per 10 seconds", "SecurityError");
+    });
+    shown.value = "#bbbb";
+    b.schedule("push");
+    vi.advanceTimersByTime(100);
+    expect(location.hash).toBe("#aaaa");
+    push.mockRestore();
+    const pushed = pushesSince();
+    vi.advanceTimersByTime(5000);
+    expect(location.hash).toBe("#bbbb");
+    expect(pushed()).toBe(1);
+    vi.useRealTimers();
+  });
+
   it("writes nothing before start", async () => {
     const shown = { value: "#aaaa" };
     mount(shown).schedule("push");

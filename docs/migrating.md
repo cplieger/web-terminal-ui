@@ -8,7 +8,7 @@ Each section below names one change a consumer has to act on, newest first, and 
 
 While as many terminals are open as the server keeps, the tab bar has no plus button. A toast says "Max tab count reached" when this page opens the last tab, in place of "Could not open a terminal. Too many are open, so close one first".
 
-1. Raise `@cplieger/web-terminal-engine` to `^6.6.0-dev.147`, and the server's Go module to the same version, whose lists say how many terminals the server keeps.
+1. Raise the server's Go module, `github.com/cplieger/web-terminal-engine/v6`, to `v6.6.0-dev.147`, whose lists say how many terminals the server keeps. The npm package of the engine stays as it is.
 2. A page with `server` whose `terminalsAll` is not the engine's own row adds `limit` to its answer, `0` for no limit. Without it the button stays.
 
 ## The tab bar can open settings

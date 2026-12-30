@@ -407,7 +407,7 @@ describe("localScrollbackStorage: when storage is unavailable", () => {
     // after which its background pass skipped the session entirely.
     seed("sess-1", entryFor(777, Date.now(), 5));
     const store = localScrollbackStorage();
-    const setItem = vi.spyOn(window.localStorage, "setItem").mockImplementation(() => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("QuotaExceededError");
     });
     try {
@@ -431,18 +431,24 @@ describe("localScrollbackStorage: when storage is unavailable", () => {
     const store = localScrollbackStorage({ maxBytes });
     const real = window.localStorage;
     let refused = false;
-    const setItem = vi.spyOn(real, "setItem").mockImplementation((k: string, v: string) => {
-      if (!refused) {
-        refused = true;
-        throw new Error("QuotaExceededError");
-      }
-      Storage.prototype.setItem.call(real, k, v);
+    const refusing = new Proxy(real, {
+      get(_, name) {
+        if (name === "setItem" && !refused) {
+          return () => {
+            refused = true;
+            throw new Error("QuotaExceededError");
+          };
+        }
+        const value: unknown = Reflect.get(real, name);
+        return typeof value === "function" ? (value.bind(real) as unknown) : value;
+      },
     });
-    try {
-      store.save("newest", entryFor(777, now, 20));
-    } finally {
-      setItem.mockRestore();
-    }
+    withLocalStorage(
+      () => refusing,
+      () => {
+        store.save("newest", entryFor(777, now, 20));
+      },
+    );
     expect(refused).toBe(true);
     expect(store.load("newest")).not.toBeNull();
     expect(store.load("oldest")).toBeNull();
@@ -524,7 +530,8 @@ describe("localScrollbackStorage: storage revoked part-way through the sweep", (
       get length(): number {
         return real.length;
       },
-      key: (i: number) => real.key(i),
+      // The expired one first; an engine lists its keys in an order of its own.
+      key: (i: number) => ["wt.scrollback.expired", "wt.scrollback.later"][i] ?? null,
       getItem: (k: string) => {
         reads += 1;
         if (reads > 1) {

@@ -4,14 +4,16 @@
 // one ended.
 
 import { afterEach, beforeEach } from "vitest";
+import { historyRoom } from "./test-helpers/history-room.js";
 import { destroyMounted } from "./test-helpers/mounted-registry.js";
 
 const inBrowser = typeof document !== "undefined";
 
-beforeEach(() => {
+beforeEach(async () => {
   if (!inBrowser) {
     return;
   }
+  await historyRoom();
   localStorage.clear();
   sessionStorage.clear();
   if (location.hash !== "") {

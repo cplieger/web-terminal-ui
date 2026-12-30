@@ -577,7 +577,7 @@ describe("tabs: returning to the page acknowledges what the user can now see", (
 
     setVisibility("hidden");
     monitor.emit({ id: "s2", status: "done", title: "two", createdAt: "2" });
-    await nextCommit();
+    await until(() => document.title.startsWith("("));
     expect(document.title).toBe("(1) two · Host page");
 
     setVisibility("visible");
