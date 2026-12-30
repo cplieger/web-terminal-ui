@@ -126,7 +126,7 @@ export function settingsMenu(opts: SettingsMenuOptions = {}): TerminalFeature<Se
               note.textContent = "";
               device.changed();
             },
-            show({ section = "device" }) {
+            show({ section = "device" } = {}) {
               note.textContent =
                 section === "device" ? "" : "This page of the settings is not there any more.";
             },
