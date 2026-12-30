@@ -12,7 +12,7 @@ On a wide screen the tabs sit in a strip along the bottom edge. When the termina
 
 ## How many tabs a server takes
 
-A server can keep only so many terminals at once, 50 for the engine unless its operator says otherwise. When you open the last one it takes, a toast says "Max tab count reached" and the plus button leaves both bars. It comes back once a tab is closed, by you or on another device. The page learns the number from the engine's list of sessions, so a server with an engine before 6.6.0-dev.147 keeps the button, and a press of it then shows the toast alone.
+A server can keep only so many terminals at once, 50 for the engine unless its operator says otherwise. When you open the last one it takes, a toast says "Max tab count reached" and the plus button leaves both bars. It comes back once fewer are open, whoever closed one and on whatever device. The page learns the number from the engine's list of sessions, so a server with an engine before 6.6.0-dev.147 keeps the button, and a press of it then shows the toast alone.
 
 ## The settings button
 
