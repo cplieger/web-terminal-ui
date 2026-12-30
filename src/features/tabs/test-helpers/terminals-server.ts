@@ -38,6 +38,8 @@ interface TerminalsServer {
   /** Starts again: with its terminals, whose programs are new ones, or with none. */
   restart(o: { readonly keep: boolean }): void;
   restoring: boolean;
+  /** How many terminals it keeps at once, 0 for no limit. */
+  limit: number;
   /** What each change of a terminal is refused with, "" for none. */
   refuses: string;
   moved(): void;
@@ -68,6 +70,7 @@ export function createTerminalsServer(): TerminalsServer {
     calls: [],
     notReady: "",
     restoring: false,
+    limit: 0,
     refuses: "",
     moved() {
       version += 1;
@@ -176,6 +179,7 @@ export function createTerminalsServer(): TerminalsServer {
         send("all", () =>
           ok({
             restoring: s.restoring,
+            limit: s.limit,
             terminals: s.restoring ? [] : s.rows.map((r) => ({ ...r })),
           }),
         ),
@@ -195,6 +199,9 @@ export function createTerminalsServer(): TerminalsServer {
           }
           if (body.if_none === true && living !== undefined) {
             return ok({ id: living.id });
+          }
+          if (s.limit > 0 && s.rows.length >= s.limit && find(body.id) === undefined) {
+            return refuse(409, "terminal_limit");
           }
           if (find(body.id) === undefined) {
             s.add(body.id);

@@ -344,6 +344,11 @@
   cursor: pointer;
 }
 
+/* Gone while the server is full. The display above would outrank the attribute. */
+:where(.wt-root) .wt-tab-new[hidden] {
+  display: none;
+}
+
 :where(.wt-root) .wt-tab-new:hover {
   /* Keep the accent glyph on hover (no colour override) so the "+" stays the
      accent colour like the mobile "+"; hover only adds the fill. */

@@ -295,7 +295,8 @@ function isDefinitive(err: unknown): boolean {
   return err instanceof SessionAPIError && (err.status < 500 || err.code !== undefined);
 }
 
-/** The server holds as many sessions as it takes: only a close makes room. */
+/** The server holds as many sessions as it takes: only a close makes room. Nobody is told,
+ *  since a full server takes the "+" away (`paintNewButtons`). */
 function isFull(err: unknown): boolean {
   return err instanceof SessionAPIError && err.code === "session_limit";
 }
@@ -307,7 +308,6 @@ const ERROR_WORDING: Partial<Record<SessionErrorCode, string>> = {
   session_not_ready: "Server is not ready yet",
   session_rate_limited: "Too many were opened at once",
   session_shutting_down: "Server is shutting down",
-  session_limit: "Too many are open, so close one first",
   cross_origin_refused: "Server does not accept changes from this page's address",
 };
 
@@ -597,6 +597,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // Every keyboard button (the switcher's and the strip's) reflects the grid's
       // open state and the sticky-Ctrl armed state.
       const kbButtons: HTMLElement[] = [];
+      const newButtons: HTMLElement[] = [];
       function makeNewButton(cls: string): HTMLElement {
         const btn = fromHTML(doc, newButtonHTML(cls));
         // Keeps the keyboard on the terminal and paints its own press state;
@@ -607,7 +608,20 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         btn.addEventListener("click", () => {
           void create();
         });
+        newButtons.push(btn);
         return btn;
+      }
+      function isServerFull(): boolean {
+        const limit = api.limit();
+        return limit > 0 && tabList.length >= limit;
+      }
+      function paintNewButtons(): void {
+        const hidden = isServerFull();
+        for (const b of newButtons) {
+          if (b.hidden !== hidden) {
+            b.hidden = hidden;
+          }
+        }
       }
       function makeKbButton(cls: string): HTMLElement {
         const btn = fromHTML(doc, kbButtonHTML(cls));
@@ -2549,26 +2563,21 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // opens.
       let creating: Promise<unknown> | null = null;
       let createOpening: SplitOpening | null = null;
-      let createRoom: "any" | "ask" | "freed" = "any";
       let roomFreedAt: number | null = null;
-      // Resolves to why no terminal opened, or null. A caller that asks for room
-      // hears of a full server and says nothing yet; one that has freed room waits
-      // for it, also in a create it joins.
-      function create(
-        opening: SplitOpening | null = null,
-        room: "any" | "ask" | "freed" = "any",
-      ): Promise<unknown> {
+      // Resolves to why no terminal opened, or null. One that has freed room, or that
+      // sees fewer tabs than the server takes, waits until what was closed is gone; the
+      // first also in a create it joins.
+      function create(opening: SplitOpening | null = null, freed = false): Promise<unknown> {
         if (creating === null) {
           createOpening = opening;
-          createRoom = room;
-          roomFreedAt = null;
+          roomFreedAt = isServerFull() || api.limit() === 0 ? null : win.Date.now();
           creating = openNewSession().finally(() => {
             creating = null;
           });
         } else {
           createOpening ??= opening;
         }
-        if (room === "freed") {
+        if (freed) {
           roomFreedAt = win.Date.now();
         }
         return creating;
@@ -2588,9 +2597,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           serverInput(createFailed);
           // A temporary refusal has already been retried on the server's own
           // schedule by this point, so reaching here means it never became ready.
-          if (createRoom !== "ask" || !isFull(err)) {
-            toastCreateFailure(err);
-          }
+          toastCreateFailure(err);
           return err;
         }
         if (tornDown()) {
@@ -2616,7 +2623,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         const leavesNone = (): boolean =>
           [...model.sessions.keys()].every((id) => closing.includes(id));
         if (leavesNone()) {
-          const refused = await create(null, "ask");
+          const refused = await create();
           if (!closing.some((id) => factOf(id) !== undefined)) {
             return; // a second press on the same close, whose first one is at work
           }
@@ -2626,7 +2633,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             }
             await removeTabs(closing, keyboardHeld, true);
             if (!tornDown() && model.sessions.size === 0) {
-              await create(null, "freed");
+              await create(null, true);
             }
             const left = [...model.sessions.keys()];
             if (!tornDown() && left.length > 0 && !left.some(isShown)) {
@@ -4265,6 +4272,9 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // The give-up path (a refusal was already retried on the server's
       // schedule): toast and leave the chrome up so "+" can retry.
       function toastCreateFailure(err: unknown): void {
+        if (isFull(err)) {
+          return;
+        }
         ctx.toast(failureText("Could not open a terminal", err), undefined, "danger");
       }
 
@@ -4436,6 +4446,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         applying = next;
         try {
           applyStrip(next);
+          paintNewButtons();
           reels = applyPanes(next, boot);
           reelReconcile = reels.length > 0;
           paintChrome();
