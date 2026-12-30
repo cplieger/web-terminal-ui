@@ -868,6 +868,19 @@ function createShellInto(
     : disabledSplit();
   const retryQuestions = new Set<() => Promise<unknown>>();
   let asking: Promise<void> | null = null;
+  function setTextSize(px: number): boolean {
+    if (!TEXT_SIZES.includes(px)) {
+      return false;
+    }
+    keepTextSize(win, px);
+    if (px !== textSize) {
+      textSize = px;
+      for (const p of builtPanes()) {
+        p.setTextSize(px);
+      }
+    }
+    return true;
+  }
   const shellContext: ShellContext = {
     root: shellRoot,
     layoutMode,
@@ -900,6 +913,8 @@ function createShellInto(
       keyboardInsets.refresh();
     },
     attention,
+    textSize: () => textSize,
+    setTextSize,
     server: opts.server,
     subscribeStatus: (path, callbacks) =>
       opts.server === undefined ? statusShare.subscribe(path, callbacks) : () => undefined,
@@ -1611,19 +1626,7 @@ function createShellInto(
       }
     },
     textSize: () => textSize,
-    setTextSize(px) {
-      if (!TEXT_SIZES.includes(px)) {
-        return false;
-      }
-      keepTextSize(win, px);
-      if (px !== textSize) {
-        textSize = px;
-        for (const p of builtPanes()) {
-          p.setTextSize(px);
-        }
-      }
-      return true;
-    },
+    setTextSize,
     destroy() {
       if (rootReleased) {
         return;

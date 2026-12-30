@@ -339,6 +339,14 @@ export interface KeyboardPresence {
 
 /** The shell a feature reaches through `ctx.shell`: the pane kernels and the
  *  facts shared between them. */
+/** What the settings feature (`features/settings-menu`) offers the tabs, and an app that
+ *  opens the settings from a control of its own. */
+export interface SettingsMenuApi {
+  /** Open the settings, at the section with this `name` or where they stood. */
+  open(section?: string): void;
+  close(): void;
+}
+
 export interface ShellContext {
   /** The shell root; the pane root in the direct-root topology. */
   readonly root: HTMLElement;
@@ -395,6 +403,9 @@ export interface ShellContext {
    *  them, at most 10 seconds, whatever they answer. Optional, so a context written
    *  before it still type-checks. */
   beforeRetry?(ask: () => Promise<unknown>): Unsubscribe;
+  /** `TerminalHandle.textSize` and `setTextSize`, for a feature that offers the choice. */
+  textSize(): number;
+  setTextSize(px: number): boolean;
   /** `CreateTerminalOptions.server`. */
   readonly server?: TerminalServer | undefined;
   /** The page's one browser notifier. A feature reports the events it sees

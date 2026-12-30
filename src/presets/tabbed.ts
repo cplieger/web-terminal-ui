@@ -6,7 +6,7 @@
  * @module
  */
 
-import type { TerminalFeature } from "../kernel/types.js";
+import type { SettingsMenuApi, TerminalFeature } from "../kernel/types.js";
 import { mobileToolbar } from "../features/mobile-toolbar.js";
 import { tabs } from "../features/tabs/index.js";
 import { activityMonitor } from "../features/activity-monitor.js";
@@ -23,6 +23,10 @@ export interface TabbedPresetOptions extends PresetOptions {
    *  variant assets are served — see TabsOptions.attentionIcons for the naming
    *  contract those files must satisfy. */
   attentionIcons?: boolean;
+  /** `settingsMenu(...)` of `@cplieger/web-terminal-ui/features/settings-menu`: the tab
+   *  bar then ends with a button that opens it. A composition without it loads nothing
+   *  of the menu. */
+  settings?: TerminalFeature<SettingsMenuApi>;
 }
 
 /** buildTabbed composes the tabbed UI: the single-pane touch features, a mobile
@@ -44,11 +48,13 @@ export function buildTabbed(
     ...presetSingle(opts),
     kb,
     monitor,
+    ...(opts.settings === undefined ? [] : [opts.settings]),
     tabs({
       keyboardToggle: kb,
       activityMonitor: monitor,
       presumeReports: agentShell,
       attentionIcons: opts.attentionIcons === true,
+      ...(opts.settings === undefined ? {} : { settings: opts.settings }),
     }),
     animations(),
   ];

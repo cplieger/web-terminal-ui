@@ -1,0 +1,128 @@
+/* ===== Settings menu (settingsMenu feature) =====
+   A modal over the terminal. What stands in it is @cplieger/ui's, which reads its
+   look from the --cp-* names below (its docs/foundations/look.md); they are this
+   library's own tokens, so a page that themes the terminal themes its settings. */
+
+:where(.wt-root) .wt-settings {
+  --cp-surface-page: color-mix(in oklch, var(--bg) 87%, oklch(100% 0 0deg));
+  --cp-surface-raised: color-mix(in oklch, var(--bg) 81%, oklch(100% 0 0deg));
+  --cp-surface-overlay: color-mix(in oklch, var(--bg) 82%, oklch(100% 0 0deg));
+  --cp-ink: var(--text);
+  --cp-ink-muted: color-mix(in oklch, var(--text) 78%, var(--bg));
+  --cp-line: var(--border);
+  --cp-accent: var(--accent);
+  --cp-font-body: var(--font-ui);
+  --cp-font-mono: var(--font-mono);
+  --cp-text-sm: 0.8125rem;
+  --cp-text-xs: 0.75rem;
+  --cp-radius-control: var(--radius-inner);
+  --cp-radius-surface: var(--radius-inner);
+  --cp-radius-overlay: var(--radius);
+
+  inline-size: min(56rem, calc(100vw - 2rem));
+  block-size: min(40rem, calc(100dvh - 2rem));
+  max-inline-size: none;
+  max-block-size: none;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--cp-surface-page);
+  color: var(--text);
+  font-family: var(--font-ui);
+  overflow: hidden;
+}
+
+/* An author display outranks the closed dialog's `display: none`. */
+:where(.wt-root) .wt-settings[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+:where(.wt-root) .wt-settings::backdrop {
+  background: oklch(0% 0 0deg / 50%);
+}
+
+:where(.wt-root) .wt-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) 1rem;
+  border-block-end: 1px solid var(--border);
+}
+
+:where(.wt-root) .wt-settings-head h1 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+:where(.wt-root) .wt-settings-body {
+  padding: 1rem;
+  overflow: auto;
+}
+
+:where(.wt-root) .wt-settings-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+:where(.wt-root) .wt-settings-row p {
+  margin: var(--sp-1) 0 0;
+  color: var(--cp-ink-muted);
+}
+
+:where(.wt-root) .wt-settings-steps {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+:where(.wt-root) .wt-settings-steps output {
+  min-inline-size: 3.5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+:where(.wt-root) .wt-settings-steps [aria-disabled="true"] {
+  opacity: 0.5;
+}
+
+:where(.wt-root) .wt-settings-sample {
+  margin: 1rem 0 0;
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-inner);
+  font-family: var(--font-mono);
+  line-height: 1.22;
+  overflow: auto;
+}
+
+/* The bar's button, on a desktop strip and in the phone's switcher. */
+:where(.wt-root) .wt-tab-settings,
+:where(.wt-root) .wt-switcher-settings {
+  flex: none;
+}
+
+/* The one auto margin of the strip goes to its first button at the right. */
+:where(.wt-root) .wt-tab-settings {
+  margin-left: auto;
+}
+
+:where(.wt-root) .wt-tab-split:not([hidden]) ~ .wt-tab-settings {
+  margin-left: 0;
+}
+
+@media (pointer: coarse) {
+  :where(.wt-root:not(.wt-narrow)) .wt-tab-kb:not([hidden]) ~ .wt-tab-settings {
+    margin-left: 0;
+  }
+}
+
+@media (any-hover: hover) {
+  :where(.wt-root) .wt-tab-settings:hover,
+  :where(.wt-root) .wt-switcher-settings:hover {
+    background: var(--tab-hover-bg);
+  }
+}

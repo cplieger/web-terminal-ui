@@ -8,6 +8,7 @@ import type {
   PaneHandle,
   PaneLayoutOwnerRegistration,
   PaneSide,
+  SettingsMenuApi,
   TerminalContext,
   TerminalFeature,
   Unsubscribe,
@@ -115,6 +116,7 @@ import {
   paintStatusDot,
   pick,
   pointerDragActivation,
+  settingsButtonHTML,
   splitButtonHTML,
   switchButtonHTML,
   viewportBox,
@@ -199,6 +201,8 @@ export interface TabsOptions {
    *  and a missing one is a blank tab icon. Safari ignores later icon changes; the
    *  title count is not gated on this, so nothing is lost there. */
   attentionIcons?: boolean;
+  /** The settingsMenu feature value: both bars then end with a button that opens it. */
+  settings?: TerminalFeature<SettingsMenuApi>;
 }
 
 /** The layout read, the session list and session creation can be TEMPORARILY
@@ -640,6 +644,18 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         splitButtons.push(btn);
         return btn;
       }
+      function makeSettingsButton(cls: string): HTMLElement[] {
+        const menu = opts.settings;
+        if (menu === undefined) {
+          return [];
+        }
+        const btn = fromHTML(doc, settingsButtonHTML(cls));
+        ctx.defer(holdFocusOnPress(btn));
+        btn.addEventListener("click", () => {
+          ctx.use(menu)?.open();
+        });
+        return [btn];
+      }
       function rowFitsSplit(): boolean {
         return ctx.shell.root.clientWidth >= MIN_SPLIT_AREA_PX;
       }
@@ -690,7 +706,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         bar.appendChild(deskSplit);
       }
       const deskKb = makeKbButton("wt-tab-kb wt-btn");
-      bar.appendChild(deskKb);
+      bar.append(deskKb, ...makeSettingsButton("wt-tab-settings wt-btn"));
       // A vertical wheel over the strip scrolls the tab list horizontally, the
       // affordance browser tab bars train. Non-passive because a translated tick
       // must preventDefault so an embedding page does not also scroll.
@@ -773,7 +789,13 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       const swSwitch = makeSwitchButton();
       const swSwitchDot = pick(swSwitch, ".wt-switcher-switch-dot");
       const swNew = makeNewButton("wt-switcher-new wt-btn wt-switcher-new-btn");
-      swBar.append(swKb, ...(swSplit === null ? [] : [swSplit]), swSwitch, swNew);
+      swBar.append(
+        swKb,
+        ...(swSplit === null ? [] : [swSplit]),
+        swSwitch,
+        swNew,
+        ...makeSettingsButton("wt-switcher-settings wt-btn"),
+      );
       let warnedSeen = false;
       // Painted only by the commit, from layoutFor's indicators.
       const attention = ctx.shell.attention({ icons: opts.attentionIcons === true });

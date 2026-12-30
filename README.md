@@ -106,6 +106,7 @@ Scrollback persistence is off by default, because turning it on writes terminal 
 - [Setting up the host page](docs/host-page.md) covers the CSS, fonts, import map, presets and loading overlay.
 - [Options and the terminal handle](docs/configuration.md) lists every option and the theme tokens.
 - [Tabs, activity dots and notifications](docs/tabs.md) describes what the tabbed presets show.
+- [The settings menu](docs/settings-menu.md) covers the button in the tab bar, the text size and sections of your own.
 - [Terminals in your app's own API](docs/server-api.md) covers the `server` option.
 - [Split view](docs/split-view.md) covers two panes side by side.
 - [Keeping scrollback across a reload](docs/scrollback-persistence.md) covers the `persistScrollback` option.
