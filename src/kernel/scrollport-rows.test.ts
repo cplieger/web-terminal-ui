@@ -3,10 +3,11 @@
 // viewport. Following the output, the scrollport shows whole rows: a box whose
 // height is not a whole number of 17px rows leaves no partial history row at its
 // top edge, and the 4px band above the first row stays.
-import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { LineStore } from "@cplieger/web-terminal-engine";
 import { mountTerminal } from "../test-helpers/mount.js";
 import { shortenSettle, shortSettled } from "../test-helpers/delays.js";
+import { fakeServer, mountTabbed, rootIn } from "../features/tabs/test-helpers/split.js";
 import { TEXT_SIZES } from "./text-size.js";
 import type { TerminalContext, TerminalFeature, TerminalHandle } from "./types.js";
 import { shippedBundle } from "../test-helpers/stylesheet.js";
@@ -196,6 +197,35 @@ describe("the scrollport a box of any height shows", () => {
     await frame();
 
     expect(wide()).toBeCloseTo(2 * ctx.render.cellSize().width, 0);
+  });
+
+  it("draws whole letters in a half that was closed when the size was chosen", async () => {
+    const server = fakeServer();
+    vi.stubGlobal("fetch", server.fetch);
+    const root = rootIn(1200);
+    try {
+      const { term, ctx } = await mountTabbed(root, server);
+      term.split?.open();
+      term.split?.close();
+      term.setTextSize(28);
+      term.split?.open();
+      const half = ctx.shell.pane("right");
+      half?.render.bind(lines(3));
+      await frame();
+      await frame();
+
+      const text = root.querySelector(".wt-side-right .term-row span");
+      expect(text?.textContent).toBe("line-0");
+      expect(half?.render.cellSize().width).toBeGreaterThan(14);
+      expect(text?.getBoundingClientRect().width).toBeCloseTo(
+        6 * (half?.render.cellSize().width ?? 0),
+        0,
+      );
+      term.destroy();
+    } finally {
+      root.remove();
+      vi.unstubAllGlobals();
+    }
   });
 
   it.each([

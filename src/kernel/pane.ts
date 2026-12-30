@@ -1759,6 +1759,10 @@ function buildPaneInto(
     },
     setHidden(value) {
       hidden = value;
+      if (!value && !destroyed) {
+        // Without a layout no letter has a width: a size chosen meanwhile is measured now.
+        engine.renderer.updateFontMetrics();
+      }
     },
     setShown(value) {
       shown = value;
