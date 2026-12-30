@@ -24,8 +24,15 @@ import {
 const RESEND_FIRST_MS = 500;
 const RESEND_MAX_MS = 8000;
 
+/** How long a restoring server is left alone when it does not say itself. */
+const RESTORING_MS = 1000;
+const CREATE = "create";
+
 /** A sound heard late is wrong: a page that slept plays none from before. */
 const SOUND_LATE_MS = 10_000;
+
+/** The line of the moves, which no terminal's id can be. */
+const MOVES = "";
 
 /** What this page's words for a refusal are kept under. */
 const CODES: ReadonlyMap<string | undefined, SessionErrorCode> = new Map([
@@ -54,8 +61,10 @@ export interface Saying {
 interface LiveHandlers {
   /** The list as it is now. */
   list(rows: readonly StatusRecord[]): void;
+  /** The list that was just told could not be read for a while. */
+  back(): void;
   said(m: Saying): void;
-  /** Somebody waits for a list that is not there yet: the saved terminals come back. */
+  /** The list is not there yet: the saved terminals come back. */
   restoring(): void;
 }
 
@@ -87,8 +96,12 @@ export function createLiveTerminals(
   let sayings: typeof shown;
   let last: Rows = [];
   let restoring = false;
+  let failed = false;
   let refusal: number | undefined;
   const whole: (() => void)[] = [];
+  // The id of a terminal that was asked for and that neither an answer nor a list has
+  // confirmed: asking again with it cannot open a second one.
+  let wanted: string | undefined;
   const own = new Set<Own>();
   // Those answered before the read under way began: that read has them.
   let readBack: readonly Own[] = [];
@@ -111,15 +124,23 @@ export function createLiveTerminals(
   }
   function drawList(data: TerminalRows): void {
     refusal = undefined;
-    restoring = data.restoring;
-    if (restoring) {
-      return; // what is shown stays until the list is there
+    if (data.restoring) {
+      // What is shown stays until the list is there.
+      if (!restoring) {
+        restoring = true;
+        on?.restoring();
+      }
+      return;
     }
+    restoring = false;
     const before = view();
     for (const o of readBack) {
       own.delete(o);
     }
     last = data.terminals.map(recordOf);
+    if (last.some((r) => r.id === wanted)) {
+      wanted = undefined;
+    }
     const now = new Set(view().map((r) => r.id));
     for (const { id } of before) {
       if (!now.has(id)) {
@@ -127,6 +148,10 @@ export function createLiveTerminals(
       }
     }
     tell();
+    if (failed) {
+      failed = false;
+      on?.back();
+    }
     settled();
   }
   function noteClosed(id: string): void {
@@ -175,22 +200,25 @@ export function createLiveTerminals(
     }
   }
 
-  async function send<T>(
-    operation: string,
-    call: () => Promise<ServerAnswer<T>>,
-    again = true,
-  ): Promise<T> {
-    const began = win.Date.now();
+  async function send<T>(operation: string, call: () => Promise<ServerAnswer<T>>): Promise<T> {
+    let began = win.Date.now();
     for (let pause = RESEND_FIRST_MS; ; pause *= 2) {
       const a = await call();
       if (a.ok) {
         return a.data;
       }
+      if (a.code === "terminals_restoring" && operation !== CREATE && !signal.aborted) {
+        // The server takes it once its saved terminals are back. Who creates one is told to wait.
+        await wait(win, a.retryAfterMs ?? RESTORING_MS, signal);
+        began = win.Date.now();
+        pause = RESEND_FIRST_MS / 2;
+        continue;
+      }
       const lost =
         a.code === undefined &&
         (a.status >= 500 ||
           (a.status === 0 && a.failure !== "invalid" && a.failure !== "cancelled"));
-      if (!lost || !again || signal.aborted || win.Date.now() + pause - began > RESEND_MAX_MS) {
+      if (!lost || signal.aborted || win.Date.now() + pause - began > RESEND_MAX_MS) {
         throw a.status === 0
           ? new Error(`web-terminal-ui: session ${operation} got no answer`)
           : new SessionAPIError(operation, a.status, a.retryAfterMs, CODES.get(a.code));
@@ -200,14 +228,14 @@ export function createLiveTerminals(
   }
 
   // One change of a terminal is on its way at a time, so an older name never arrives after
-  // a newer one.
+  // a newer one. All moves share one line, since each depends on where the others stand.
   const lines = new Map<string, Promise<unknown>>();
-  function inLine<T>(id: string, f: () => Promise<T>): Promise<T> {
-    const mine = (lines.get(id) ?? Promise.resolve()).then(f, f);
-    lines.set(id, mine);
+  function inLine<T>(line: string, f: () => Promise<T>): Promise<T> {
+    const mine = (lines.get(line) ?? Promise.resolve()).then(f, f);
+    lines.set(line, mine);
     const done = (): void => {
-      if (lines.get(id) === mine) {
-        lines.delete(id);
+      if (lines.get(line) === mine) {
+        lines.delete(line);
       }
     };
     mine.then(done, done);
@@ -217,14 +245,14 @@ export function createLiveTerminals(
   /** Asks for a change that is shown at once, until a read has it or the server refuses. */
   async function change(
     operation: string,
-    id: string,
+    line: string,
     call: () => Promise<ServerAnswer<unknown>>,
     onRows: Own["on"],
   ): Promise<void> {
     const mine: Own = { on: onRows, answered: false };
     own.add(mine);
     try {
-      await inLine(id, () => send(operation, call));
+      await inLine(line, () => send(operation, call));
       mine.answered = true;
     } catch (err) {
       if (err instanceof SessionAPIError && err.code === "session_close_unsaved") {
@@ -239,15 +267,10 @@ export function createLiveTerminals(
     }
   }
 
-  // The id of a terminal that was asked for and never confirmed: asking again with it
-  // cannot open a second one.
-  let wanted: string | undefined;
-
   const api: SessionAPI = {
     async complete() {
       await fresh();
       if (restoring) {
-        on?.restoring();
         await new Promise<void>((resolve) => {
           whole.push(resolve);
         });
@@ -262,25 +285,32 @@ export function createLiveTerminals(
       return view();
     },
     async create(ifNone = false) {
-      if (wanted === undefined || last.some((r) => r.id === wanted)) {
-        wanted = newId(win);
-      }
-      const id = wanted;
+      const askedBefore = wanted !== undefined;
+      const id = (wanted ??= newId(win));
       creating += 1;
       let got: string;
       let here: boolean;
       try {
-        ({ id: got } = await send("create", () =>
+        ({ id: got } = await send(CREATE, () =>
           calls.terminalsCreate({ body: ifNone ? { id, if_none: true } : { id } }),
         ));
         here = !closed.has(got);
+      } catch (err) {
+        // It was opened after all, and somebody has closed it since.
+        if (err instanceof SessionAPIError && err.code === "session_unknown") {
+          forget(id);
+          if (askedBefore) {
+            return await api.create(ifNone);
+          }
+        }
+        throw err;
       } finally {
         creating -= 1;
         if (creating === 0) {
           closed.clear();
         }
       }
-      wanted = undefined;
+      forget(id);
       const row: SessionInfo = {
         id: got,
         title: "",
@@ -312,31 +342,27 @@ export function createLiveTerminals(
     },
     setPinnedTitle: rename,
     clearPinnedTitle: (id) => rename(id, ""),
-    async setOrder(ids) {
-      const move = moveBetween(
-        view().map((r) => r.id),
-        ids,
-      );
-      if (move === null) {
-        return;
-      }
-      const { id, before } = move;
-      await change(
+    setOrder(ids, id) {
+      const before = ids[ids.indexOf(id) + 1];
+      return change(
         "set order",
-        id,
+        MOVES,
         () => calls.terminalsMove({ id, body: before === undefined ? {} : { before } }),
         (rows) => moved(rows, id, before),
       );
     },
     async markSeen(id, seq) {
       const program = last.find((r) => r.id === id)?.program ?? "";
-      await send(
-        "mark seen",
-        () => calls.terminalsSeen({ id, body: { program, status_seq: seq } }, { keepalive: true }),
-        false,
+      await send("mark seen", () =>
+        calls.terminalsSeen({ id, body: { program, status_seq: seq } }, { keepalive: true }),
       );
     },
   };
+  function forget(id: string): void {
+    if (wanted === id) {
+      wanted = undefined;
+    }
+  }
   function rename(id: string, name: string): Promise<void> {
     return change(
       "set pinned title",
@@ -360,9 +386,15 @@ export function createLiveTerminals(
           const after = [...own].filter((x) => x.answered);
           const a = await calls.terminalsAll(o);
           readBack = after;
-          if (!a.ok) {
-            refusal = a.status;
+          if (a.ok) {
+            return a;
           }
+          failed = true;
+          if (a.code === undefined) {
+            // No answer, or one of a proxy while the server is away: it takes nothing back.
+            return { ok: false, status: 0 };
+          }
+          refusal = a.status;
           return a;
         },
         draw: drawList,
@@ -407,24 +439,6 @@ function recordOf(t: TerminalRows["terminals"][number]): StatusRecord {
     activity: t.activity ?? "",
     activityCount: t.activity_count,
   };
-}
-
-/** Which one terminal went where, null when none did: `from` with that one moved is `to`. */
-export function moveBetween(
-  from: readonly string[],
-  to: readonly string[],
-): { readonly id: string; readonly before: string | undefined } | null {
-  const old = from.filter((id) => to.includes(id));
-  const at = to.findIndex((id, i) => id !== old[i]);
-  for (const id of at < 0 ? [] : [to[at], old[at]]) {
-    if (id !== undefined) {
-      const rest = to.filter((x) => x !== id);
-      if (old.filter((x) => x !== id).every((x, i) => x === rest[i])) {
-        return { id, before: to[to.indexOf(id) + 1] };
-      }
-    }
-  }
-  return null;
 }
 
 function moved(rows: Rows, id: string, before: string | undefined): Rows {

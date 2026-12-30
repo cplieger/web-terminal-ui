@@ -21,7 +21,7 @@ export interface Line {
   /** Asked for each call, by the name of its row. */
   fate: (row: string) => Fate;
   /** How long a call waits before the server has it, and its answer before the page has. */
-  delay: () => number;
+  delay: (row: string) => number;
 }
 
 export interface TerminalsServer {
@@ -139,13 +139,13 @@ export function createTerminalsServer(): TerminalsServer {
   function callsOver(line: Line): TerminalCalls {
     const send = async <T>(row: string, f: () => ServerAnswer<T>): Promise<ServerAnswer<T>> => {
       const fate = line.fate(row);
-      await sleep(line.delay());
+      await sleep(line.delay(row));
       if (fate === "unsent") {
         return lost;
       }
       s.calls.push(row);
       const answer = f();
-      await sleep(line.delay());
+      await sleep(line.delay(row));
       return fate === "unanswered" ? lost : answer;
     };
     const ok = <T>(data: T): ServerAnswer<T> => ({
@@ -169,7 +169,6 @@ export function createTerminalsServer(): TerminalsServer {
       terminalsAll: () =>
         send("all", () =>
           ok({
-            not_ready: s.notReady,
             restoring: s.restoring,
             terminals: s.restoring ? [] : s.rows.map((r) => ({ ...r })),
           }),
@@ -208,6 +207,9 @@ export function createTerminalsServer(): TerminalsServer {
       terminalsMove: ({ id, body: { before } }) =>
         send("move", () => {
           const r = find(id);
+          if (s.restoring) {
+            return refuse(503, "terminals_restoring");
+          }
           if (r === undefined) {
             return refuse(404, "terminal_unknown");
           }
@@ -257,6 +259,9 @@ export function createTerminalsServer(): TerminalsServer {
             if (a.ok) {
               drawn = Number(a.headers.get("List-Version"));
               list.draw(a.data);
+            } else if ([401, 403, 404, 410].includes(a.status)) {
+              drawn = version; // refused, until the server has another version
+              list.clear();
             } else {
               drawn = -1; // read again until one succeeds
               await sleep(100);

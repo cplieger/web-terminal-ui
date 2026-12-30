@@ -86,6 +86,39 @@ describe("a page over a server with its own API", () => {
     expect(server.calls).not.toContain("create");
   });
 
+  it("waits for the list when its first reads get no answer, and opens where it was", async () => {
+    server.add("one");
+    server.add("two");
+    localStorage.setItem(
+      "wt-arrangement:terminals",
+      JSON.stringify({
+        version: 1,
+        open: false,
+        left: "two",
+        right: null,
+        handle: 0.5,
+        selected: "left",
+      }),
+    );
+    let reads = 0;
+    const { surfaces, ctx } = await open({
+      fate: (row) => (row === "all" && ++reads < 6 ? "unsent" : "ok"),
+    });
+    await until(() => shown(ctx(), "left") !== null, 400);
+    expect(shown(ctx(), "left")).toBe("two");
+    expect(surfaces.toastMessages()).toEqual([]);
+  });
+
+  it("does not count what was read of a program for the one that runs after a restart", async () => {
+    server.add("one", { status: "done", status_seq: 40 });
+    const { ctx } = await open({ delay: (row) => (row === "seen" ? 40 : 0) });
+    await until(() => shown(ctx(), "left") === "one");
+    server.restart({ keep: true });
+    server.change("one", { status: "done", status_seq: 1 });
+    await until(() => server.rows[0]?.seen_seq === 1, 400);
+    expect(server.rows[0]?.seen_seq).toBe(1);
+  });
+
   it("finds its tab again by the id when the short name has gone to another", async () => {
     server.add("one", { alias: "first" });
     server.add("two", { alias: "second" });

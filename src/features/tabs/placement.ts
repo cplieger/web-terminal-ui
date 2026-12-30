@@ -715,7 +715,8 @@ export function syncBegan(m: TabsModel): TabsModel {
   return finish(d);
 }
 
-/** The stream open's list answered, failed or was coalesced; once per syncBegan. */
+/** The stream open's list answered, failed or was coalesced; once per syncBegan. A server
+ *  with a list alone has no stream, and says here that its list can be read again. */
 export function syncEnded(m: TabsModel): TabsModel {
   const d = draft(m);
   d.holds.sync = Math.max(0, d.holds.sync - 1);

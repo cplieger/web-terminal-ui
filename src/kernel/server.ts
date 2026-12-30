@@ -22,7 +22,6 @@ interface TerminalRow {
 
 /** What `terminals.all` answers, in the order each page shows. */
 export interface TerminalRows {
-  readonly not_ready: string;
   readonly terminals: readonly TerminalRow[];
   /** Saved terminals come back, so the list is not there yet. */
   readonly restoring: boolean;
@@ -101,10 +100,6 @@ export interface ServerLists {
     readonly read: (o: { readonly signal: AbortSignal }) => Promise<ServerAnswer<T>>;
     readonly draw: (data: T) => void;
     readonly clear: () => void;
-    readonly onState?: (s: {
-      readonly is: "current" | "behind" | "refused";
-      readonly since: number;
-    }) => void;
   }): {
     now(): Promise<
       { readonly ok: true } | { readonly ok: false; readonly why: "refused" | "failed" | "stopped" }

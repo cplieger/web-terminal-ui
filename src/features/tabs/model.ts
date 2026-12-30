@@ -431,12 +431,13 @@ export interface SessionAPI {
   setPinnedTitle(id: string, title: string): Promise<void>;
   /** Remove a session's pinned name. Throws on failure, as setPinnedTitle does. */
   clearPinnedTitle(id: string): Promise<void>;
-  /** Replace the display order every viewer of this server shares. THROWS on
+  /** Replace the display order every viewer of this server shares, `moved` being the one
+   *  that a person moved. THROWS on
    *  failure, and the code is the point: `session_order_stale`, or a 409 without
    *  an engine code, means the caller's session set is stale, answered by
    *  re-listing and sending again, not by telling the user. A server before the
    *  route answers 404. */
-  setOrder(ids: readonly string[]): Promise<void>;
+  setOrder(ids: readonly string[], moved: string): Promise<void>;
   /** Resolves once the server's set of sessions is complete, and throws while it is
    *  not. The layout route is the one that says so: an engine that restores saved
    *  sessions refuses it until the last one is back, while its list already answers.

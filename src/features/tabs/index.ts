@@ -879,11 +879,19 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // The ack effect: the commit already dispatched ackSent, so the answer only
       // settles or fails the floor.
       function sendAck(id: string, seq: number): void {
+        // The numbers of another run of the program have nothing to do with this one's.
+        const run = factOf(id)?.program;
+        const sameRun = (): boolean => factOf(id)?.program === run;
         api.markSeen(id, seq).then(
           () => {
-            serverInput((m) => ackSettled(m, id, seq));
+            if (sameRun()) {
+              serverInput((m) => ackSettled(m, id, seq));
+            }
           },
           (err: unknown) => {
+            if (!sameRun()) {
+              return;
+            }
             const notFound = refusedWith(err, "session_unknown", 404);
             if (!notFound && !warnedSeen && !tornDown()) {
               warnedSeen = true;
@@ -2410,7 +2418,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         clearDragGhost();
       }
 
-      function syncOrderFromDom(): void {
+      function syncOrderFromDom(moved: HTMLElement): void {
         const ids: string[] = [];
         for (const el of scroller.querySelectorAll<HTMLElement>(".wt-tab")) {
           const t = tabList.find((x) => x.el === el);
@@ -2418,7 +2426,10 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             ids.push(t.id);
           }
         }
-        publishOrder(ids);
+        const id = tabList.find((x) => x.el === moved)?.id;
+        if (id !== undefined) {
+          publishOrder(ids, id);
+        }
       }
 
       // The write half of tab-order sync, called only from the paths that COMMIT
@@ -2428,12 +2439,12 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // asked for after the refusal and the server's word shows: one already on its way
       // is older than the stream's word, which the move wrote over. `session_order_stale`, or a 409
       // without an engine code, only means that this client's list was stale: no toast.
-      function publishOrder(ids: readonly string[]): void {
+      function publishOrder(ids: readonly string[], moved: string): void {
         userInput((m) => reorder(m, ids));
         if (!started) {
           return;
         }
-        void api.setOrder([...ids]).catch((err: unknown) => {
+        void api.setOrder([...ids], moved).catch((err: unknown) => {
           if (tornDown()) {
             return;
           }
@@ -2501,7 +2512,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           return;
         }
         ids.splice(to, 0, moved);
-        publishOrder(ids);
+        publishOrder(ids, moved);
         ctx.announce(`Moved ${tab.display} to position ${String(to + 1)}`);
       }
 
@@ -3284,6 +3295,10 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           list(rows) {
             serverInput((m) => setList(m, rows, win.Date.now()));
           },
+          back() {
+            attention.resync();
+            serverInput(syncEnded);
+          },
           said(m) {
             notify(m, "", m.statusSeq);
             if (model.sessions.has(m.id)) {
@@ -3370,7 +3385,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         commitSlot(dropTargetBefore(clientX));
         // The drop ends the preview, so the strip takes the order it commits.
         update((m) => dragChanged(m, false));
-        syncOrderFromDom();
+        syncOrderFromDom(moved);
         announceMoved(moved);
       }
       // The strip is docked at the viewport EDGE, so a pointer can leave it by
