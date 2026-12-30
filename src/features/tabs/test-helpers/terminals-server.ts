@@ -24,7 +24,7 @@ export interface Line {
   delay: (row: string) => number;
 }
 
-export interface TerminalsServer {
+interface TerminalsServer {
   readonly rows: Mutable<Row>[];
   /** Every id that was ever closed. */
   readonly closed: Set<string>;
