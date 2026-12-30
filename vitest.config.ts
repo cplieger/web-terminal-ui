@@ -12,6 +12,9 @@ import type { BrowserCommand } from "vitest/node";
 // snapshots cost time on every browser test and CI has nowhere to publish them.
 const traceView = process.env["VITEST_TRACE"] === "1";
 
+// A test may wait for Safari's history limit (src/test-helpers/history-room.ts).
+const HISTORY_WAIT_MS = 15_000;
+
 const launchOptions = {
   channel: "chromium",
   // Chromium delivers animation frames at ~60Hz, so each frame a test awaits
@@ -77,8 +80,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "browser",
-          // A test may wait for Safari's history limit (src/test-helpers/history-room.ts).
-          hookTimeout: 15_000,
+          hookTimeout: HISTORY_WAIT_MS,
           include: ["src/**/*.test.ts"],
           exclude: [
             "src/**/*.node.test.ts",
@@ -104,12 +106,18 @@ export default defineConfig({
         extends: true,
         test: {
           name: "browser-touch",
+          hookTimeout: HISTORY_WAIT_MS,
           include: ["src/**/*.touch.test.ts"],
           exclude: ["node_modules/**", "**/.stryker-tmp/**"],
           browser: {
             ...browserCommon,
-            provider: playwright({ launchOptions, contextOptions: { hasTouch: true } }),
-            instances: [{ browser: "chromium" }],
+            instances: browsers.map((browser) => ({
+              browser,
+              provider: playwright({
+                launchOptions: browser === "chromium" ? launchOptions : {},
+                contextOptions: { hasTouch: true },
+              }),
+            })),
           },
         },
       },

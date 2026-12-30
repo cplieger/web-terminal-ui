@@ -15,6 +15,7 @@ import {
   type FakeSessionServer,
 } from "./test-helpers/split.js";
 import { pick } from "./strip.js";
+import { fingerAt, touchEvent } from "../../test-helpers/touch-event.js";
 
 const fake = await vi.hoisted(async () => {
   const { createEngineFake } = await import("../../test-helpers/fake-engine.js");
@@ -325,8 +326,8 @@ describe("a touch press on a strip chip", () => {
     const chip = chipOf(root, "two");
     const at = centre(chip);
     const touchmove = (): TouchEvent => {
-      const touch = new Touch({ identifier: FINGER, target: chip, clientX: at.x, clientY: at.y });
-      const e = new TouchEvent("touchmove", {
+      const touch = fingerAt({ identifier: FINGER, target: chip, clientX: at.x, clientY: at.y });
+      const e = touchEvent("touchmove", {
         bubbles: true,
         cancelable: true,
         touches: [touch],
@@ -820,8 +821,8 @@ describe("a tab closed during a touch drag", () => {
     const at = centre(chip);
 
     const closing = api.close("s1");
-    const touch = new Touch({ identifier: FINGER, target: chip, clientX: at.x, clientY: at.y });
-    const e = new TouchEvent("touchmove", {
+    const touch = fingerAt({ identifier: FINGER, target: chip, clientX: at.x, clientY: at.y });
+    const e = touchEvent("touchmove", {
       bubbles: true,
       cancelable: true,
       touches: [touch],

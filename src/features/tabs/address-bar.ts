@@ -30,9 +30,11 @@ export interface AddressBar {
 // from a fragment someone typed (whose entry carries no state).
 const ENTRY_MARK = "wtTabs";
 
-/** Safari throws after 100 entries in 10 seconds, which a held arrow key on the tabs
- *  reaches. The address is written again this much later. */
+/** Safari throws after 100 writes in 10 seconds and Chromium drops what comes after 200,
+ *  which a held arrow key on the tabs reaches. The address is written again this much
+ *  later, for as long as that lasts. */
 const REFUSED_RETRY_MS = 2000;
+const REFUSED_RETRIES = 6;
 
 function isMarked(state: unknown): boolean {
   return typeof state === "object" && state !== null && Object.hasOwn(state, ENTRY_MARK);
@@ -46,6 +48,7 @@ export function createAddressBar(win: Window, opts: AddressBarOptions): AddressB
   let applying = 0;
   let pending: "push" | "replace" | null = null;
   let timer: number | null = null;
+  let refused = 0;
   // The fragment last applied or written. popstate and hashchange both fire for
   // one fragment navigation, and the second must not apply it again.
   let known = win.location.hash;
@@ -80,8 +83,17 @@ export function createAddressBar(win: Window, opts: AddressBarOptions): AddressB
         win.history.replaceState({ ...state, [ENTRY_MARK]: 1 }, "", url);
       }
     } catch {
-      later(mode, REFUSED_RETRY_MS);
+      /* judged by the address below */
     }
+    if (win.location.hash !== url.hash) {
+      // The page shows it already, so a step back from here is a navigation.
+      known = target;
+      if (refused++ < REFUSED_RETRIES) {
+        later(mode, REFUSED_RETRY_MS);
+      }
+      return;
+    }
+    refused = 0;
     known = win.location.hash;
   }
 
@@ -113,7 +125,9 @@ export function createAddressBar(win: Window, opts: AddressBarOptions): AddressB
     } finally {
       applying--;
     }
-    write("replace");
+    if (!disposed) {
+      write("replace");
+    }
   }
 
   return {
