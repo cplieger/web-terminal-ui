@@ -5,11 +5,15 @@
 // vacuously in Node too, so it stays in the browser and removes it at the site.
 import { playwright } from "@vitest/browser-playwright";
 import { defineConfig } from "vitest/config";
+import type { BrowserCommand } from "vitest/node";
 
 // VITEST_TRACE=1 turns on trace view and the html reporter together, so one
 // variable yields an openable report (.vitest/index.html). Off by default: the
 // snapshots cost time on every browser test and CI has nowhere to publish them.
 const traceView = process.env["VITEST_TRACE"] === "1";
+
+// A test may wait for Safari's history limit (src/test-helpers/safari.ts).
+const HISTORY_WAIT_MS = 15_000;
 
 const launchOptions = {
   channel: "chromium",
@@ -17,7 +21,30 @@ const launchOptions = {
   // costs it ~16.7ms; this removes the cap.
   args: ["--disable-frame-rate-limit"],
 };
+// CI names the engines (package.json, "cplieger"); without it a run is Chromium's.
+const browsers = (process.env["CPLIEGER_BROWSERS"] ?? "chromium").split(",") as (
+  "chromium" | "firefox" | "webkit"
+)[];
+/** Moves the mouse to `at`, in the test frame's coordinates. */
+const move: BrowserCommand<[at: { x: number; y: number }]> = async (ctx, at) => {
+  const frame = await (await (await ctx.frame()).frameElement()).boundingBox();
+  if (frame === null) {
+    throw new Error("the test frame has no box");
+  }
+  await ctx.page.mouse.move(frame.x + at.x, frame.y + at.y);
+};
+/** Presses or releases the main mouse button where the mouse is. */
+const press: BrowserCommand<[state: "down" | "up"]> = async (ctx, state) => {
+  await ctx.page.mouse[state]();
+};
+const gc: BrowserCommand<[]> = async (ctx) => {
+  await ctx.page.requestGC();
+};
+const reducedMotion: BrowserCommand<[on: boolean]> = async (ctx, on) => {
+  await ctx.page.emulateMedia({ reducedMotion: on ? "reduce" : null });
+};
 const browserCommon = {
+  commands: { move, press, gc, reducedMotion },
   enabled: true,
   headless: true,
   traceView,
@@ -53,6 +80,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "browser",
+          hookTimeout: HISTORY_WAIT_MS,
           include: ["src/**/*.test.ts"],
           exclude: [
             "src/**/*.node.test.ts",
@@ -62,8 +90,10 @@ export default defineConfig({
           ],
           browser: {
             ...browserCommon,
-            provider: playwright({ launchOptions }),
-            instances: [{ browser: "chromium" }],
+            instances: browsers.map((browser) => ({
+              browser,
+              provider: playwright({ launchOptions: browser === "chromium" ? launchOptions : {} }),
+            })),
           },
         },
       },
@@ -76,12 +106,18 @@ export default defineConfig({
         extends: true,
         test: {
           name: "browser-touch",
+          hookTimeout: HISTORY_WAIT_MS,
           include: ["src/**/*.touch.test.ts"],
           exclude: ["node_modules/**", "**/.stryker-tmp/**"],
           browser: {
             ...browserCommon,
-            provider: playwright({ launchOptions, contextOptions: { hasTouch: true } }),
-            instances: [{ browser: "chromium" }],
+            instances: browsers.map((browser) => ({
+              browser,
+              provider: playwright({
+                launchOptions: browser === "chromium" ? launchOptions : {},
+                contextOptions: { hasTouch: true },
+              }),
+            })),
           },
         },
       },

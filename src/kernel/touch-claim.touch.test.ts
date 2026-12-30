@@ -8,6 +8,7 @@ import type * as Engine from "@cplieger/web-terminal-engine";
 import { mountTerminal } from "../test-helpers/mount.js";
 import { contextMenu } from "../features/context-menu.js";
 import type { TerminalContext, TerminalFeature } from "./types.js";
+import { fingerAt, touchEvent } from "../test-helpers/touch-event.js";
 
 const fake = await vi.hoisted(async () => {
   const { createEngineFake } = await import("../test-helpers/fake-engine.js");
@@ -100,9 +101,9 @@ function pointer(type: string, target: Element, y: number, t: number): void {
 }
 
 function touch(type: string, target: Element, y: number, t: number, down: boolean): TouchEvent {
-  const tp = new Touch({ identifier: 1, target, clientX: X, clientY: y });
+  const tp = fingerAt({ identifier: 1, target, clientX: X, clientY: y });
   const ev = stamp(
-    new TouchEvent(type, {
+    touchEvent(type, {
       bubbles: true,
       cancelable: true,
       composed: true,
@@ -251,10 +252,10 @@ describe("a touch the terminal took under mouse tracking", () => {
     fake.engine().mouse.disarmGesture();
     pointer("pointerup", link, Y, t + 40);
     // The browser would not let this end be cancelled, so its mouse events follow.
-    const tp = new Touch({ identifier: 1, target: link, clientX: X, clientY: Y });
+    const tp = fingerAt({ identifier: 1, target: link, clientX: X, clientY: Y });
     link.dispatchEvent(
       stamp(
-        new TouchEvent("touchend", { bubbles: true, cancelable: false, changedTouches: [tp] }),
+        touchEvent("touchend", { bubbles: true, cancelable: false, changedTouches: [tp] }),
         t + 40,
       ),
     );
@@ -329,9 +330,9 @@ describe("a touch the session switch interrupted", () => {
     let cancelled = touch("touchstart", target, Y, t, true).defaultPrevented;
     fake.engine().mouse.disarmGesture();
     pointer("pointerup", target, Y, t + held);
-    const tp = new Touch({ identifier: 1, target, clientX: X, clientY: Y });
+    const tp = fingerAt({ identifier: 1, target, clientX: X, clientY: Y });
     const end = stamp(
-      new TouchEvent("touchend", {
+      touchEvent("touchend", {
         bubbles: true,
         cancelable: endCancelable,
         changedTouches: [tp],
@@ -387,10 +388,10 @@ describe("a touch the session switch interrupted", () => {
     pointer("pointerdown", m.row, Y, t);
     touch("touchstart", m.row, Y, t, true);
     pointer("pointerup", m.row, Y, t + 600);
-    const tp = new Touch({ identifier: 1, target: m.row, clientX: X, clientY: Y });
+    const tp = fingerAt({ identifier: 1, target: m.row, clientX: X, clientY: Y });
     m.row.dispatchEvent(
       stamp(
-        new TouchEvent("touchend", { bubbles: true, cancelable: false, changedTouches: [tp] }),
+        touchEvent("touchend", { bubbles: true, cancelable: false, changedTouches: [tp] }),
         t + 600,
       ),
     );
@@ -416,8 +417,8 @@ describe("a touch the session switch interrupted", () => {
       "touchend",
       (e) => {
         answers.push(shellCtx.ctx?.touchOwned?.(e) ?? false);
-        const tp = new Touch({ identifier: 1, target: outside, clientX: X, clientY: Y });
-        const elsewhere = new TouchEvent("touchend", { changedTouches: [tp] });
+        const tp = fingerAt({ identifier: 1, target: outside, clientX: X, clientY: Y });
+        const elsewhere = touchEvent("touchend", { changedTouches: [tp] });
         outside.dispatchEvent(elsewhere);
         answers.push(shellCtx.ctx?.touchOwned?.(elsewhere) ?? false);
       },
@@ -479,13 +480,14 @@ describe("with a hardware keyboard seen", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(fake.connection.setClientFocus.mock.calls).toEqual([[false]]);
     const atReport = reports().length;
-    await nextFrame();
-    await nextFrame();
-    expect(
+    const scrolls = (): boolean =>
       reports()
         .slice(atReport)
-        .some((r) => r.startsWith(`${ESC}[<65;`)),
-    ).toBe(true);
+        .some((r) => r.startsWith(`${ESC}[<65;`));
+    for (let i = 0; i < 20 && !scrolls(); i++) {
+      await nextFrame();
+    }
+    expect(scrolls()).toBe(true);
   });
 
   it("a flick whose press lets go of focus stops when another control then takes focus", async () => {

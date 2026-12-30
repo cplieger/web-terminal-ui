@@ -2198,8 +2198,8 @@ describe("type-to-focus: a mouse selection must not swallow the next keystroke",
     const root = await armed();
     typeOnDocument({ key: "PageUp", shiftKey: true });
     expect(fake.scroll.scrollByPage.mock.calls).toEqual([[-1]]);
-    selectInOutput(root);
     ta(root).blur();
+    selectInOutput(root);
     typeOnDocument({ key: "PageDown", shiftKey: true });
     expect(fake.scroll.scrollByPage.mock.calls).toEqual([[-1], [1]]);
     expect(sentText()).toBe("");
@@ -4344,13 +4344,13 @@ describe("tap-to-focus on touch (the gesture boundary with native selection)", (
     const output = root.querySelector(".term-output");
     const text = document.createTextNode("selected output");
     output?.appendChild(text);
+    blurTerminal(root);
     const range = document.createRange();
     range.setStart(text, 0);
     range.setEnd(text, 8);
     const sel = window.getSelection();
     sel?.removeAllRanges();
     sel?.addRange(range);
-    blurTerminal(root);
 
     tapSequence(root);
 
@@ -4366,13 +4366,13 @@ describe("tap-to-focus on touch (the gesture boundary with native selection)", (
     const output = root.querySelector(".term-output");
     const text = document.createTextNode("selected output");
     output?.appendChild(text);
+    blurTerminal(root);
     const range = document.createRange();
     range.setStart(text, 0);
     range.setEnd(text, 8);
     const sel = window.getSelection();
     sel?.removeAllRanges();
     sel?.addRange(range);
-    blurTerminal(root);
 
     tapSequence(root);
 
@@ -4511,13 +4511,13 @@ describe("clicking the terminal", () => {
     }
     const text = document.createTextNode("selected output");
     output.appendChild(text);
+    blurTerminal(root);
     const range = document.createRange();
     range.setStart(text, 0);
     range.setEnd(text, 8);
     const sel = window.getSelection();
     sel?.removeAllRanges();
     sel?.addRange(range);
-    blurTerminal(root);
 
     clickOn(output);
 

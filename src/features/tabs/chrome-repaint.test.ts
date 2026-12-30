@@ -14,6 +14,7 @@ import type { ActivityMonitorApi } from "../activity-monitor.js";
 import type { MobileToolbarApi } from "../mobile-toolbar.js";
 import { engineNumbering } from "./test-helpers/sessions-server.js";
 import { nextCommit } from "./test-helpers/split.js";
+import { until } from "../../test-helpers/until.js";
 
 // A fake activityMonitor: lets a test push status events (a new title, a new
 // server `order`, a status change) into tabs without the real SSE.
@@ -170,12 +171,6 @@ afterEach(() => {
   term = undefined;
   vi.unstubAllGlobals();
 });
-
-async function until(pred: () => boolean, tries = 30): Promise<void> {
-  for (let i = 0; i < tries && !pred(); i++) {
-    await new Promise((r) => setTimeout(r, 0));
-  }
-}
 
 // A query-aware matchMedia, same reasoning as index.test.ts's: the feature asks
 // three different questions of it and a blanket answer answers the wrong one.

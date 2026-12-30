@@ -12,6 +12,7 @@ import { tabs } from "./index.js";
 import { mountTerminal } from "../../test-helpers/mount.js";
 import { recordingSurfacesFor, surfacesOf } from "../../test-helpers/surfaces.js";
 import type { TerminalHandle } from "../../kernel/types.js";
+import { until } from "../../test-helpers/until.js";
 
 let term: TerminalHandle | undefined;
 
@@ -139,12 +140,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
-
-async function until(pred: () => boolean, tries = 60): Promise<void> {
-  for (let i = 0; i < tries && !pred(); i++) {
-    await new Promise((r) => setTimeout(r, 0));
-  }
-}
 
 // Let the loop run to a standstill: enough turns for several more attempts than
 // any case here expects, so a loop that should have stopped is caught running.

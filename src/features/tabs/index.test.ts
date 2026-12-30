@@ -32,6 +32,7 @@ import {
 import { keepOnDevice, keptHere } from "./test-helpers/kept.js";
 import { engineNumbering, seenAcks } from "./test-helpers/sessions-server.js";
 import { nextCommit } from "./test-helpers/split.js";
+import { turns, until } from "../../test-helpers/until.js";
 
 // A fake activityMonitor feature: lets a test push status events into tabs
 // without the real SSE. tabs reads it via ctx.use, so passing the same feature
@@ -234,12 +235,6 @@ afterEach(() => {
   // Reset for every test, so a case that throws mid-way cannot leak "hidden".
   setVisibility("visible");
 });
-
-async function until(pred: () => boolean, tries = 20): Promise<void> {
-  for (let i = 0; i < tries && !pred(); i++) {
-    await new Promise((r) => setTimeout(r, 0));
-  }
-}
 
 // A localStorage that refuses every operation (Safari private mode, a disabled
 // third-party context). The global is replaced, not `Storage.prototype` spied
@@ -1166,7 +1161,7 @@ describe("tabs feature", () => {
       createdAt: "1",
       reportsActivity: false,
     });
-    await until(() => false, 5);
+    await turns(5);
     expect(labels()).toEqual(["refactor the auth module"]);
   });
 
@@ -4896,8 +4891,10 @@ describe("tabs: the switcher's gesture recogniser", () => {
 
     // The first move that travels far enough locks HORIZONTAL. Later travel
     // upward must not re-decide: a gesture that changed its mind halfway would
-    // open the list under the user's sideways swipe.
+    // open the list under the user's sideways swipe. Safari counts an event's time in
+    // whole milliseconds, and a flick needs some to have a speed.
     h.down(200, 300);
+    await new Promise((r) => setTimeout(r, 5));
     h.move(120, 300);
     h.move(110, 180);
     h.up(110, 180);

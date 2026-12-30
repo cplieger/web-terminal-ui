@@ -598,7 +598,7 @@ describe("scrollback persistence: the keeper composed with the real store", () =
       window,
     );
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const setItem = vi.spyOn(window.localStorage, "setItem").mockImplementation(() => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("QuotaExceededError");
     });
     const store = seeded(3, 10);

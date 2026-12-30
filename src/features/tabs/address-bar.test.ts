@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { createAddressBar, type AddressBar, type RouteOrigin } from "./address-bar.js";
 import { pushesSince } from "./test-helpers/history.js";
@@ -47,6 +47,77 @@ describe("createAddressBar", () => {
     expect(location.hash).toBe("#aaaa");
     expect(pushed()).toBe(0);
     expect(history.state).toEqual({ wtTabs: 1 });
+  });
+
+  describe("when the browser refuses one more entry", () => {
+    /** A bar that shows `#aaaa` and is refused its entry for `#bbbb`. */
+    function refusedAt(applied: [string, RouteOrigin][] = []): {
+      b: AddressBar;
+      shown: { value: string | null };
+      push: ReturnType<typeof vi.spyOn>;
+    } {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const shown = { value: "#aaaa" as string | null };
+      const b = mount(shown, applied);
+      b.start(true);
+      const push = vi.spyOn(history, "pushState").mockImplementation(() => {
+        throw new DOMException("more than 100 times per 10 seconds", "SecurityError");
+      });
+      shown.value = "#bbbb";
+      b.schedule("push");
+      vi.advanceTimersByTime(0);
+      return { b, shown, push };
+    }
+
+    it("writes what the page shows by then two seconds later, as one entry", () => {
+      const { b, shown, push } = refusedAt();
+      push.mockRestore();
+      const pushed = pushesSince();
+      shown.value = "#cccc";
+      b.schedule("replace");
+      vi.advanceTimersByTime(1999);
+      expect(location.hash).toBe("#aaaa");
+      vi.advanceTimersByTime(1);
+      expect(location.hash).toBe("#cccc");
+      expect(pushed()).toBe(1);
+    });
+
+    it("follows a step back onto the address that still stands, and writes nothing over it", () => {
+      const applied: [string, RouteOrigin][] = [];
+      const { shown, push } = refusedAt(applied);
+      push.mockRestore();
+      shown.value = "#aaaa";
+      window.dispatchEvent(new PopStateEvent("popstate"));
+      expect(applied).toEqual([["#aaaa", "history"]]);
+      vi.advanceTimersByTime(5000);
+      expect(location.hash).toBe("#aaaa");
+    });
+
+    it("sees a write that the browser dropped without a word", () => {
+      const { push } = refusedAt();
+      push.mockImplementation(() => undefined);
+      vi.advanceTimersByTime(2000);
+      expect(location.hash).toBe("#aaaa");
+      push.mockRestore();
+      vi.advanceTimersByTime(2000);
+      expect(location.hash).toBe("#bbbb");
+    });
+
+    it("gives up once the limit cannot be the reason any more", () => {
+      const { push } = refusedAt();
+      vi.advanceTimersByTime(60_000);
+      expect(push).toHaveBeenCalledTimes(7);
+    });
+
+    it("writes nothing once the bar is gone", () => {
+      const { b, push } = refusedAt();
+      b.dispose();
+      vi.advanceTimersByTime(5000);
+      expect(push).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("writes nothing before start", async () => {

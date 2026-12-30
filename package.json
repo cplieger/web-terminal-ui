@@ -34,7 +34,7 @@
     "test": "vitest --run",
     "test:watch": "vitest",
     "test:coverage": "vitest --run --coverage",
-    "test:browsers": "playwright install chromium",
+    "test:browsers": "playwright install chromium webkit",
     "test:mutation": "stryker run",
     "lint:eslint": "eslint .",
     "lint:prettier": "prettier --check .",
@@ -85,6 +85,13 @@
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "typescript-eslint": "8.77.0",
     "vitest": "5.1.2"
+  },
+  "cplieger": {
+    "browsers": [
+      "chromium",
+      "webkit"
+    ],
+    "vitestShards": 2
   },
   "publishConfig": {
     "access": "public"

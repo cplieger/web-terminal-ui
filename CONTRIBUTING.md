@@ -14,7 +14,7 @@ When your change needs an engine change that is not published yet, run `npm run 
 
 CI installs the published engine from `package-lock.json`, so such a change fails there until that engine version is released and in the lock file.
 
-Run `node scripts/verify-chip-geometry.mjs --font <path to MonaspaceNeonNF-Regular.woff2>` before you change chip-label geometry, the label font sizes, the chip's spacing or the font. CI does not run it, and the unit suite measures layout in Chromium at one viewport only.
+Run `node scripts/verify-chip-geometry.mjs --font <path to MonaspaceNeonNF-Regular.woff2>` before you change chip-label geometry, the label font sizes, the chip's spacing or the font. CI does not run it, and the unit suite measures layout at one viewport only.
 
 The script drives WebKit, Blink and Gecko, so install them once with `npx playwright install webkit chromium firefox`. It finds `playwright-core` in the sibling engine checkout, or in this repository with `PLAYWRIGHT_DIR=node_modules`.
 

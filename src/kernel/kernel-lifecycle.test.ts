@@ -1034,7 +1034,7 @@ describe("the narrow-layout driver", () => {
     vi.stubGlobal("ResizeObserver", undefined);
     try {
       await expect(mountTerminal(rootIn(), { features: () => [] })).rejects.toThrow(
-        /ResizeObserver is not a constructor/,
+        /ResizeObserver/,
       );
     } finally {
       vi.unstubAllGlobals();

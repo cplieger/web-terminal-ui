@@ -7,8 +7,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
-import type {} from "@vitest/browser-playwright";
-import { cdp } from "vitest/browser";
+import { commands } from "../test-helpers/browser-commands.js";
 import { contextMenu } from "./context-menu.js";
 import { mountTerminal } from "../test-helpers/mount.js";
 import type {
@@ -1087,7 +1086,7 @@ describe("contextMenu — a press it has let go of", () => {
     return new WeakRef(row);
   }
   async function collected(ref: WeakRef<HTMLElement>): Promise<boolean> {
-    await cdp().send("HeapProfiler.collectGarbage");
+    await commands.gc();
     return ref.deref() === undefined;
   }
 

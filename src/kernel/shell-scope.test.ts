@@ -4,6 +4,7 @@ import { mountTerminal } from "../test-helpers/mount.js";
 import { presetTabbed } from "../presets/tabbed.js";
 import type { PaneLayout } from "../features/tabs/model.js";
 import type { TerminalContext, TerminalFeature } from "./types.js";
+import { until } from "../test-helpers/until.js";
 
 const { fake, connectStatusStream } = await vi.hoisted(async () => {
   const { createEngineFake } = await import("../test-helpers/fake-engine.js");
@@ -43,12 +44,6 @@ const fetchMock = vi.fn((url: string | URL, init?: RequestInit) => {
 });
 
 const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
-async function until(pred: () => boolean, tries = 40): Promise<void> {
-  for (let i = 0; i < tries && !pred(); i++) {
-    await tick();
-  }
-}
-
 beforeEach(() => {
   fake.reset();
   connectStatusStream.mockClear();

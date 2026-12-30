@@ -16,6 +16,7 @@ import type { ActivityMonitorApi } from "../activity-monitor.js";
 // the (dynamically re-imported) feature under test is safe.
 import { tick } from "./test-helpers/split.js";
 import { engineNumbering } from "./test-helpers/sessions-server.js";
+import { until } from "../../test-helpers/until.js";
 
 // A fake activityMonitor: lets a test push status events (and stream (re)opens)
 // into tabs without the real SSE. tabs reads it via ctx.use, so the same feature
@@ -204,12 +205,6 @@ afterEach(() => {
   term = undefined;
   vi.unstubAllGlobals();
 });
-
-async function until(pred: () => boolean, tries = 40): Promise<void> {
-  for (let i = 0; i < tries && !pred(); i++) {
-    await new Promise((r) => setTimeout(r, 0));
-  }
-}
 
 /** The last polite announcement, polled until there is one: several of these
  *  paths speak only after a request settles. */

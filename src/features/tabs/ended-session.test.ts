@@ -501,7 +501,7 @@ describe("a session that ended before its process started", () => {
     expect(mark()).toEqual(["could not start", false]);
 
     chipOf(m.root, "Y").click();
-    await until(() => bannerOn(m, "left") === "Session ended", 200);
+    await frames();
     expect(panes(m)).toEqual(["Y", "Z"]);
   });
 

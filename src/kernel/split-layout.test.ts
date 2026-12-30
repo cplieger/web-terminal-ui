@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
 import type * as Engine from "@cplieger/web-terminal-engine";
-import type {} from "@vitest/browser-playwright";
-import { cdp } from "vitest/browser";
+import { commands } from "../test-helpers/browser-commands.js";
 import { mountTerminal } from "../test-helpers/mount.js";
 import { shortenSettle, shortSettled } from "../test-helpers/delays.js";
 import { shippedBundle } from "../test-helpers/stylesheet.js";
@@ -1209,10 +1208,7 @@ describe("the grip handle under the stylesheet", () => {
   });
 
   it("under prefers-reduced-motion the open and the pill move at once with the animations feature present", async () => {
-    const media = cdp();
-    await media.send("Emulation.setEmulatedMedia", {
-      features: [{ name: "prefers-reduced-motion", value: "reduce" }],
-    });
+    await commands.reducedMotion(true);
     try {
       const { root } = hostOf(1000);
       const { ctx, split } = await mountSplit(root);
@@ -1235,7 +1231,7 @@ describe("the grip handle under the stylesheet", () => {
       }
       expect(getComputedStyle(handle, "::after").translate).toBe("4px");
     } finally {
-      await media.send("Emulation.setEmulatedMedia", { features: [] });
+      await commands.reducedMotion(false);
     }
   });
 

@@ -113,6 +113,8 @@ describe("selection indicators", () => {
     ctx.notifySwitch({ id: "a" });
     term.split?.open();
     ctx.notifySwitch({ id: "b" });
+    // The mount may have put the keyboard here already, and a second focus tells nobody.
+    textareaOf(root, "left").blur();
     textareaOf(root, "left").focus();
     expect(ctx.shell.selected()).toBe("left");
     expect(termOf(root, "left").classList.contains("focus")).toBe(true);

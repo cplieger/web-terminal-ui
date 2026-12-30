@@ -30,6 +30,12 @@ export interface AddressBar {
 // from a fragment someone typed (whose entry carries no state).
 const ENTRY_MARK = "wtTabs";
 
+/** Safari throws after 100 writes in 10 seconds and Chromium drops what comes after 200,
+ *  which a held arrow key on the tabs reaches. The address is written again this much
+ *  later, for as long as that lasts. */
+const REFUSED_RETRY_MS = 2000;
+const REFUSED_RETRIES = 6;
+
 function isMarked(state: unknown): boolean {
   return typeof state === "object" && state !== null && Object.hasOwn(state, ENTRY_MARK);
 }
@@ -42,6 +48,7 @@ export function createAddressBar(win: Window, opts: AddressBarOptions): AddressB
   let applying = 0;
   let pending: "push" | "replace" | null = null;
   let timer: number | null = null;
+  let refused = 0;
   // The fragment last applied or written. popstate and hashchange both fire for
   // one fragment navigation, and the second must not apply it again.
   let known = win.location.hash;
@@ -66,15 +73,42 @@ export function createAddressBar(win: Window, opts: AddressBarOptions): AddressB
     }
     const url = new URL(win.location.href);
     url.hash = target;
-    // An entry for a page with no addressable tab is not one worth going back to.
-    if (mode === "push" && target !== current && target !== "") {
-      win.history.pushState({ [ENTRY_MARK]: 1 }, "", url);
-    } else {
-      const prior: unknown = win.history.state;
-      const state = typeof prior === "object" && prior !== null ? { ...prior } : {};
-      win.history.replaceState({ ...state, [ENTRY_MARK]: 1 }, "", url);
+    try {
+      // An entry for a page with no addressable tab is not one worth going back to.
+      if (mode === "push" && target !== current && target !== "") {
+        win.history.pushState({ [ENTRY_MARK]: 1 }, "", url);
+      } else {
+        const prior: unknown = win.history.state;
+        const state = typeof prior === "object" && prior !== null ? { ...prior } : {};
+        win.history.replaceState({ ...state, [ENTRY_MARK]: 1 }, "", url);
+      }
+    } catch {
+      /* judged by the address below */
     }
+    if (win.location.hash !== url.hash) {
+      // The page shows it already, so a step back from here is a navigation.
+      known = target;
+      if (refused++ < REFUSED_RETRIES) {
+        later(mode, REFUSED_RETRY_MS);
+      }
+      return;
+    }
+    refused = 0;
     known = win.location.hash;
+  }
+
+  function later(mode: "push" | "replace", ms: number): void {
+    if (pending !== "push") {
+      pending = mode;
+    }
+    timer ??= win.setTimeout(() => {
+      timer = null;
+      const m = pending;
+      pending = null;
+      if (m !== null && !disposed) {
+        write(m);
+      }
+    }, ms);
   }
 
   function onNavigate(): void {
@@ -91,7 +125,9 @@ export function createAddressBar(win: Window, opts: AddressBarOptions): AddressB
     } finally {
       applying--;
     }
-    write("replace");
+    if (!disposed) {
+      write("replace");
+    }
   }
 
   return {
@@ -99,17 +135,7 @@ export function createAddressBar(win: Window, opts: AddressBarOptions): AddressB
       if (!started || disposed || applying > 0) {
         return;
       }
-      if (pending !== "push") {
-        pending = mode;
-      }
-      timer ??= win.setTimeout(() => {
-        timer = null;
-        const m = pending;
-        pending = null;
-        if (m !== null && !disposed) {
-          write(m);
-        }
-      }, 0);
+      later(mode, 0);
     },
     bootOrigin() {
       const entry: unknown = win.performance.getEntriesByType("navigation")[0];

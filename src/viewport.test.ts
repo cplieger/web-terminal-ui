@@ -787,25 +787,28 @@ describe("viewport: rotation is a re-measure signal on both Safari generations",
     expect(viewport.isInTransition()).toBe(true);
   });
 
-  it("does not listen for the deprecated window event on a browser that lacks it", () => {
-    // The older-Safari-absent case: neither screen.orientation nor
-    // onorientationchange, so nothing must be bound to the window event.
-    //
-    // screen.orientation has to be shadowed away for this to mean anything.
-    // Chromium provides it, so left alone production takes the FIRST arm, the
-    // else-if is unreachable, and the assertion below is true for a reason that
-    // has nothing to do with the fallback it exists to describe.
-    viewport.teardown();
-    restoreShadow = shadowOwn(screen, "orientation", undefined);
-    // The other half of "lacks it": this browser genuinely has no
-    // onorientationchange, so the else-if condition is false on its own merits.
-    expect("onorientationchange" in window).toBe(false);
-    viewport = createViewport({ termWrap, box: document.body, keyboard, scroll, onSettled });
-    vi.advanceTimersByTime(SETTLE_MS + 50);
-    expect(viewport.isInTransition()).toBe(false);
-    window.dispatchEvent(new Event("orientationchange"));
-    expect(viewport.isInTransition()).toBe(false);
-  });
+  it.skipIf("onorientationchange" in window)(
+    "does not listen for the deprecated window event on a browser that lacks it",
+    () => {
+      // The older-Safari-absent case: neither screen.orientation nor
+      // onorientationchange, so nothing must be bound to the window event.
+      //
+      // screen.orientation has to be shadowed away for this to mean anything.
+      // Chromium provides it, so left alone production takes the FIRST arm, the
+      // else-if is unreachable, and the assertion below is true for a reason that
+      // has nothing to do with the fallback it exists to describe.
+      viewport.teardown();
+      restoreShadow = shadowOwn(screen, "orientation", undefined);
+      // The other half of "lacks it": this browser genuinely has no
+      // onorientationchange, so the else-if condition is false on its own merits.
+      expect("onorientationchange" in window).toBe(false);
+      viewport = createViewport({ termWrap, box: document.body, keyboard, scroll, onSettled });
+      vi.advanceTimersByTime(SETTLE_MS + 50);
+      expect(viewport.isInTransition()).toBe(false);
+      window.dispatchEvent(new Event("orientationchange"));
+      expect(viewport.isInTransition()).toBe(false);
+    },
+  );
 
   it("releases the screen.orientation listener on teardown", () => {
     // screen.orientation is a global the terminal does not own: a listener left on

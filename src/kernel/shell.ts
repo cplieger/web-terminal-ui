@@ -530,6 +530,15 @@ function createShellInto(
   }
   function slideFor(durationMs: number, tail: () => void): Slide {
     let live = true;
+    const moving = (): Animation[] =>
+      shellRoot
+        .getAnimations()
+        .filter(
+          (a) =>
+            a.playState === "running" &&
+            "transitionProperty" in a &&
+            a.transitionProperty === "grid-template-columns",
+        );
     const stop = (): void => {
       live = false;
       win.clearTimeout(timer);
@@ -537,6 +546,10 @@ function createShellInto(
     };
     const settle = (): void => {
       stop();
+      // Safari lets a running transition go on when its value changes under it.
+      for (const transition of moving()) {
+        transition.cancel();
+      }
       tail();
     };
     const onEnd = (ev: TransitionEvent): void => {
@@ -557,14 +570,7 @@ function createShellInto(
       // A completed transition can stay listed until the next style change event
       // (https://www.w3.org/TR/css-transitions-1/#complete); waiting on its settled
       // `finished` would rerun this check in microtasks forever.
-      const running = shellRoot
-        .getAnimations()
-        .filter(
-          (a) =>
-            a.playState === "running" &&
-            "transitionProperty" in a &&
-            a.transitionProperty === "grid-template-columns",
-        );
+      const running = moving();
       if (running.length === 0) {
         settle();
         return;
