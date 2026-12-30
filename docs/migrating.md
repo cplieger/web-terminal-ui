@@ -13,11 +13,12 @@ A new feature, `settingsMenu`, lays the settings of your page over the terminal,
 
 ## The text size can be chosen
 
-`TerminalHandle` gains `setTextSize(px)` and `textSize()`, and the package exports `TEXT_SIZES` ([The terminal handle](configuration.md#the-terminal-handle)). The stylesheet reads the size from two tokens of its own, `--wt-text-size` and `--wt-row-height`.
+`TerminalHandle` gains `setTextSize(px)` and `textSize()`, and the package exports `TEXT_SIZES` ([The terminal handle](configuration.md#the-terminal-handle)). The stylesheet reads the size from two tokens of its own, `--wt-text-size` and `--wt-row-height`. The engine peer is `^6.6.0-dev.145`, which keeps the line a reader is on while it is on its way back.
 
-1. A page that sets `font-size` or `line-height` on `.term` by itself deletes that rule and calls `setTextSize`.
-2. A page that lists what it stores in the browser adds `wt-text-size`, in `localStorage`.
-3. A test that builds a `TerminalHandle` by hand adds both methods.
+1. Raise `@cplieger/web-terminal-engine` to `^6.6.0-dev.145`.
+2. A page that sets `font-size` or `line-height` on `.term` by itself deletes that rule and calls `setTextSize`.
+3. A page that lists what it stores in the browser adds `wt-text-size`, in `localStorage`.
+4. A test that builds a `TerminalHandle` by hand adds both methods.
 
 ## A terminal can take its tabs from your app's own API
 
