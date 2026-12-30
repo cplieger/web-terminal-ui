@@ -8,8 +8,9 @@ Each section below names one change a consumer has to act on, newest first, and 
 
 The `@font-face` rules moved from `css/page.css` to `css/fonts.css`, which `css/MANIFEST` names after it. The package has the font files under `fonts/` now, with their licenses, and an entry for bundlers in place of each manifest: `@cplieger/web-terminal-ui/css/page`, `/css/single`, `/css/touch` and `/css/tabbed`. An app that shows nothing but terminals can [start the whole page](whole-page.md) with one call, and [a paste can carry pictures](input.md#pasting-pictures).
 
-1. A build that joins the files of `css/MANIFEST` changes nothing. A page that links `css/page.css` by itself adds `css/fonts.css` after it.
-2. A build that downloads the fonts can copy `fonts/*.woff2`, `fonts/LICENSE-*` and `fonts/NOTICE-*` from this package instead.
+1. Raise `@cplieger/ui` to `~1.3.0-dev.154`, which the settings menu needed already.
+2. A build that joins the files of `css/MANIFEST` changes nothing. A page that links `css/page.css` by itself adds `css/fonts.css` after it.
+3. A build that downloads the fonts can copy `fonts/*.woff2`, `fonts/LICENSE-*` and `fonts/NOTICE-*` from this package instead.
 
 ## A full server takes the plus button away
 

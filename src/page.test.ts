@@ -71,6 +71,24 @@ describe("the page", () => {
     expect(overlay()).toBeNull();
   });
 
+  it("takes the loading screen that the page showed before the script ran", async () => {
+    root.innerHTML = `<div class="wt-loading" role="status"><div class="wt-loading-bar"></div></div>`;
+    const shown = overlay();
+    await page({ theme: { "--accent": "rgb(1, 2, 3)" } });
+    expect(root.querySelectorAll(".wt-loading")).toHaveLength(1);
+    expect(overlay()).toBe(shown);
+    expect(getComputedStyle(overlay() ?? root).color).toBe("rgb(1, 2, 3)");
+  });
+
+  it("stays as it is when somebody starts it twice", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await page();
+    const before = [...root.children];
+    expect(() => start(root, { name: "Again" })).toThrow();
+    expect([...root.children]).toEqual(before);
+    expect(root.querySelector("h1")?.textContent).toBe("My terminals");
+  });
+
   it("can split, has the settings, and shows no dot for a plain shell", async () => {
     const terminal = await page();
     expect(terminal.split).toBeDefined();
@@ -99,6 +117,18 @@ describe("the page", () => {
   });
 });
 
+it.each([
+  ["its element is missing", "#nowhere", {}],
+  ["an option is wrong", null, { pictures: { url: "/x", folder: "no path" } }],
+])("offers to load the page again when %s", (_, target, options) => {
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+  expect(() => start(target ?? root, { name: "My terminals", ...options })).toThrow();
+  const panel = document.querySelector('[role="alertdialog"]');
+  expect(panel?.textContent).toContain("Terminal failed to start");
+  expect(panel?.querySelector("button")?.textContent).toMatch(/Reload/);
+  expect(document.querySelector(".wt-loading:not(.fade)")).toBeNull();
+});
+
 describe("the lines a browser keeps", () => {
   const KEY = "wt.scrollback.s1";
   const kept = `${String(Date.now())}\n{}`;
@@ -111,7 +141,7 @@ describe("the lines a browser keeps", () => {
 
   it("stay when it does", async () => {
     localStorage.setItem(KEY, kept);
-    record(start(root, { name: "My terminals", keepLines: true }));
+    record(start(root, { name: "My terminals", persistScrollback: true }));
     expect(localStorage.getItem(KEY)).toBe(kept);
     await until(() => root.querySelectorAll(".wt-tab").length === 2);
   });

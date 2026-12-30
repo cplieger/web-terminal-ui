@@ -122,7 +122,7 @@ export function clipboard(opts: ClipboardOptions = {}): TerminalFeature<Clipboar
           return;
         }
         if (!current()) {
-          ctx.toast("Image uploaded but not inserted: the tab changed", undefined, "warning");
+          ctx.toast("Image uploaded but not inserted: the terminal changed", undefined, "warning");
           return;
         }
         // Typed, not bracketed, and no Enter: the user goes on writing around it.
@@ -166,6 +166,14 @@ export function clipboard(opts: ClipboardOptions = {}): TerminalFeature<Clipboar
           });
       }
 
+      /** Whether a paste with nothing focused is this pane's: only a terminal over the
+       *  whole window may take one, in its selected pane, with no dialog open over it. */
+      const ownsPage = (): boolean =>
+        ctx.shell.layoutMode === "viewport" &&
+        ctx.shell.panes().find(({ root }) => root.contains(surface))?.side ===
+          ctx.shell.selected() &&
+        doc.querySelector("dialog:modal") === null;
+
       const { pictures } = opts;
       if (pictures !== undefined) {
         // Ahead of the input's own listener, which pastes the text of the same event.
@@ -173,11 +181,9 @@ export function clipboard(opts: ClipboardOptions = {}): TerminalFeature<Clipboar
           "paste",
           (ev) => {
             const { target } = ev;
-            // With nothing focused the body is the target, and the selected pane takes it.
             const here =
               target === doc.body
-                ? ctx.shell.panes().find(({ root }) => root.contains(surface))?.side ===
-                  ctx.shell.selected()
+                ? ownsPage()
                 : target instanceof win.Node && surface.contains(target);
             const found = here ? pictures.inEvent(ev.clipboardData) : [];
             if (found.length > 0) {

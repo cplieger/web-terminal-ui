@@ -31,10 +31,12 @@ export interface PageOptions {
    *  shows its activity dot from the start. */
   readonly agents?: boolean;
   /** The page serves the status variants of its icons; `docs/tabs.md` names the files. */
-  readonly statusIcons?: boolean;
+  readonly attentionIcons?: boolean;
   /** Keep the last lines of each terminal in this browser, for the next load of the page.
    *  Without it nothing is kept, and what an earlier load kept is deleted. */
-  readonly keepLines?: boolean;
+  readonly persistScrollback?: boolean;
+  /** Whether a program may write to the clipboard, true by default; see `docs/input.md`. */
+  readonly programCopy?: boolean;
   /** Where a pasted picture goes. Without it only text is pasted. */
   readonly pictures?: PicturesOptions;
   /** The app's colors. The accent also colors the loading screen. */
@@ -68,14 +70,11 @@ const raiseToast: NonNullable<CreateTerminalOptions["toast"]> = ({
   };
 };
 
-function loadingScreen(doc: Document, accent: string | undefined): HTMLElement {
+function loadingScreen(doc: Document): HTMLElement {
   const screen = doc.createElement("div");
   screen.className = LOADING_OVERLAY_CLASSES.overlay;
   screen.setAttribute("role", "status");
   screen.setAttribute("aria-label", "Loading");
-  if (accent !== undefined) {
-    screen.style.setProperty("--wt-loading-accent", accent);
-  }
   const bar = doc.createElement("div");
   bar.className = LOADING_OVERLAY_CLASSES.bar;
   bar.setAttribute("aria-hidden", "true");
@@ -83,34 +82,64 @@ function loadingScreen(doc: Document, accent: string | undefined): HTMLElement {
   return screen;
 }
 
-/** Makes `root`, an element that holds nothing yet, the whole page of an app. Call it once. */
-export function start(root: HTMLElement, options: PageOptions): TerminalHandle {
-  const { name, agents, statusIcons, keepLines, theme = {}, server } = options;
+/** What stands in the page: the heading, the place of the terminal and the loading screen,
+ *  which is the page's own where it has one already. */
+function furnish(
+  root: HTMLElement,
+  name: string,
+  accent: string | undefined,
+): { main: HTMLElement; loading: HTMLElement } {
   const doc = root.ownerDocument;
   const heading = doc.createElement("h1");
   heading.textContent = name;
   hideVisually(heading);
   const main = doc.createElement("main");
-  const loading = loadingScreen(doc, theme["--accent"]);
+  const loading =
+    root.querySelector<HTMLElement>(`.${LOADING_OVERLAY_CLASSES.overlay}`) ?? loadingScreen(doc);
+  if (accent !== undefined) {
+    loading.style.setProperty("--wt-loading-accent", accent);
+  }
   root.replaceChildren(heading, main, loading);
+  return { main, loading };
+}
 
-  if (keepLines !== true) {
+/** Makes `target`, an element or a selector for one, the whole page of an app. The element
+ *  holds nothing yet, or the loading screen. Call it once: a second call throws and leaves
+ *  the page as it is. When the element is missing, or something else ends the start, the
+ *  page shows the panel of `createTerminal` with its Reload button. */
+export function start(target: HTMLElement | string, options: PageOptions): TerminalHandle {
+  const {
+    name,
+    agents,
+    attentionIcons,
+    persistScrollback,
+    programCopy,
+    theme = {},
+    server,
+  } = options;
+  const root = typeof target === "string" ? document.querySelector<HTMLElement>(target) : target;
+  // With a terminal in it already, `createTerminal` refuses, and nothing is touched before.
+  const free = root?.querySelector(".wt-root") === null;
+  const made = root !== null && free ? furnish(root, name, theme["--accent"]) : null;
+
+  if (persistScrollback !== true) {
     clearLocalScrollback();
   }
   installAnnouncer();
-  return createTerminal(main, {
+  return createTerminal(made?.main ?? target, {
     features: () =>
       buildTabbed(agents === true, {
-        attentionIcons: statusIcons === true,
+        attentionIcons: attentionIcons === true,
         settings: settingsMenu(),
+        ...(programCopy === undefined ? {} : { programCopy }),
         ...(options.pictures === undefined ? {} : { pictures: pictures(options.pictures) }),
       }),
     split: true,
-    loading,
     announce,
     toast: raiseToast,
     theme,
-    ...(keepLines === true ? { persistScrollback: localScrollbackStorage() } : {}),
+    ...(made === null ? {} : { loading: made.loading }),
+    ...(persistScrollback === true ? { persistScrollback: localScrollbackStorage() } : {}),
     ...(server === undefined ? {} : { server }),
   });
 }

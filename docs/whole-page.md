@@ -4,10 +4,21 @@ This page is for a developer whose app shows nothing but terminals at an address
 
 ## Setting it up
 
-Your page holds one empty element:
+Your page holds one element with the loading screen in it, which is there before the script is:
 
 ```html
-<div id="app"></div>
+<div id="app">
+  <div
+    class="wt-loading"
+    role="status"
+    aria-label="Loading"
+  >
+    <div
+      class="wt-loading-bar"
+      aria-hidden="true"
+    ></div>
+  </div>
+</div>
 <script
   type="module"
   src="/main.ts"
@@ -19,12 +30,12 @@ Your script starts the terminal in it:
 ```ts
 import { start } from "@cplieger/web-terminal-ui/page";
 
-start(document.getElementById("app")!, { name: "My terminals", keepLines: true });
+start("#app", { name: "My terminals", persistScrollback: true });
 ```
 
-`start` returns [the terminal's handle](configuration.md#the-terminal-handle). Call it once for each load of the page.
+`start` takes a selector or an element, and returns [the terminal's handle](configuration.md#the-terminal-handle). Call it once for each load of the page. When it cannot start, the page shows [a panel with a Reload button](failure-handling.md).
 
-The module imports its stylesheet, so your bundler has to read CSS and copy the fonts that the stylesheet names. Vite does both without settings. The module is on npm only, because JSR takes no module that imports a stylesheet.
+The module imports its stylesheet, so your bundler has to read CSS and copy the fonts that the stylesheet names. Vite does both without settings. Install `@cplieger/reactive` and `@cplieger/httpwire` too, which the [settings menu](settings-menu.md) needs. Serve the licenses of the fonts beside them. They are the files `fonts/LICENSE-*` and `fonts/NOTICE-*` of this package, which no bundler copies by itself. The module is on npm only, because JSR takes no module that imports a stylesheet.
 
 ## What the page has
 
@@ -51,8 +62,9 @@ The first keeps the prompt above the keyboard of an Android phone. The second ke
 | --- | --- |
 | `name` | The name of your app. Required |
 | `agents` | Every tab runs a program that reports what it is doing. Each tab then shows its [activity dot](tabs.md#the-activity-dot) from the start |
-| `statusIcons` | Your page serves the [status variants of its icons](tabs.md#cues-outside-the-page) |
-| `keepLines` | Keeps the last lines of each terminal in the browser for the next load ([Scrollback persistence](scrollback-persistence.md)). Without it nothing is kept, and what an earlier load kept is deleted |
+| `attentionIcons` | Your page serves the [status variants of its icons](tabs.md#cues-outside-the-page) |
+| `persistScrollback` | Keeps the last lines of each terminal in the browser for the next load ([Scrollback persistence](scrollback-persistence.md)). Without it nothing is kept, and what an earlier load kept is deleted |
+| `programCopy` | With `false`, [no program can write to the clipboard](input.md#the-context-menu-copy-and-paste) |
 | `pictures` | Where [a pasted picture](input.md#pasting-pictures) goes. Without it only text is pasted |
 | `theme` | Your colors, by the names in [Themes](configuration.md#themes). The accent colors the loading screen too |
 | `server` | The terminals in [an API of your own](server-api.md), in place of `/ws` and `/api/sessions` |

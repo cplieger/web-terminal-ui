@@ -3,8 +3,8 @@
 
 import type { PicturePaste, StoredPictures } from "./clipboard.js";
 
-/** Room for the multipart framing around the files. */
-const FRAMING_BYTES = 1024 * 1024;
+/** More than the request holds around each file. */
+const FRAMING_BYTES = 1024;
 const SEND_TIMEOUT_MS = 120_000;
 
 /** A model that looks at a picture is billed by its pixels and is told no more by a
@@ -150,7 +150,7 @@ export function pictures(options: PicturesOptions): PicturePaste {
         }
         files.push(new File([small], nameOf(small.type, now, i), { type: small.type }));
       }
-      if (files.reduce((sum, { size }) => sum + size, 0) > maxBytes - FRAMING_BYTES) {
+      if (files.reduce((sum, { size }) => sum + size + FRAMING_BYTES, 0) > maxBytes) {
         return TOO_LARGE;
       }
       try {

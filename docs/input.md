@@ -45,7 +45,7 @@ createTerminal("#terminal", {
 });
 ```
 
-It works with the browser's own paste, with Ctrl+Shift+V and with Paste of the menu. A paste that holds both a picture and text takes the picture.
+It works with the browser's own paste into the terminal, with Ctrl+Shift+V and with Paste of the menu. A paste that holds both a picture and text takes the picture.
 
 Your server gets one `multipart/form-data` POST at `url` with every picture in the field `files`. It stores them directly in `folder` and answers their paths in the same order:
 
@@ -53,10 +53,10 @@ Your server gets one `multipart/form-data` POST at `url` with every picture in t
 { "uploaded": ["/srv/pictures/pasted-2026-08-15T08-42-11.png"] }
 ```
 
-- Each file is a PNG, JPEG or WebP of at most 2000 pixels on its longest edge. Its name is the time in UTC, and the later pictures of one paste end in `-2`, `-3` and so on. Check the name and the size on your server all the same, because a script can send anything to that address.
+- Each file is a PNG, JPEG or WebP. The page makes a larger one at most 2000 pixels long on its longest edge, unless the browser cannot read it. Its name is the time in UTC, and the later pictures of one paste end in `-2`, `-3` and so on. Check the name and the size on your server all the same, because a script can send anything to that address.
 - `maxFiles` is how many pictures of one paste are sent, 25 by default. A toast says how many were left out. `maxBytes` is the largest request your server takes, 256 MiB by default.
 - The page types only a path that is directly in `folder` and holds nothing but letters, digits and `. _ -`, since a shell reads it.
-- A toast says "Image too large to paste" for a 413 and for a paste over `maxBytes`, and "Image upload failed" for every other failure. When another tab is on screen by the time the picture is stored, nothing is typed and a toast says so. All of them carry `"warning"`.
+- A toast says "Image too large to paste" for a 413 and for a paste over `maxBytes`, and "Image upload failed" for every other failure. When another tab is on screen by the time the picture is stored, or the shell has started again, nothing is typed and a toast says so. All of them carry `"warning"`.
 
 ## Predictive echo
 

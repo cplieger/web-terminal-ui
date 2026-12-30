@@ -91,9 +91,10 @@ describe("what goes to the server", () => {
   });
 
   it("is nothing at all when they are larger than the server takes", async () => {
-    const maxBytes = 1024 * 1024 + 10;
-    expect(await store([await png()], { maxBytes })).toEqual({ ok: false, tooLarge: true });
+    const { size: bytes } = await png();
+    expect(await store([await png()], { maxBytes: bytes })).toEqual({ ok: false, tooLarge: true });
     expect(fetched).not.toHaveBeenCalled();
+    expect(await store([await png()], { maxBytes: bytes + 2048 })).toMatchObject({ ok: true });
   });
 
   it.each(["", "pictures", "/", "/srv/", "/srv/../etc", "/my pictures", "/srv\n", "/srv/$(id)"])(
@@ -112,7 +113,7 @@ interface Pane {
   readonly paste: Mock<(text: string) => void>;
   readonly toast: Mock<(...args: unknown[]) => void>;
   readonly session: { id: string | null };
-  readonly shown: { side: "left" | "right" };
+  readonly shown: { side: "left" | "right"; layoutMode: "viewport" | "container" };
   restarted(): void;
   release(): void;
 }
@@ -128,7 +129,7 @@ function pane(options = {}): Pane {
   const paste = vi.fn<(text: string) => void>();
   const toast = vi.fn<(...args: unknown[]) => void>();
   const session: Pane["session"] = { id: "s1" };
-  const shown: Pane["shown"] = { side: "left" };
+  const shown: Pane["shown"] = { side: "left", layoutMode: "viewport" };
   const releases: (() => void)[] = [];
   let onState: (state: string) => void = () => undefined;
   const ctx = {
@@ -137,7 +138,14 @@ function pane(options = {}): Pane {
     paste,
     toast,
     session,
-    shell: { root, panes: () => [{ side: "left", root }], selected: () => shown.side },
+    shell: {
+      root,
+      get layoutMode() {
+        return shown.layoutMode;
+      },
+      panes: () => [{ side: "left", root }],
+      selected: () => shown.side,
+    },
     registerKeydown: () => () => undefined,
     on: (topic: string, fn: (state: string) => void) => {
       if (topic === "connection:state") {
@@ -237,19 +245,32 @@ describe("a paste of the browser", () => {
     expect(fetched).not.toHaveBeenCalled();
   });
 
-  it("with nothing focused goes to the selected pane alone", async () => {
-    one.shown.side = "right";
-    const other = pasteEvent([await file()]);
-    document.body.dispatchEvent(other);
-    expect(other.defaultPrevented).toBe(false);
-
-    one.shown.side = "left";
+  it("with nothing focused goes to the selected pane of a page that is all terminal", async () => {
     const ours = pasteEvent([await file()]);
     document.body.dispatchEvent(ours);
     expect(ours.defaultPrevented).toBe(true);
     await vi.waitFor(() => {
       expect(one.send).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it.each<[string, (p: Pane) => void]>([
+    ["another pane is selected", (p) => (p.shown.side = "right")],
+    ["the terminal is a part of the page", (p) => (p.shown.layoutMode = "container")],
+    [
+      "a dialog is open over it",
+      () => {
+        const dialog = document.createElement("dialog");
+        document.body.append(dialog);
+        dialog.showModal();
+      },
+    ],
+  ])("with nothing focused is left alone when %s", async (_, change) => {
+    change(one);
+    const ev = pasteEvent([await file()]);
+    document.body.dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+    expect(fetched).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -318,7 +339,7 @@ describe("a paste of the browser", () => {
     resolve(stored([PATH]));
     await vi.waitFor(() => {
       expect(one.toast).toHaveBeenCalledExactlyOnceWith(
-        "Image uploaded but not inserted: the tab changed",
+        "Image uploaded but not inserted: the terminal changed",
         undefined,
         "warning",
       );
