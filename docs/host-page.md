@@ -12,7 +12,7 @@ The core shows terminal output in a display-only element, so native text selecti
 
 `@cplieger/web-terminal-engine` is a peer dependency, so your page pins the engine version itself. The page needs engine 6.6.0-dev.145 or later, whose client API this UI calls. The server needs engine 6.4.0 or later: unread cues need the server's seen route and the two status-stream fields that number each status, which no wire floor checks. A server older than 6.6.0-dev.1 drops a program's copy that is too large without telling the page, so the user sees no "Copy too large" notice. Whether an engine and this UI can talk is decided by the engine's [wire contract](https://github.com/cplieger/web-terminal-engine#wire-protocol), not by matching package versions. When the two cannot talk, the connection banner stays up and asks the user to update the server or reload the page.
 
-`@cplieger/ui` is a peer dependency too, at 1.3.0-dev.110 or later in 1.3. The engine's renderer imports `@cplieger/ui/link` and the split-view divider imports `@cplieger/ui/splitter`, so the import map below resolves both.
+`@cplieger/ui` is a peer dependency too, at 1.3.0-dev.110 or later in 1.3. The [settings menu](settings-menu.md) needs 1.3.0-dev.154. The engine's renderer imports `@cplieger/ui/link` and the split-view divider imports `@cplieger/ui/splitter`, so the import map below resolves both.
 
 ## Choose the CSS bundle
 

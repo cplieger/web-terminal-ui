@@ -149,6 +149,8 @@ export const REORDER_SLOT_FADE_MS = 300;
 // control (rather than duplicated across the desktop and mobile markup).
 const CLOSE_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6 18 18M18 6 6 18"/></svg>`;
 const NEW_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>`;
+// Three sliders: a gear's teeth blur at this size.
+const SETTINGS_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg>`;
 const KB_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3.5"/><path d="M15 15 9.5 9.5M9.5 13V9.5H13"/></svg>`;
 // Two-overlapping-windows glyph for the mobile switcher's dedicated open/close
 // button: the browser-style "tab switcher" icon, more recognisable than the
@@ -197,6 +199,9 @@ export function kbButtonHTML(cls: string): string {
  *  button after a keyboard toggle. */
 export function splitButtonHTML(cls: string): string {
   return `<button type="button" class="${cls}" aria-label="Split view" aria-expanded="false">${SPLIT_SVG}</button>`;
+}
+export function settingsButtonHTML(cls: string): string {
+  return `<button type="button" class="${cls}" aria-label="Settings" aria-haspopup="dialog">${SETTINGS_SVG}</button>`;
 }
 // The mobile switcher's dedicated open/close button. It toggles the tab list and
 // carries a latest-wins notification dot (a child span) — amber when a background

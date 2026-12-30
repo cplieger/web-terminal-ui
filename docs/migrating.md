@@ -4,6 +4,12 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each section below names one change a consumer has to act on, newest first, and lists the edits in the order to make them. The sections cover every such change since the last stable release, v9.0.0. The engine's own changes, for code that calls `@cplieger/web-terminal-engine` directly and for the server's Go module, are in the engine's [migrating guide](https://github.com/cplieger/web-terminal-engine/blob/dev/docs/migrating.md).
 
+## The tab bar can open settings
+
+A new feature, `settingsMenu`, lays the settings of your page over the terminal, with the text size as its first section ([The settings menu](settings-menu.md)). Nothing changes on a page that does not import it. The menu needs `@cplieger/ui` 1.3.0-dev.154 or later.
+
+1. A test that builds a `ShellContext` by hand adds `textSize()` and `setTextSize(px)`.
+
 ## The text size can be chosen
 
 `TerminalHandle` gains `setTextSize(px)` and `textSize()`, and the package exports `TEXT_SIZES` ([The terminal handle](configuration.md#the-terminal-handle)). The stylesheet reads the size from two tokens of its own, `--wt-text-size` and `--wt-row-height`. The engine peer is `^6.6.0-dev.145`, which keeps the line a reader is on while it is on its way back.

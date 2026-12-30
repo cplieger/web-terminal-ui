@@ -10,6 +10,10 @@ Both presets need a server that serves the engine's session API: `/api/sessions`
 
 On a wide screen the tabs sit in a strip along the bottom edge. When the terminal is 600 px wide or less, or 500 px tall or less, the strip becomes a switcher bar that shows the current tab. Swipe the bar sideways to change tab. Swipe it up or tap it to open a list of your other tabs. The switch button carries a dot for the most urgent unread tab you cannot see: a crash or an error before a request for input, and that before a finished turn.
 
+## The settings button
+
+With `settings`, passed as `features: () => presetTabbed({ settings: settingsMenu() })`, both bars end with a button that opens [the settings menu](settings-menu.md). Without it they have none.
+
 ## Tab titles
 
 A tab's title is whatever the server reports for the session. The program's own window title, set through OSC 0 or OSC 2, comes first and stays current while the program changes it. Without one, the server infers a name from the foreground process or the working directory. A user can rename a tab from its menu, and the server keeps that name.

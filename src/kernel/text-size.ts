@@ -16,12 +16,12 @@ const ROW_OF: ReadonlyMap<number, number> = new Map([
 ]);
 
 export const TEXT_SIZES: readonly number[] = [...ROW_OF.keys()];
-const DEFAULT_SIZE = 14;
+export const DEFAULT_TEXT_SIZE = 14;
 const KEY = "wt-text-size";
 
 /** Writes the size on `root`, over the default that `.wt-root` declares for both tokens. */
 export function applyTextSize(root: HTMLElement, px: number): void {
-  const row = px === DEFAULT_SIZE ? undefined : ROW_OF.get(px);
+  const row = px === DEFAULT_TEXT_SIZE ? undefined : ROW_OF.get(px);
   root.style.setProperty("--wt-text-size", row === undefined ? "" : `${String(px)}px`);
   root.style.setProperty("--wt-row-height", row === undefined ? "" : `${String(row)}px`);
 }
@@ -30,9 +30,9 @@ export function applyTextSize(root: HTMLElement, px: number): void {
 export function keptTextSize(win: Window): number {
   try {
     const kept = win.localStorage.getItem(KEY);
-    return TEXT_SIZES.find((px) => String(px) === kept) ?? DEFAULT_SIZE;
+    return TEXT_SIZES.find((px) => String(px) === kept) ?? DEFAULT_TEXT_SIZE;
   } catch {
-    return DEFAULT_SIZE; // a browser may refuse the store
+    return DEFAULT_TEXT_SIZE; // a browser may refuse the store
   }
 }
 
