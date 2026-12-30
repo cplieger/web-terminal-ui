@@ -144,6 +144,7 @@ const DEFAULT_POLL_MS = 4000;
 // URL and NAVIGATES to it when no handler cancels the drop, so a bare session id
 // loaded /<session-id> on iPadOS. It also keeps the id out of the pasteboard.
 const TAB_DRAG_TYPE = "application/x-web-terminal-tab";
+const FULL_NOTICE = "Max tab count reached";
 const STALE_TAB_NOTICE = "That tab is no longer open";
 
 /** The value a peer or a host reads through `ctx.use(tabs(...))`. `create` and
@@ -295,8 +296,7 @@ function isDefinitive(err: unknown): boolean {
   return err instanceof SessionAPIError && (err.status < 500 || err.code !== undefined);
 }
 
-/** The server holds as many sessions as it takes: only a close makes room. Nobody is told,
- *  since a full server takes the "+" away (`paintNewButtons`). */
+/** The server holds as many sessions as it takes: only a close makes room. */
 function isFull(err: unknown): boolean {
   return err instanceof SessionAPIError && err.code === "session_limit";
 }
@@ -2563,13 +2563,19 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // opens.
       let creating: Promise<unknown> | null = null;
       let createOpening: SplitOpening | null = null;
+      let createRoom: "any" | "ask" | "freed" = "any";
       let roomFreedAt: number | null = null;
-      // Resolves to why no terminal opened, or null. One that has freed room, or that
-      // sees fewer tabs than the server takes, waits until what was closed is gone; the
-      // first also in a create it joins.
-      function create(opening: SplitOpening | null = null, freed = false): Promise<unknown> {
+      // Resolves to why no terminal opened, or null. A caller that asks for room
+      // hears of a full server and says nothing yet; one that has freed room waits
+      // for it, also in a create it joins. So does one that sees fewer tabs than the
+      // server takes: a tab that was just closed counts there until it has ended.
+      function create(
+        opening: SplitOpening | null = null,
+        room: "any" | "ask" | "freed" = "any",
+      ): Promise<unknown> {
         if (creating === null) {
           createOpening = opening;
+          createRoom = room;
           roomFreedAt = isServerFull() || api.limit() === 0 ? null : win.Date.now();
           creating = openNewSession().finally(() => {
             creating = null;
@@ -2577,7 +2583,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         } else {
           createOpening ??= opening;
         }
-        if (freed) {
+        if (room === "freed") {
           roomFreedAt = win.Date.now();
         }
         return creating;
@@ -2597,7 +2603,9 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           serverInput(createFailed);
           // A temporary refusal has already been retried on the server's own
           // schedule by this point, so reaching here means it never became ready.
-          toastCreateFailure(err);
+          if (createRoom !== "ask" || !isFull(err)) {
+            toastCreateFailure(err);
+          }
           return err;
         }
         if (tornDown()) {
@@ -2608,6 +2616,9 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         creatingId = info.id;
         userInput((m) => ownCreated(m, info, createOpening, typing, win.Date.now()));
         creatingId = null;
+        if (createRoom === "any" && isServerFull()) {
+          ctx.toast(FULL_NOTICE); // the "+" has just gone
+        }
         return null;
       }
 
@@ -2623,7 +2634,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
         const leavesNone = (): boolean =>
           [...model.sessions.keys()].every((id) => closing.includes(id));
         if (leavesNone()) {
-          const refused = await create();
+          const refused = await create(null, "ask");
           if (!closing.some((id) => factOf(id) !== undefined)) {
             return; // a second press on the same close, whose first one is at work
           }
@@ -2633,7 +2644,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             }
             await removeTabs(closing, keyboardHeld, true);
             if (!tornDown() && model.sessions.size === 0) {
-              await create(null, true);
+              await create(null, "freed");
             }
             const left = [...model.sessions.keys()];
             if (!tornDown() && left.length > 0 && !left.some(isShown)) {
@@ -4273,6 +4284,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // schedule): toast and leave the chrome up so "+" can retry.
       function toastCreateFailure(err: unknown): void {
         if (isFull(err)) {
+          ctx.toast(FULL_NOTICE);
           return;
         }
         ctx.toast(failureText("Could not open a terminal", err), undefined, "danger");

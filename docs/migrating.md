@@ -6,7 +6,7 @@ Each section below names one change a consumer has to act on, newest first, and 
 
 ## A full server takes the plus button away
 
-While as many terminals are open as the server keeps, the tab bar has no plus button. The toast "Too many are open, so close one first" is gone.
+While as many terminals are open as the server keeps, the tab bar has no plus button. A toast says "Max tab count reached" when it goes, in place of "Could not open a terminal. Too many are open, so close one first".
 
 1. Raise `@cplieger/web-terminal-engine` to `^6.6.0-dev.147`, and the server's Go module to the same version, whose lists say how many terminals the server keeps.
 2. A page with `server` whose `terminalsAll` is not the engine's own row adds `limit` to its answer, `0` for no limit. Without it the button stays.

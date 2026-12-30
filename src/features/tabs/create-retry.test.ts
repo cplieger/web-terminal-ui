@@ -251,15 +251,15 @@ describe("session-create retry: the elapsed-time bound", () => {
     expect(surfacesOf(root).severityOf("Could not open a terminal")).toBe("danger");
   });
 
-  it("asks once and says nothing when the server holds as many sessions as it takes", async () => {
+  it("asks once and says so when the server holds as many sessions as it takes", async () => {
     // Waiting would not help: only closing a terminal makes room.
     script = [{ status: 409, code: "session_limit" }];
     const root = await mount();
 
-    await until(() => posts > 0, 2000);
+    await until(() => toastText(root) !== "", 2000);
     await settle();
     expect(posts).toBe(1);
-    expect(toastText(root)).toBe("");
+    expect(toastText(root)).toBe("Max tab count reached");
   });
 
   it("does not wait out a server that is shutting down", async () => {

@@ -197,7 +197,7 @@ describe("a page over a server with its own API", () => {
   const plus = (root: HTMLElement): unknown[] =>
     [".wt-tab-new", ".wt-switcher-new"].map((c) => root.querySelector<HTMLElement>(c)?.hidden);
 
-  it("takes both plus buttons away while the server is full, and says nothing", async () => {
+  it("takes both plus buttons away with the last tab the server takes, and says so", async () => {
     server.limit = 2;
     server.add("one");
     const { root, api, surfaces } = await open();
@@ -206,11 +206,23 @@ describe("a page over a server with its own API", () => {
     root.querySelector<HTMLElement>(".wt-tab-new")?.click();
     await until(() => labels(root).length === 2);
     expect(plus(root)).toEqual([true, true]);
+    expect(surfaces.toastMessages()).toEqual(["Max tab count reached"]);
     await api.create();
     expect(server.rows).toHaveLength(2);
+    expect(surfaces.toastMessages()).toEqual(["Max tab count reached", "Max tab count reached"]);
     server.close("one");
     await until(() => labels(root).length === 1);
     expect(plus(root)).toEqual([false, false]);
+  });
+
+  it("says nothing of a full server that another device has filled", async () => {
+    server.limit = 2;
+    server.add("one");
+    const { root, surfaces } = await open();
+    await until(() => labels(root).length === 1);
+    server.add("two");
+    await until(() => labels(root).length === 2);
+    expect(plus(root)).toEqual([true, true]);
     expect(surfaces.toastMessages()).toEqual([]);
   });
 
@@ -246,7 +258,7 @@ describe("a page over a server with its own API", () => {
     await api.create();
     expect(refusals).toBeLessThan(0);
     expect(server.rows).toHaveLength(2);
-    expect(surfaces.toastMessages()).toEqual([]);
+    expect(surfaces.toastMessages()).toEqual(["Max tab count reached"]);
   });
 
   it("asks what stands against a connection before it tries again, and reads both lists", async () => {
