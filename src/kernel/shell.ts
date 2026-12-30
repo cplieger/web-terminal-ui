@@ -1615,10 +1615,12 @@ function createShellInto(
       if (!TEXT_SIZES.includes(px)) {
         return false;
       }
-      textSize = px;
       keepTextSize(win, px);
-      for (const p of builtPanes()) {
-        p.setTextSize(px);
+      if (px !== textSize) {
+        textSize = px;
+        for (const p of builtPanes()) {
+          p.setTextSize(px);
+        }
       }
       return true;
     },

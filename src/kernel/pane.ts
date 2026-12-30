@@ -1781,9 +1781,8 @@ function buildPaneInto(
       }
       const { renderer } = engine;
       // Taken before the letters change: the browser lays the rows out anew at once, and
-      // the offset then stands at another line. A line still on its way back is the
-      // renderer's to keep: the rows drawn so far stand elsewhere.
-      const view = renderer.pendingRestoreAbs() === null ? renderer.captureViewMemory() : null;
+      // the offset then stands at another line.
+      const view = renderer.captureViewMemory();
       applyTextSize(root, px);
       renderer.updateFontMetrics();
       // Every row is drawn anew: a wide character carries the width of its own cells.

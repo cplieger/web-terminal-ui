@@ -48,6 +48,10 @@ function lines(n: number): LineStore {
   return store;
 }
 
+/** The width of one cell, as the renderer gives it to the stylesheet. */
+const cellWidth = (term: Element | null): number =>
+  term === null ? NaN : parseFloat(getComputedStyle(term).getPropertyValue("--char-w"));
+
 const frame = (): Promise<void> =>
   new Promise((r) => {
     requestAnimationFrame(() => {
@@ -183,20 +187,20 @@ describe("the scrollport a box of any height shows", () => {
       firstIndex: 3,
       lines: [[{ t: "\u6f22\uffff", f: -1, b: -1, a: 0, uc: -1 }]],
     });
-    const { ctx, term, handle } = await showing(210, store);
+    const { term, handle } = await showing(210, store);
     const wide = (): number => {
       const row = [...term.querySelectorAll(".term-row")].find((el) =>
         el.textContent.includes("\u6f22"),
       );
       return row?.querySelector("span")?.getBoundingClientRect().width ?? 0;
     };
-    expect(wide()).toBeCloseTo(2 * ctx.render.cellSize().width, 0);
+    expect(wide()).toBeCloseTo(2 * cellWidth(term), 0);
 
     handle.setTextSize(28);
     await shortSettled();
     await frame();
 
-    expect(wide()).toBeCloseTo(2 * ctx.render.cellSize().width, 0);
+    expect(wide()).toBeCloseTo(2 * cellWidth(term), 0);
   });
 
   it("draws whole letters in a half that was closed when the size was chosen", async () => {
@@ -216,11 +220,9 @@ describe("the scrollport a box of any height shows", () => {
 
       const text = root.querySelector(".wt-side-right .term-row span");
       expect(text?.textContent).toBe("line-0");
-      expect(half?.render.cellSize().width).toBeGreaterThan(14);
-      expect(text?.getBoundingClientRect().width).toBeCloseTo(
-        6 * (half?.render.cellSize().width ?? 0),
-        0,
-      );
+      const width = cellWidth(root.querySelector(".wt-side-right .term"));
+      expect(width).toBeGreaterThan(14);
+      expect(text?.getBoundingClientRect().width).toBeCloseTo(6 * width, 0);
       term.destroy();
     } finally {
       root.remove();
