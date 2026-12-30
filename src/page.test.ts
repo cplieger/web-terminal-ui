@@ -1,0 +1,173 @@
+// The whole page: `start` with its own stylesheet and fonts, over a fake engine and a fake
+// server.
+import type * as Engine from "@cplieger/web-terminal-engine";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeServer, until, type FakeSessionServer } from "./features/tabs/test-helpers/split.js";
+import { TEXT_SIZES } from "./kernel/text-size.js";
+import type { TerminalHandle } from "./kernel/types.js";
+import { start, type PageOptions } from "./page.js";
+import { record } from "./test-helpers/mounted-registry.js";
+
+const fake = await vi.hoisted(async () => {
+  const { createEngineFake } = await import("./test-helpers/fake-engine.js");
+  return createEngineFake();
+});
+vi.mock("@cplieger/web-terminal-engine", async (importActual) => {
+  const actual = await importActual<typeof Engine>();
+  fake.bindActual(actual);
+  return { ...actual, createTerminalEngine: fake.createTerminalEngine };
+});
+
+let root: HTMLElement;
+let server: FakeSessionServer;
+beforeEach(() => {
+  fake.reset();
+  server = fakeServer();
+  vi.stubGlobal("fetch", server.fetch);
+  root = document.createElement("div");
+  document.body.replaceChildren(root);
+});
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+async function page(options: Partial<PageOptions> = {}): Promise<TerminalHandle> {
+  const terminal = record(start(root, { name: "My terminals", ...options }));
+  await until(() => root.querySelectorAll(".wt-tab").length === 2);
+  return terminal;
+}
+const overlay = (): HTMLElement | null => root.querySelector(".wt-loading");
+const toasts = (): Element[] => [...document.querySelectorAll(".cp-toast")];
+
+describe("the page", () => {
+  it("is named for a screen reader and has the terminal as its main part", async () => {
+    await page();
+    const heading = root.querySelector("h1");
+    expect(heading?.textContent).toBe("My terminals");
+    expect(heading?.getBoundingClientRect().width).toBe(1);
+    expect(root.querySelectorAll("main.wt-root")).toHaveLength(1);
+  });
+
+  it("fills the window", async () => {
+    await page();
+    const box = root.querySelector("main")?.getBoundingClientRect();
+    expect([box?.width, box?.height]).toEqual([innerWidth, innerHeight]);
+  });
+
+  it("covers itself until the first screen is drawn, in the app's accent", async () => {
+    await page({ theme: { "--accent": "rgb(1, 2, 3)" } });
+    expect(overlay()?.getAttribute("role")).toBe("status");
+    expect(getComputedStyle(overlay() ?? root).position).toBe("fixed");
+    expect(getComputedStyle(overlay() ?? root).color).toBe("rgb(1, 2, 3)");
+    const main = root.querySelector("main") ?? root;
+    expect(getComputedStyle(main).getPropertyValue("--accent")).toBe("rgb(1, 2, 3)");
+
+    fake.engines[0]?.callbacks.onMessage?.({
+      type: "screen",
+      cursor: { row: 0, col: 0 },
+      lines: [],
+    } as never);
+    await until(() => overlay() === null, 200);
+    expect(overlay()).toBeNull();
+  });
+
+  it("can split, has the settings, and shows no dot for a plain shell", async () => {
+    const terminal = await page();
+    expect(terminal.split).toBeDefined();
+    expect(root.querySelector(".wt-tab-settings")?.checkVisibility()).toBe(true);
+    expect([...root.querySelectorAll(".wt-tab-dot")].some((one) => one.checkVisibility())).toBe(
+      false,
+    );
+  });
+
+  it("shows the dot of an agent from the start", async () => {
+    await page({ agents: true });
+    await until(() => root.querySelector(".wt-tab-dot")?.checkVisibility() === true);
+    expect(root.querySelector(".wt-tab-dot")?.checkVisibility()).toBe(true);
+  });
+
+  it("says at the top of the window what went wrong", async () => {
+    await page();
+    server.postStatus = 500;
+    const plus = [...root.querySelectorAll<HTMLElement>('[aria-label="New terminal"]')];
+    plus.find((one) => one.checkVisibility())?.click();
+    await until(() => toasts().length > 0);
+    expect(toasts().map((one) => one.textContent)).toEqual([
+      expect.stringContaining("Could not open a terminal"),
+    ]);
+    expect(toasts()[0]?.getBoundingClientRect().top).toBeLessThan(40);
+  });
+});
+
+describe("the lines a browser keeps", () => {
+  const KEY = "wt.scrollback.s1";
+  const kept = `${String(Date.now())}\n{}`;
+
+  it("are deleted unless the app asks for them", async () => {
+    localStorage.setItem(KEY, kept);
+    await page();
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("stay when it does", async () => {
+    localStorage.setItem(KEY, kept);
+    record(start(root, { name: "My terminals", keepLines: true }));
+    expect(localStorage.getItem(KEY)).toBe(kept);
+    await until(() => root.querySelectorAll(".wt-tab").length === 2);
+  });
+});
+
+it("sends a pasted picture where the app says", async () => {
+  await page({ pictures: { url: "/api/pictures", folder: "/srv" } });
+  const data = new DataTransfer();
+  data.items.add(new File(["x"], "a.png", { type: "image/png" }));
+  root
+    .querySelector(".term-input")
+    ?.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+    );
+  const urls = (): string[] => server.fetch.mock.calls.map(([url]) => String(url));
+  await until(() => urls().includes("/api/pictures"));
+  expect(urls()).toContain("/api/pictures");
+});
+
+describe("the fonts", () => {
+  const [cell] = Object.values(
+    import.meta.glob("./test-helpers/*-cell.json", {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    }),
+  );
+  const { family, companion, stack } = JSON.parse(cell ?? "{}") as {
+    readonly family: string;
+    readonly companion: { readonly advance: number; readonly unitsPerEm: number };
+    readonly stack: readonly string[];
+  };
+  const drawnFrom = (font: string, text: string, px: number): number => {
+    const pen = document.createElement("canvas").getContext("2d");
+    if (pen === null) {
+      return NaN;
+    }
+    pen.font = `${String(px)}px "${font}"`;
+    return pen.measureText(text).width;
+  };
+
+  it("all come from this package's files", async () => {
+    const faces = [...document.fonts].filter((one) =>
+      stack.includes(one.family.replaceAll('"', "")),
+    );
+    expect(faces).toHaveLength(8);
+    await Promise.all(faces.map((one) => one.load()));
+    expect(faces.map(({ status }) => status)).toEqual(faces.map(() => "loaded"));
+  });
+
+  it.each(TEXT_SIZES)("fill the same cell at %i pixels, letters and drawings", async (px) => {
+    await Promise.all(
+      stack.map((one) => document.fonts.load(`${String(px)}px "${one}"`, "\u2588")),
+    );
+    const width = (100 * px * companion.advance) / companion.unitsPerEm;
+    expect(drawnFrom(family, "\u2588".repeat(100), px)).toBeCloseTo(width, 0);
+    expect(drawnFrom(stack[1] ?? "", "m".repeat(100), px)).toBeCloseTo(width, 0);
+  });
+});

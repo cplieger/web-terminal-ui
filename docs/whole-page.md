@@ -1,0 +1,70 @@
+# The terminal as a whole page
+
+This page is for a developer whose app shows nothing but terminals at an address and builds its pages with a bundler. One call puts the terminal over the whole window, with the stylesheet and the fonts from this package. When you want to choose the parts yourself, or have no bundler, read [Setting up the host page](host-page.md) instead.
+
+## Setting it up
+
+Your page holds one empty element:
+
+```html
+<div id="app"></div>
+<script
+  type="module"
+  src="/main.ts"
+></script>
+```
+
+Your script starts the terminal in it:
+
+```ts
+import { start } from "@cplieger/web-terminal-ui/page";
+
+start(document.getElementById("app")!, { name: "My terminals", keepLines: true });
+```
+
+`start` returns [the terminal's handle](configuration.md#the-terminal-handle). Call it once for each load of the page.
+
+The module imports its stylesheet, so your bundler has to read CSS and copy the fonts that the stylesheet names. Vite does both without settings. The module is on npm only, because JSR takes no module that imports a stylesheet.
+
+## What the page has
+
+It has tabs, split view, the [settings menu](settings-menu.md), toasts at the top of the window, the announcements for a screen reader, and a loading screen until the first terminal is drawn. The name of your app is the page's heading for a screen reader, and the terminal is its main part.
+
+Put these two lines into the `head` of your page:
+
+```html
+<meta
+  name="viewport"
+  content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+/>
+<meta
+  name="color-scheme"
+  content="dark"
+/>
+```
+
+The first keeps the prompt above the keyboard of an Android phone. The second keeps the window dark until the stylesheet is there.
+
+## The options
+
+| Option | What it does |
+| --- | --- |
+| `name` | The name of your app. Required |
+| `agents` | Every tab runs a program that reports what it is doing. Each tab then shows its [activity dot](tabs.md#the-activity-dot) from the start |
+| `statusIcons` | Your page serves the [status variants of its icons](tabs.md#cues-outside-the-page) |
+| `keepLines` | Keeps the last lines of each terminal in the browser for the next load ([Scrollback persistence](scrollback-persistence.md)). Without it nothing is kept, and what an earlier load kept is deleted |
+| `pictures` | Where [a pasted picture](input.md#pasting-pictures) goes. Without it only text is pasted |
+| `theme` | Your colors, by the names in [Themes](configuration.md#themes). The accent colors the loading screen too |
+| `server` | The terminals in [an API of your own](server-api.md), in place of `/ws` and `/api/sessions` |
+
+All of them but `server` are plain data, so they can come from a JSON file.
+
+## Security
+
+The page needs no inline script and no inline style. This policy is enough for it when your app adds nothing else:
+
+```text
+default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'
+```
+
+[Security of the page](security-model.md) says what your server has to add.

@@ -61,7 +61,9 @@ toast?: (t: {
 
 Pass the mount target as a selector and the preset as a function, as above. A missing element or a throwing preset then reaches the library's startup-failure handling instead of escaping at your call site. Call `createTerminal` once per document, or `destroy()` the first terminal before you build another.
 
-No prebuilt JavaScript ships, so your build compiles the TypeScript source. Serve the CSS too. For a full-page terminal, join the files listed in `css/MANIFEST` into one stylesheet and serve the Monaspace Neon NF font files at `/vendor/fonts/`. For a terminal inside your own layout, use `css/MANIFEST.single`, `css/MANIFEST.touch` or `css/MANIFEST.tabbed` instead and pass `layout: "container"`. `scaffold/index.html` is a complete page with an import map.
+No prebuilt JavaScript ships, so your build compiles the TypeScript source. Serve the CSS too. For a full-page terminal, join the files listed in `css/MANIFEST` into one stylesheet and serve the Monaspace Neon NF font files at `/vendor/fonts/`. For a terminal inside your own layout, use `css/MANIFEST.single`, `css/MANIFEST.touch` or `css/MANIFEST.tabbed` instead and pass `layout: "container"`. The package has the font files under `fonts/`. `scaffold/index.html` is a complete page with an import map.
+
+An app that shows nothing but terminals and builds with a bundler needs none of that. `start` of `@cplieger/web-terminal-ui/page` brings [the whole page](docs/whole-page.md) with its stylesheet and fonts.
 
 The four presets:
 
@@ -103,6 +105,7 @@ Scrollback persistence is off by default, because turning it on writes terminal 
 
 ## Documentation
 
+- [The terminal as a whole page](docs/whole-page.md) covers the one call for an app that shows nothing else.
 - [Setting up the host page](docs/host-page.md) covers the CSS, fonts, import map, presets and loading overlay.
 - [Options and the terminal handle](docs/configuration.md) lists every option and the theme tokens.
 - [Tabs, activity dots and notifications](docs/tabs.md) describes what the tabbed presets show.

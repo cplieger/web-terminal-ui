@@ -22,7 +22,13 @@
     "./features/mobile-toolbar": "./src/features/mobile-toolbar.ts",
     "./features/tabs": "./src/features/tabs/index.ts",
     "./features/activity-monitor": "./src/features/activity-monitor.ts",
-    "./features/animations": "./src/features/animations.ts"
+    "./features/animations": "./src/features/animations.ts",
+    "./features/pictures": "./src/features/pictures.ts",
+    "./page": "./src/page.ts",
+    "./css/page": "./css/bundles/page.css",
+    "./css/single": "./css/bundles/single.css",
+    "./css/touch": "./css/bundles/touch.css",
+    "./css/tabbed": "./css/bundles/tabbed.css"
   },
   "sideEffects": [
     "**/*.css"
@@ -119,6 +125,7 @@
   "files": [
     "src/",
     "css/",
+    "fonts/",
     "scaffold/",
     "LICENSE",
     "NOTICE",

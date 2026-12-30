@@ -32,6 +32,32 @@ A paste of any size is delivered whole and in order, and keys typed during it re
 
 Input typed while the connection is down, or before a newly shown session has reported its terminal modes, waits and is sent once the modes are known, so keys and pastes follow the modes the program has set. If the server restarted meanwhile, that input is dropped with the rest of what was meant for the old process, and the terminal says it restarted. Each waiting input moves the view when it is sent, in the order typed: a page key the program leaves to the terminal scrolls, and anything else returns to live output. In that window a Ctrl, Alt or Cmd combination that only some modes send, such as Ctrl+= under the kitty keyboard protocol, stays with the browser.
 
+### Pasting pictures
+
+A terminal takes text, and a program in it reads a picture from a file. So the page can store a pasted picture on your server and type the path of the file at the prompt, without Enter. This is off until you say where the pictures go:
+
+```ts
+import { pictures } from "@cplieger/web-terminal-ui/features/pictures";
+
+createTerminal("#terminal", {
+  features: () =>
+    presetTabbed({ pictures: pictures({ url: "/api/pictures", folder: "/srv/pictures" }) }),
+});
+```
+
+It works with the browser's own paste, with Ctrl+Shift+V and with Paste of the menu. A paste that holds both a picture and text takes the picture.
+
+Your server gets one `multipart/form-data` POST at `url` with every picture in the field `files`. It stores them directly in `folder` and answers their paths in the same order:
+
+```json
+{ "uploaded": ["/srv/pictures/pasted-2026-08-15T08-42-11.png"] }
+```
+
+- Each file is a PNG, JPEG or WebP of at most 2000 pixels on its longest edge. Its name is the time in UTC, and the later pictures of one paste end in `-2`, `-3` and so on. Check the name and the size on your server all the same, because a script can send anything to that address.
+- `maxFiles` is how many pictures of one paste are sent, 25 by default. A toast says how many were left out. `maxBytes` is the largest request your server takes, 256 MiB by default.
+- The page types only a path that is directly in `folder` and holds nothing but letters, digits and `. _ -`, since a shell reads it.
+- A toast says "Image too large to paste" for a 413 and for a paste over `maxBytes`, and "Image upload failed" for every other failure. When another tab is on screen by the time the picture is stored, nothing is typed and a toast says so. All of them carry `"warning"`.
+
 ## Predictive echo
 
 The predictive-echo feature moves a ghost cursor as you type, before the server echoes your typing back, which hides network latency. It predicts plain ASCII characters and Backspace only, against the server's screen width. Anything else (an accented letter, Chinese or Japanese text, an emoji, Enter, Tab, an arrow key) and anything at the end of a line stops the prediction until the server's next update, because a wrong prediction is worse than a missing one. It never changes what is sent.

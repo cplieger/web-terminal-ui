@@ -1,0 +1,44 @@
+{
+  "family": "Web Terminal Glyphs",
+  "companion": {
+    "family": "Monaspace Neon NF",
+    "unitsPerEm": 2000,
+    "advance": 1240,
+    "ascender": 1890,
+    "descender": -400,
+    "lineGap": 200
+  },
+  "cell": {
+    "fontSize": 14,
+    "lineHeight": 17,
+    "ratio": 1.2142857,
+    "baseline": 13.5,
+    "top": 1929,
+    "bottom": -500,
+    "overhang": 72
+  },
+  "stack": [
+    "Web Terminal Glyphs",
+    "Monaspace Neon NF"
+  ],
+  "rule": "The overlay draws only what the companion cannot tile at this cell, and nothing the companion already draws at the right shape; every other codepoint falls through to the companion.",
+  "generated": [
+    "2500-2503",
+    "250C-254B",
+    "2550-2576",
+    "2578-257A",
+    "257C-259F",
+    "25E2-25E5",
+    "2800-28FF",
+    "E0B0-E0BF",
+    "E0D6-E0D7",
+    "EE00-EE0B",
+    "1FB00-1FBAE",
+    "1FBCE-1FBEF",
+    "1CC1B-1CC3F",
+    "1CD00-1CDE5",
+    "1CE16-1CE19",
+    "1CE51-1CEAF",
+    "F5D0-F60D"
+  ]
+}
