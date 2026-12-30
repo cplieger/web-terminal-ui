@@ -6,9 +6,9 @@ Each section below names one change a consumer has to act on, newest first, and 
 
 ## A terminal can take its tabs from your app's own API
 
-`createTerminal` gains the option `server`, described in [Terminals in your app's own API](server-api.md). Without it nothing changes. The engine peer is `^6.6.0-dev.142`, whose connection takes a path for each session.
+`createTerminal` gains the option `server`, described in [Terminals in your app's own API](server-api.md). Without it nothing changes. The engine peer is `^6.6.0-dev.141`, whose connection takes a path for each session.
 
-1. Raise `@cplieger/web-terminal-engine` to `^6.6.0-dev.142`.
+1. Raise `@cplieger/web-terminal-engine` to `^6.6.0-dev.141`.
 
 ## Each browser window keeps its own arrangement of tabs
 

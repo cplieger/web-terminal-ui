@@ -45,7 +45,7 @@
   },
   "peerDependencies": {
     "@cplieger/ui": "~1.3.0-dev.110",
-    "@cplieger/web-terminal-engine": "^6.6.0-dev.142"
+    "@cplieger/web-terminal-engine": "^6.6.0-dev.141"
   },
   "overrides": {
     "qs": "^6.17.2",
