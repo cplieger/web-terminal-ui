@@ -61,11 +61,13 @@
     "--wt-mark-ink",
     "--wt-mark-radius",
     "--wt-mark-size",
+    "--wt-row-height",
     "--wt-split-bottom",
     "--wt-split-gutter",
     "--wt-split-left",
     "--wt-split-ratio",
-    "--wt-switcher-h"
+    "--wt-switcher-h",
+    "--wt-text-size"
   ],
   "referenced": [
     "--accent",
@@ -130,11 +132,13 @@
     "--wt-mark-size",
     "--wt-reserve-bottom",
     "--wt-row-fill",
+    "--wt-row-height",
     "--wt-split-bottom",
     "--wt-split-gutter",
     "--wt-split-left",
     "--wt-split-ratio",
     "--wt-switcher-h",
-    "--wt-tabbar-h"
+    "--wt-tabbar-h",
+    "--wt-text-size"
   ]
 }

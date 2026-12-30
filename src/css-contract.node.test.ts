@@ -91,8 +91,10 @@ describe("cell-background contract", () => {
 
   it("keeps the cell at 14px / 17px, the geometry the padding is sized for", () => {
     expect(termRule, ":where(.wt-root) .term rule exists in 02-terminal.css").not.toBeNull();
-    expect(decl(termRule![1]!, "font-size")).toBe(14);
-    expect(decl(termRule![1]!, "line-height")).toBe(17);
+    expect(termRule![1]).toContain("font-size: var(--wt-text-size);");
+    expect(termRule![1]).toContain("line-height: var(--wt-row-height);");
+    expect(decl(tokens, "--wt-text-size")).toBe(14);
+    expect(decl(tokens, "--wt-row-height")).toBe(17);
   });
 
   it("pads every run element by at least 1px on the block axis", () => {
@@ -258,10 +260,8 @@ describe("tiling-overlay contract (the cell-glyph font)", () => {
     // the cell the glyphs are drawn for.
     const probed = /^(\d+(?:\.\d+)?)px\b/.exec(fontReady![1]!);
     expect(probed, "DEFAULT_FONT_READY opens with a px size").not.toBeNull();
-    const cell = /:where\(\.wt-root\)\s*\.term\s*\{[\s\S]*?font-size:\s*(\d+(?:\.\d+)?)px/.exec(
-      terminal,
-    );
-    expect(cell, ".term declares a px font-size").not.toBeNull();
+    const cell = /--wt-text-size:\s*(\d+(?:\.\d+)?)px/.exec(tokens);
+    expect(cell, "the text size has a default in px").not.toBeNull();
     expect(probed![1]!).toBe(cell![1]!);
   });
 });

@@ -171,6 +171,10 @@
      why). Zero: flex centring already lands within 0.4px of the cap band, and is
      the best answer when the measurement cannot run. Do not tune it by eye. */
   --label-ink-shift: 0em;
+  /* The terminal's letters and the cell height, written together by
+     src/kernel/text-size.ts, which owns the pairs at which box drawing joins. */
+  --wt-text-size: 14px;
+  --wt-row-height: 17px;
   --dur-micro: 0.1s;
   /* The activity vocabulary's one beat period, read by all three animated tab
      cues — the working dot's glow, its travelling ripple, and the secondary

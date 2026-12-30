@@ -7,7 +7,8 @@ import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { LineStore } from "@cplieger/web-terminal-engine";
 import { mountTerminal } from "../test-helpers/mount.js";
 import { shortenSettle, shortSettled } from "../test-helpers/delays.js";
-import type { TerminalContext, TerminalFeature } from "./types.js";
+import { TEXT_SIZES } from "./text-size.js";
+import type { TerminalContext, TerminalFeature, TerminalHandle } from "./types.js";
 import { shippedBundle } from "../test-helpers/stylesheet.js";
 
 const BUNDLE = shippedBundle("MANIFEST");
@@ -31,6 +32,7 @@ afterAll(() => {
 afterEach(() => {
   host?.remove();
   host = undefined;
+  localStorage.clear();
 });
 
 function lines(n: number): LineStore {
@@ -57,7 +59,7 @@ const frame = (): Promise<void> =>
 async function showing(
   height: number,
   store: LineStore,
-): Promise<{ ctx: TerminalContext; term: HTMLElement }> {
+): Promise<{ ctx: TerminalContext; term: HTMLElement; handle: TerminalHandle }> {
   host = document.createElement("div");
   host.style.position = "relative";
   host.style.width = "400px";
@@ -75,7 +77,7 @@ async function showing(
     },
   };
   await shortenSettle();
-  await mountTerminal(root, { layout: "container", features: () => [probe] });
+  const handle = await mountTerminal(root, { layout: "container", features: () => [probe] });
   if (captured === undefined) {
     throw new Error("the probe feature never ran");
   }
@@ -88,7 +90,7 @@ async function showing(
   ctx.scroll.scrollToBottom();
   await frame();
   await frame();
-  return { ctx, term: ctx.surface() };
+  return { ctx, term: ctx.surface(), handle };
 }
 
 /** Where the first row the scrollport shows any of starts, against the term's
@@ -133,6 +135,44 @@ describe("the scrollport a box of any height shows", () => {
       expect(ctx.render.computeSize().rows).toBe(Math.floor((height - 2 * BAND) / CELL));
     },
   );
+
+  it.each(TEXT_SIZES)(
+    "shows whole rows and counts them after a change to %ipx text",
+    async (px) => {
+      const { ctx, term, handle } = await showing(311, lines(120));
+
+      handle.setTextSize(px);
+      await shortSettled();
+      await frame();
+      await frame();
+
+      const cell = parseFloat(getComputedStyle(term).lineHeight);
+      expect(ctx.render.computeSize().rows).toBe(Math.floor((311 - 2 * BAND) / cell));
+      expect(rowEdges(term).top).toBeCloseTo(BAND, 0);
+    },
+  );
+
+  it("keeps the line a reader is on when the text grows", async () => {
+    const { ctx, term, handle } = await showing(210, lines(400));
+    term.scrollTop = 200 * CELL;
+    await frame();
+    await frame();
+    const topRow = (): string => {
+      const { top } = term.getBoundingClientRect();
+      const row = [...term.querySelectorAll<HTMLElement>(".term-row")].find(
+        (el) => el.getBoundingClientRect().bottom > top + BAND + 1,
+      );
+      return row?.textContent ?? "";
+    };
+    const before = topRow();
+    expect(ctx.scroll.isUserScrolledUp()).toBe(true);
+
+    handle.setTextSize(28);
+    await shortSettled();
+    await frame();
+
+    expect(topRow()).toBe(before);
+  });
 
   it("shows whole rows again after a scroll up and back to the bottom", async () => {
     const { ctx, term } = await showing(210, lines(120));
