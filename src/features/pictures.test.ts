@@ -21,19 +21,15 @@ async function size(blob: Blob | undefined): Promise<[number, number]> {
   const bitmap = await createImageBitmap(blob ?? new Blob());
   return [bitmap.width, bitmap.height];
 }
-const stored = (paths: readonly string[]): Response => Response.json({ uploaded: paths });
+const stored = (path: string): Response => Response.json({ path });
 
 type Fetch = Mock<(url: string, init: RequestInit) => Promise<Response>>;
 let fetched: Fetch;
-/** The files of the only request. */
-function sent(): File[] {
-  expect(fetched).toHaveBeenCalledTimes(1);
-  const body = fetched.mock.calls[0]?.[1].body;
-  return body instanceof FormData ? (body.getAll("files") as File[]) : [];
-}
+/** The picture of each request. */
+const sent = (): Blob[] => fetched.mock.calls.map(([, { body }]) => body as Blob);
 
 beforeEach(() => {
-  fetched = vi.fn(() => Promise.resolve(stored([PATH])));
+  fetched = vi.fn(() => Promise.resolve(stored(PATH)));
   vi.stubGlobal("fetch", fetched);
 });
 afterEach(() => {
@@ -48,23 +44,34 @@ describe("what goes to the server", () => {
   ): ReturnType<ReturnType<typeof taker>["store"]> =>
     taker(more).store(found, new AbortController().signal);
 
-  it("is one request with every picture, named by the time and its number", async () => {
-    vi.useFakeTimers({ now: new Date("2026-08-15T08:42:11.123Z"), toFake: ["Date"] });
-    fetched.mockResolvedValue(stored([PATH, PATH.replace(".png", "-2.jpg")]));
+  it("is a request for each picture, in the order of the paste", async () => {
+    const second = PATH.replace(".png", "-2.jpg");
     const broken = new Blob(["x"], { type: "image/jpeg" });
-
-    expect(await store([await png(), broken])).toEqual({
-      ok: true,
-      paths: [PATH, PATH.replace(".png", "-2.jpg")],
+    let open = 0;
+    fetched.mockImplementation(async (_, { body }) => {
+      open++;
+      expect(open).toBe(1);
+      await settled();
+      open--;
+      return stored((body as Blob).type === "image/jpeg" ? second : PATH);
     });
 
-    expect(sent().map(({ name, type }) => [name, type])).toEqual([
-      ["pasted-2026-08-15T08-42-11.png", "image/png"],
-      ["pasted-2026-08-15T08-42-11-2.jpg", "image/jpeg"],
+    expect(await store([await png(), broken])).toEqual({ ok: true, paths: [PATH, second] });
+
+    expect(fetched.mock.calls.map(([url, { method, headers }]) => [url, method, headers])).toEqual([
+      ["/api/pictures", "POST", { "Content-Type": "image/png" }],
+      ["/api/pictures", "POST", { "Content-Type": "image/jpeg" }],
     ]);
-    expect(fetched.mock.calls[0]?.[0]).toBe("/api/pictures");
-    expect(fetched.mock.calls[0]?.[1].method).toBe("POST");
-    vi.useRealTimers();
+  });
+
+  it("ends with the first picture that is not stored", async () => {
+    fetched.mockResolvedValueOnce(stored(PATH));
+    fetched.mockResolvedValueOnce(new Response("{}", { status: 413 }));
+    expect(await store([await png(), await png(), await png()])).toEqual({
+      ok: false,
+      tooLarge: true,
+    });
+    expect(fetched).toHaveBeenCalledTimes(2);
   });
 
   it("is a picture of at most 2000 pixels on its longest edge", async () => {
@@ -90,11 +97,14 @@ describe("what goes to the server", () => {
     expect(fetched).not.toHaveBeenCalled();
   });
 
-  it("is nothing at all when they are larger than the server takes", async () => {
+  it("is nothing at all when one of them is larger than the server takes", async () => {
     const { size: bytes } = await png();
-    expect(await store([await png()], { maxBytes: bytes })).toEqual({ ok: false, tooLarge: true });
+    expect(await store([await png()], { maxBytes: bytes - 1 })).toEqual({
+      ok: false,
+      tooLarge: true,
+    });
     expect(fetched).not.toHaveBeenCalled();
-    expect(await store([await png()], { maxBytes: bytes + 2048 })).toMatchObject({ ok: true });
+    expect(await store([await png()], { maxBytes: bytes })).toMatchObject({ ok: true });
   });
 
   it.each(["", "pictures", "/", "/srv/", "/srv/../etc", "/my pictures", "/srv\n", "/srv/$(id)"])(
@@ -279,7 +289,7 @@ describe("a paste of the browser", () => {
     ["nothing", () => Promise.reject(new TypeError("offline")), "Image upload failed"],
     ["null", () => Promise.resolve(Response.json(null)), "Image upload failed"],
     ["no JSON", () => Promise.resolve(new Response("<html>")), "Image upload failed"],
-    ["a path too many", () => Promise.resolve(stored([PATH, PATH])), "Image upload failed"],
+    ["paths", () => Promise.resolve(Response.json({ path: [PATH] })), "Image upload failed"],
     ...[
       "\u001b[2J",
       "/etc/passwd",
@@ -292,7 +302,7 @@ describe("a paste of the browser", () => {
       `${FOLDER}s/a.png`,
     ].map((path): [string, () => Promise<Response>, string] => [
       `the path ${JSON.stringify(path)}`,
-      () => Promise.resolve(stored([path])),
+      () => Promise.resolve(stored(path)),
       "Image upload failed",
     ]),
   ] as readonly [string, () => Promise<Response>, string][])(
@@ -315,7 +325,9 @@ describe("a paste of the browser", () => {
     one.release();
     one = pane({ maxFiles: 2 });
     const paths = [PATH, PATH.replace(".png", "-2.png")];
-    fetched.mockResolvedValue(stored(paths));
+    for (const path of paths) {
+      fetched.mockResolvedValueOnce(stored(path));
+    }
     one.input.dispatchEvent(pasteEvent(await Promise.all(Array.from({ length: count }, file))));
     await vi.waitFor(() => {
       expect(one.send).toHaveBeenCalledTimes(1);
@@ -336,7 +348,7 @@ describe("a paste of the browser", () => {
       expect(fetched).toHaveBeenCalledTimes(1);
     });
     change(one);
-    resolve(stored([PATH]));
+    resolve(stored(PATH));
     await vi.waitFor(() => {
       expect(one.toast).toHaveBeenCalledExactlyOnceWith(
         "Image uploaded but not inserted: the terminal changed",
