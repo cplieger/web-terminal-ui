@@ -74,9 +74,8 @@ export function createAddressBar(win: Window, opts: AddressBarOptions): AddressB
     const url = new URL(win.location.href);
     url.hash = target;
     try {
-      // Also onto a tab without a name: a new one gets its name with the server's next
-      // list, and without an entry of its own it would take the one of the tab before.
-      if (mode === "push" && target !== current) {
+      // An entry for a page with no addressable tab is not one worth going back to.
+      if (mode === "push" && target !== current && target !== "") {
         win.history.pushState({ [ENTRY_MARK]: 1 }, "", url);
       } else {
         const prior: unknown = win.history.state;

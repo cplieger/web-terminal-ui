@@ -179,35 +179,15 @@ describe("createAddressBar", () => {
     expect(location.hash).toBe("#aaaa");
   });
 
-  it("gives a tab that has no name yet an entry, and writes the name into it", async () => {
-    const applied: [string, RouteOrigin][] = [];
+  it("replaces rather than pushes a fragment-free address", async () => {
     const shown = { value: "#aaaa" };
-    const b = mount(shown, applied);
+    const b = mount(shown);
     b.start(true);
     const pushed = pushesSince();
     shown.value = "";
     b.schedule("push");
     await nextTask();
     expect(location.hash).toBe("");
-    shown.value = "#bbbb";
-    b.schedule("replace");
-    await nextTask();
-    expect(location.hash).toBe("#bbbb");
-    expect(pushed()).toBe(1);
-
-    shown.value = "#aaaa";
-    history.back();
-    await navigated();
-    expect(applied).toEqual([["#aaaa", "history"]]);
-  });
-
-  it("adds no entries on a server whose tabs never have a name", async () => {
-    const shown = { value: "" };
-    const b = mount(shown);
-    b.start(true);
-    const pushed = pushesSince();
-    b.schedule("push");
-    await nextTask();
     expect(pushed()).toBe(0);
   });
 

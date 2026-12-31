@@ -87,17 +87,24 @@ describe("a page over a server with its own API", () => {
     expect(elsewhere).not.toHaveBeenCalled();
   });
 
-  it("goes back to the tab before a new one", async () => {
-    // The list with the new tab's name takes its time.
-    const { root, ctx } = await open({ delay: (row) => (row === "all" ? 100 : 0) });
+  it("goes back from a new tab and forward to it, before the list has it", async () => {
+    let isLate = false;
+    const { root, ctx } = await open({
+      delay: (row) => (row === "all" && isLate ? 60_000 : 0),
+    });
     await until(() => shown(ctx(), "left") !== null && location.hash !== "");
     const first = shown(ctx(), "left");
     const pushed = pushesSince();
+    isLate = true;
     root.querySelector<HTMLElement>(".wt-tab-new")?.click();
     await until(() => labels(root).length === 2 && pushed() === 1);
-    expect(shown(ctx(), "left")).not.toBe(first);
+    const second = shown(ctx(), "left");
+    expect(second).not.toBe(first);
+    expect(location.hash).toBe(`#a-${second ?? ""}`);
     history.back();
     await until(() => shown(ctx(), "left") === first);
+    history.forward();
+    await until(() => shown(ctx(), "left") === second);
     expect(labels(root)).toHaveLength(2);
   });
 

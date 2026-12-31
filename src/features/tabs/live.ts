@@ -5,6 +5,7 @@
 
 import type {
   ServerAnswer,
+  TerminalRow,
   TerminalRows,
   TerminalSayings,
   TerminalServer,
@@ -231,6 +232,12 @@ export function createLiveTerminals(
 
   // After a lost answer `stands` says what became of the call, where sending it again could
   // undo what somebody else has done since.
+  function send<T>(operation: string, call: () => Promise<ServerAnswer<T>>): Promise<T>;
+  function send<T>(
+    operation: string,
+    call: () => Promise<ServerAnswer<T>>,
+    stands: (() => Promise<Stands>) | undefined,
+  ): Promise<T | undefined>;
   async function send<T>(
     operation: string,
     call: () => Promise<ServerAnswer<T>>,
@@ -366,14 +373,16 @@ export function createLiveTerminals(
       const askedBefore = wanted !== undefined;
       const id = (wanted ??= newId(win));
       creating += 1;
-      let got: string;
+      let row: SessionInfo;
       let here: boolean;
       try {
-        const answer = await send(CREATE, () =>
-          calls.terminalsCreate({ body: ifNone ? { id, if_none: true } : { id } }),
+        // With its name, which the page's address takes at once.
+        row = recordOf(
+          await send(CREATE, () =>
+            calls.terminalsCreate({ body: ifNone ? { id, if_none: true } : { id } }),
+          ),
         );
-        got = answer?.id ?? id;
-        here = !closed.has(got);
+        here = !closed.has(row.id);
       } catch (err) {
         // It was opened after all, and somebody has closed it since.
         if (err instanceof SessionAPIError && err.code === "session_unknown") {
@@ -390,20 +399,14 @@ export function createLiveTerminals(
         }
       }
       forget(id);
-      const row: SessionInfo = {
-        id: got,
-        title: "",
-        status: "",
-        createdAt: new win.Date().toISOString(),
-      };
       if (here) {
         own.add({
-          on: (rows) => (rows.some((r) => r.id === got) ? rows : [...rows, row]),
+          on: (rows) => (rows.some((r) => r.id === row.id) ? rows : [...rows, row]),
           answered: true,
         });
       }
       void shown?.now();
-      return view().find((r) => r.id === got) ?? row;
+      return view().find((r) => r.id === row.id) ?? row;
     },
     close(id) {
       noteClosed(id);
@@ -523,7 +526,7 @@ export function createLiveTerminals(
   };
 }
 
-function recordOf(t: TerminalRows["terminals"][number]): StatusRecord {
+function recordOf(t: TerminalRow): StatusRecord {
   return {
     id: t.id,
     createdAt: t.created_at,
