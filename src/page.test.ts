@@ -164,7 +164,7 @@ describe("the page", () => {
 
 it.each([
   ["its element is missing", "#nowhere", {}],
-  ["an option is wrong", null, { pictures: { url: "/x", folder: "no path" } }],
+  ["an option is wrong", null, { pictures: { store: "/x", folder: "no path" } }],
 ])("offers to load the page again when %s", (_, target, options) => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   expect(() => start(target ?? root, { name: "My terminals", ...options })).toThrow();
