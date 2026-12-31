@@ -63,7 +63,7 @@ The first keeps the prompt above the keyboard of an Android phone. The second ke
 | `name` | The name of your app. Required |
 | `agents` | Every tab runs a program that reports what it is doing. Each tab then shows its [activity dot](tabs.md#the-activity-dot) from the start |
 | `attentionIcons` | Your page serves the [status variants of its icons](tabs.md#cues-outside-the-page) |
-| `persistScrollback` | Keeps the last lines of each terminal in the browser for the next load ([Scrollback persistence](scrollback-persistence.md)). Without it nothing is kept, and what an earlier load kept is deleted. The end of a sign-in deletes it too |
+| `persistScrollback` | Keeps the last lines of each terminal in the browser for the next load ([Scrollback persistence](scrollback-persistence.md)). Without it nothing is kept, and what an earlier load kept is deleted. In an app where people sign in, the end of a sign-in deletes it too |
 | `programCopy` | With `false`, [no program can write to the clipboard](input.md#the-context-menu-copy-and-paste) |
 | `pictures` | Where [a pasted picture](input.md#pasting-pictures) goes. Without it only text is pasted |
 | `theme` | Your colors, by the names in [Themes](configuration.md#themes). The accent colors the loading screen too |
@@ -76,9 +76,9 @@ The third argument of `start` is for an app whose terminals are in [an API of it
 
 | Field | What it is |
 | --- | --- |
-| `client` | Your generated client, or an object with its functions for the terminals |
+| `client` | Your generated client, or an object with its functions for the terminals. Without those the page takes `/ws` and `/api/sessions` |
 | `lists` | The live lists of your page |
-| `account` | In an app where people sign in. `ended` is called when a sign-in is over, and resolves once the same person is there again. `sections` are what a person sets about their sign-in, for the settings of the page |
+| `account` | In an app where people sign in. `ended` is called when a sign-in is over, and resolves once the same person is there again. While `isAway` answers `true` the page says nothing and keeps nothing. The keys of what it keeps in `localStorage` begin with `keptUnder`, and your app deletes them when the sign-in ends. `sections` are what a person sets about their sign-in, for the settings of the page |
 
 An app that is built with `@cplieger/pages` names this module as its home and hands all of it over by itself.
 

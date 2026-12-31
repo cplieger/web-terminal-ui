@@ -57,45 +57,33 @@ export interface PageServer {
 export interface PageAccount {
   /** Call it when a sign-in has ended: it resolves once the same person is there again. */
   readonly ended: () => Promise<void>;
+  /** Whether nobody may see the page now: it says and keeps nothing then. */
+  readonly isAway: () => boolean;
+  /** How the key of everything begins that is kept in `localStorage` for this person. The
+   *  app deletes it when the sign-in ends. */
+  readonly keptUnder: string;
   /** What a person sets about their sign-in, for the settings of the page. */
   readonly sections?: readonly SettingsSection[];
 }
 
-/** `server` as the terminal takes it. `away` hears when nobody is signed in any more, and when
- *  somebody is there again. */
-function terminalsOf(
-  { client, lists, account }: PageServer,
-  away: (isAway: boolean) => void,
-): TerminalServer {
-  if (typeof client["terminalsAll"] !== "function" || lists === undefined) {
-    throw new Error("web-terminal-ui: the app's API has no terminals, or no live lists");
+/** `server` as the terminal takes it, or nothing where the app's API has no terminals: they
+ *  are at `/ws` and `/api/sessions` then. */
+function terminalsOf({ client, lists, account }: PageServer): TerminalServer | undefined {
+  if (typeof client["terminalsAll"] !== "function") {
+    return undefined;
+  }
+  if (lists === undefined) {
+    throw new Error("web-terminal-ui: the app's API has terminals, but no live lists");
   }
   return {
     calls: client as unknown as TerminalServer["calls"],
-    lists: {
-      show: (list) =>
-        lists.show({
-          ...list,
-          draw: (data) => {
-            away(false);
-            list.draw(data);
-          },
-          clear: () => {
-            away(true);
-            list.clear();
-          },
-        }),
-    },
-    ...(account === undefined
-      ? {}
-      : {
-          signedOut: () => {
-            away(true);
-            return account.ended();
-          },
-        }),
+    lists,
+    ...(account === undefined ? {} : { signedOut: account.ended }),
   };
 }
+
+/** The handle of a message that nobody may see. */
+const UNSAID = { update: (): void => undefined, dismiss: (): void => undefined };
 
 const raiseToast: NonNullable<CreateTerminalOptions["toast"]> = ({
   message,
@@ -170,30 +158,35 @@ export function start(
   const free = root?.querySelector(".wt-root") === null;
   const made = root !== null && free ? furnish(root, name, theme["--accent"]) : null;
 
-  if (persistScrollback !== true) {
+  const account = server?.account;
+  const isAway = (): boolean => account?.isAway() === true;
+  const own = account === undefined ? {} : { prefix: `${account.keptUnder}wt.scrollback.` };
+  const doesKeep = persistScrollback === true;
+  if (!doesKeep || account !== undefined) {
+    // With accounts, what stands under no person's key is from before there were any.
     clearLocalScrollback();
   }
+  if (!doesKeep) {
+    clearLocalScrollback(own);
+  }
   installAnnouncer();
-  let isAway = false;
-  const away = (is: boolean): void => {
-    isAway = is;
-    if (isAway) {
-      // What a sign-in has shown does not stay in the browser after it.
-      clearLocalScrollback();
-    }
-  };
-  const kept = persistScrollback === true ? localScrollbackStorage() : undefined;
+  const kept = doesKeep ? localScrollbackStorage(own) : undefined;
+  const terminals = server === undefined ? undefined : terminalsOf(server);
   return createTerminal(made?.main ?? target, {
     features: () =>
       buildTabbed(agents === true, {
         attentionIcons: attentionIcons === true,
-        settings: settingsMenu({ sections: server?.account?.sections ?? [] }),
+        settings: settingsMenu({ sections: account?.sections ?? [] }),
         ...(programCopy === undefined ? {} : { programCopy }),
         ...(options.pictures === undefined ? {} : { pictures: pictures(options.pictures) }),
       }),
     split: true,
-    announce,
-    toast: raiseToast,
+    announce: (...words) => {
+      if (!isAway()) {
+        announce(...words);
+      }
+    },
+    toast: (message) => (isAway() ? UNSAID : raiseToast(message)),
     theme,
     ...(made === null ? {} : { loading: made.loading }),
     ...(kept === undefined
@@ -202,12 +195,12 @@ export function start(
           persistScrollback: {
             ...kept,
             save: (session, entry) => {
-              if (!isAway) {
+              if (!isAway()) {
                 kept.save(session, entry);
               }
             },
           },
         }),
-    ...(server === undefined ? {} : { server: terminalsOf(server, away) }),
+    ...(terminals === undefined ? {} : { server: terminals }),
   });
 }
