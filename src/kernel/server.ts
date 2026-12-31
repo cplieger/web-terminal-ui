@@ -79,7 +79,7 @@ export interface TerminalCalls {
   terminalsCreate(
     args: { readonly body: { id: string; if_none?: boolean } },
     o?: CallOptions,
-  ): Promise<ServerAnswer<{ readonly id: string }>>;
+  ): Promise<ServerAnswer<{ readonly id: string; readonly alias: string }>>;
   terminalsClose(args: { readonly id: string }, o?: CallOptions): Promise<ServerAnswer<unknown>>;
   terminalsRename(
     args: { readonly id: string; readonly body: { name: string } },

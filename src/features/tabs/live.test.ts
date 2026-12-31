@@ -17,6 +17,7 @@ import {
   tick,
   until,
 } from "./test-helpers/split.js";
+import { pushesSince } from "./test-helpers/history.js";
 import { createTerminalsServer, type Line } from "./test-helpers/terminals-server.js";
 
 const fake = await vi.hoisted(async () => {
@@ -84,6 +85,27 @@ describe("a page over a server with its own API", () => {
     server.add("two");
     await until(() => labels(root).length === 2);
     expect(elsewhere).not.toHaveBeenCalled();
+  });
+
+  it("goes back from a new tab and forward to it, before the list has it", async () => {
+    let isLate = false;
+    const { root, ctx } = await open({
+      delay: (row) => (row === "all" && isLate ? 60_000 : 0),
+    });
+    await until(() => shown(ctx(), "left") !== null && location.hash !== "");
+    const first = shown(ctx(), "left");
+    const pushed = pushesSince();
+    isLate = true;
+    root.querySelector<HTMLElement>(".wt-tab-new")?.click();
+    await until(() => labels(root).length === 2 && pushed() === 1);
+    const second = shown(ctx(), "left");
+    expect(second).not.toBe(first);
+    expect(location.hash).toBe(`#a-${second ?? ""}`);
+    history.back();
+    await until(() => shown(ctx(), "left") === first);
+    history.forward();
+    await until(() => shown(ctx(), "left") === second);
+    expect(labels(root)).toHaveLength(2);
   });
 
   it("waits for the saved terminals, says so, and opens none beside them", async () => {
