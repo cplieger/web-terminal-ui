@@ -412,7 +412,10 @@ describe("a page over a server with its own API", () => {
     server.add("one");
     let isLate = false;
     let halves = 0; // of a call: before the server has it, and before the page has the answer
-    const { promise: arrived, resolve: arrives } = Promise.withResolvers<void>();
+    let arrives = (): void => undefined;
+    const arrived = new Promise<void>((over) => {
+      arrives = over;
+    });
     const { root } = await open(
       { delay: (row) => (row === "all" && isLate && (halves += 1) === 2 ? arrived : 0) },
       { signedOut: () => new Promise(() => undefined) },
