@@ -70,7 +70,7 @@
   },
   "devDependencies": {
     "@cplieger/httpwire": "1.0.0-dev.127",
-    "@cplieger/reactive": "3.0.0-dev.21",
+    "@cplieger/reactive": "3.0.0-dev.22",
     "@eslint/js": "10.0.1",
     "@stryker-mutator/core": "10.3.0",
     "@stryker-mutator/typescript-checker": "10.3.0",
