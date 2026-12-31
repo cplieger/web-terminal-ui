@@ -370,13 +370,20 @@ describe("a page over a server with its own API", () => {
 
   it("keeps a terminal that was opened just before the sign-in ended", async () => {
     server.add("one");
-    const { root } = await open({}, { signedOut: () => new Promise(() => undefined) });
+    let pause = 0; // before the list is read
+    const { root } = await open(
+      { delay: (row) => (row === "all" ? pause : 0) },
+      { signedOut: () => new Promise(() => undefined) },
+    );
     await until(() => labels(root).length === 1);
-    server.refusesList = 401;
+    pause = 200;
     root.querySelector<HTMLElement>(".wt-tab-new")?.click();
-    await until(() => labels(root).length === 2);
+    await until(() => server.rows.length === 2);
+    await new Promise((over) => setTimeout(over, 50)); // the answer has come, and no list with it
+    expect(labels(root)).toHaveLength(2);
+    server.refusesList = 401;
     server.shut();
-    await tick();
+    await new Promise((over) => setTimeout(over, 500));
     expect(labels(root)).toHaveLength(2);
   });
 
