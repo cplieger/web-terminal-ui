@@ -179,16 +179,47 @@ describe("createAddressBar", () => {
     expect(location.hash).toBe("#aaaa");
   });
 
-  it("replaces rather than pushes a fragment-free address", async () => {
-    const shown = { value: "#aaaa" };
-    const b = mount(shown);
-    b.start(true);
-    const pushed = pushesSince();
-    shown.value = "";
-    b.schedule("push");
-    await nextTask();
-    expect(location.hash).toBe("");
-    expect(pushed()).toBe(0);
+  describe("a step onto a tab that has no name yet", () => {
+    /** A page that shows #aaaa and then a tab without a name. */
+    function unnamed(): { b: AddressBar; shown: { value: string }; pushed: () => number } {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const shown = { value: "#aaaa" };
+      const b = mount(shown);
+      b.start(true);
+      const pushed = pushesSince();
+      shown.value = "";
+      b.schedule("push");
+      vi.advanceTimersByTime(0);
+      return { b, shown, pushed };
+    }
+
+    it("is one entry once the name is there, and the one before stays", () => {
+      const { b, shown, pushed } = unnamed();
+      b.schedule("replace"); // something else on the page has changed meanwhile
+      vi.advanceTimersByTime(500);
+      expect(location.hash).toBe("#aaaa");
+      shown.value = "#bbbb";
+      b.schedule("replace");
+      vi.advanceTimersByTime(0);
+      expect(location.hash).toBe("#bbbb");
+      expect(pushed()).toBe(1);
+      shown.value = "#cccc";
+      b.schedule("replace");
+      vi.advanceTimersByTime(0);
+      expect(pushed()).toBe(1);
+    });
+
+    it("leaves the address without a fragment, and adds no entry, when no name comes", () => {
+      const { pushed } = unnamed();
+      vi.advanceTimersByTime(1999);
+      expect(location.hash).toBe("#aaaa");
+      vi.advanceTimersByTime(1);
+      expect(location.hash).toBe("");
+      expect(pushed()).toBe(0);
+    });
   });
 
   it("keeps the path and the query", async () => {

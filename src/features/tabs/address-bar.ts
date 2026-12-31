@@ -36,6 +36,10 @@ const ENTRY_MARK = "wtTabs";
 const REFUSED_RETRY_MS = 2000;
 const REFUSED_RETRIES = 6;
 
+/** A new tab gets its name from the server with the next list. The step onto it waits this
+ *  long for one, so that it is one entry, and the entry of the tab before stays. */
+const NAME_MS = 2000;
+
 function isMarked(state: unknown): boolean {
   return typeof state === "object" && state !== null && Object.hasOwn(state, ENTRY_MARK);
 }
@@ -48,7 +52,10 @@ export function createAddressBar(win: Window, opts: AddressBarOptions): AddressB
   let applying = 0;
   let pending: "push" | "replace" | null = null;
   let timer: number | null = null;
+  let due = 0;
   let refused = 0;
+  // Until when a step onto a tab without a name waits for one; 0 for no such step.
+  let nameBy = 0;
   // The fragment last applied or written. popstate and hashchange both fire for
   // one fragment navigation, and the second must not apply it again.
   let known = win.location.hash;
@@ -59,14 +66,27 @@ export function createAddressBar(win: Window, opts: AddressBarOptions): AddressB
       timer = null;
     }
     pending = null;
+    nameBy = 0;
   }
 
-  function write(mode: "push" | "replace"): void {
+  function write(asked: "push" | "replace"): void {
     const target = opts.read();
     if (target === null) {
       return;
     }
     const current = win.location.hash;
+    if (target === "" && current !== "") {
+      const now = win.performance.now();
+      if (asked === "push") {
+        nameBy = now + NAME_MS;
+      }
+      if (now < nameBy) {
+        later("replace", nameBy - now);
+        return;
+      }
+    }
+    const mode = nameBy === 0 ? asked : "push";
+    nameBy = 0;
     if (target === current && isMarked(win.history.state)) {
       known = current;
       return;
@@ -101,7 +121,15 @@ export function createAddressBar(win: Window, opts: AddressBarOptions): AddressB
     if (pending !== "push") {
       pending = mode;
     }
-    timer ??= win.setTimeout(() => {
+    const at = win.performance.now() + ms;
+    if (timer !== null && (refused > 0 || at >= due)) {
+      return;
+    }
+    if (timer !== null) {
+      win.clearTimeout(timer);
+    }
+    due = at;
+    timer = win.setTimeout(() => {
       timer = null;
       const m = pending;
       pending = null;
