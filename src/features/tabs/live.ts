@@ -80,6 +80,8 @@ interface LiveHandlers {
   /** The list is not there yet: the saved terminals come back, once the server has what it
    *  waits for. */
   restoring(waitsFor: string | undefined): void;
+  /** Nobody may see the terminals until the person has signed in again. */
+  away(): void;
 }
 
 interface LiveTerminals extends SessionAPI {
@@ -468,6 +470,10 @@ export function createLiveTerminals(
             return a;
           }
           failed = true;
+          if (a.code !== undefined && a.status === 403 && last.length > 0) {
+            last = []; // the person is still there, and may not see them any more
+            tell();
+          }
           if (a.code === undefined) {
             // No answer, or one of a proxy while the server is away: it takes nothing back.
             return { ok: false, status: 0 };
@@ -486,6 +492,14 @@ export function createLiveTerminals(
           readBack = [];
           wanted = undefined;
           known = restoring = false;
+          waitsFor = undefined;
+          if (isOver) {
+            on?.away();
+            if (refusal === undefined) {
+              // Without a read nobody knows yet whether the person has gone or only the right.
+              void shown?.now();
+            }
+          }
           tell();
           settled();
         },
