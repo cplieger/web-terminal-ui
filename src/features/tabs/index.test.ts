@@ -186,6 +186,9 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
 let listBody: unknown[];
 const fetchMock = vi.fn((url: string | URL, init?: RequestInit) => {
   const method = init?.method ?? "GET";
+  if (String(url).endsWith(".svg")) {
+    return Promise.resolve(new Response('<svg xmlns="http://www.w3.org/2000/svg"/>'));
+  }
   if (String(url).endsWith("/layout")) {
     return Promise.resolve(jsonResponse(null, 200));
   }
@@ -2658,7 +2661,8 @@ describe("tabs status chrome", async () => {
     // link by design, so it rewrites both; this is the one under test.
     const ownIcon = document.createElement("link");
     ownIcon.rel = "icon";
-    ownIcon.setAttribute("href", "/favicon.svg");
+    const own = "/icon.svg";
+    ownIcon.setAttribute("href", own);
     document.head.appendChild(ownIcon);
     const iconHref = (): string | null => ownIcon.getAttribute("href");
     try {
@@ -2666,11 +2670,13 @@ describe("tabs status chrome", async () => {
       monitor.emit({ id: "s2", status: "input", title: "two", createdAt: "2" });
       await nextCommit();
       expect(document.title).toBe("(1) one · Host page");
-      expect(iconHref()).toBe("/favicon-input.svg");
+      await vi.waitFor(() => {
+        expect(iconHref()).toMatch(/^data:image\/svg.*circle/);
+      });
 
       window.dispatchEvent(new Event("pagehide"));
       expect(document.title).toBe("one · Host page");
-      expect(iconHref()).toBe("/favicon.svg");
+      expect(iconHref()).toBe(own);
 
       // A bfcache entry fires the same event and that page comes BACK, so the
       // cue this feature reported is repainted rather than lost.
@@ -2678,7 +2684,9 @@ describe("tabs status chrome", async () => {
       Object.defineProperty(restored, "persisted", { value: true });
       window.dispatchEvent(restored);
       expect(document.title).toBe("(1) one · Host page");
-      expect(iconHref()).toBe("/favicon-input.svg");
+      await vi.waitFor(() => {
+        expect(iconHref()).toMatch(/^data:image\/svg.*circle/);
+      });
       void root;
     } finally {
       ownIcon.remove();

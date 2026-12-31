@@ -194,13 +194,10 @@ export interface TabsOptions {
    *  visible as idle from creation instead of popping in when the agent first
    *  reports. Default false, so a plain shell keeps clean, label-only tabs. */
   presumeReports?: boolean;
-  /** Swap the page's icon links to a status variant while a background session
-   *  holds an unacknowledged cue. Default false, because it needs assets the
-   *  library cannot ship: for every `link[rel=icon]` whose filename starts with
-   *  `favicon`, variants with `-input`, `-done` and `-alert` inserted after that
-   *  token must be served (`/favicon-32x32.png` needs `/favicon-input-32x32.png`),
-   *  and a missing one is a blank tab icon. Safari ignores later icon changes; the
-   *  title count is not gated on this, so nothing is lost there. */
+  /** Put a dot in the color of the status onto the page's own icon while a background
+   *  session holds an unacknowledged cue. Default false, for a terminal that is a part
+   *  of a page with an icon of its own to look after. Safari ignores later icon changes;
+   *  the title count is not gated on this, so nothing is lost there. */
   attentionIcons?: boolean;
   /** The settingsMenu feature value: both bars then end with a button that opens it. */
   settings?: TerminalFeature<SettingsMenuApi>;

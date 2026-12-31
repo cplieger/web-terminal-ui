@@ -223,10 +223,8 @@ function worseCue(a: CueStatus | "", b: CueStatus | ""): CueStatus | "" {
   return CUE_SEVERITY.indexOf(a) <= CUE_SEVERITY.indexOf(b) ? a : b;
 }
 
-/** The icon variant a cue paints, which is NOT one per status: `crashed` and
- *  `failed` both render --status-failed, so they share one asset. An app ships
- *  one icon per name returned here (see TabsOptions.attentionIcons for the
- *  naming contract those files must satisfy). */
+/** What a cue paints on the page's icon, which is NOT one per status: `crashed` and
+ *  `failed` both render --status-failed. */
 export function cueIconName(status: CueStatus): "input" | "done" | "alert" {
   if (status === "input" || status === "done") {
     return status;

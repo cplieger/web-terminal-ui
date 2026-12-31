@@ -30,8 +30,6 @@ export interface PageOptions {
   /** Every tab runs a program that reports what it is doing, as an agent does, so each tab
    *  shows its activity dot from the start. */
   readonly agents?: boolean;
-  /** The page serves the status variants of its icons; `docs/tabs.md` names the files. */
-  readonly attentionIcons?: boolean;
   /** Keep the last lines of each terminal in this browser, for the next load of the page.
    *  Without it nothing is kept, and what an earlier load kept is deleted. The end of a
    *  sign-in deletes it too. */
@@ -158,7 +156,7 @@ export function start(
   options: PageOptions,
   server?: PageServer,
 ): TerminalHandle {
-  const { name, agents, attentionIcons, persistScrollback, programCopy, theme = {} } = options;
+  const { name, agents, persistScrollback, programCopy, theme = {} } = options;
   const root = typeof target === "string" ? document.querySelector<HTMLElement>(target) : target;
   // With a terminal in it already, `createTerminal` refuses, and nothing is touched before.
   const free = root?.querySelector(".wt-root") === null;
@@ -190,7 +188,7 @@ export function start(
   return createTerminal(made?.main ?? target, {
     features: () =>
       buildTabbed(agents === true, {
-        attentionIcons: attentionIcons === true,
+        attentionIcons: true,
         settings: settingsMenu({ sections: account?.sections ?? [] }),
         ...(programCopy === undefined ? {} : { programCopy }),
         ...(options.pictures === undefined ? {} : { pictures: pictures(options.pictures) }),

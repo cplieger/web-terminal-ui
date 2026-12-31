@@ -7,7 +7,6 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import {
   browserAttentionSinks,
   createAttention,
-  iconVariantHref,
   titleMarkFor,
   type AttentionSinks,
   type AttentionSurface,
@@ -53,6 +52,19 @@ afterEach(() => {
     surface.dispose();
   }
 });
+
+/** A blue icon without a size of its own, as most SVG icons are. */
+const ICON = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#00f"/></svg>')}`;
+
+async function pixelsOf(address: string): Promise<(x: number, y: number) => number[]> {
+  const image = new Image();
+  image.src = address;
+  await image.decode();
+  const canvas = new OffscreenCanvas(image.width, image.height);
+  const pen = canvas.getContext("2d");
+  pen?.drawImage(image, 0, 0);
+  return (x, y) => [...(pen?.getImageData(x, y, 1, 1).data ?? [])];
+}
 
 describe("titleMarkFor formats the count for a truncating tab strip", () => {
   it("puts the digits first and disappears at zero", () => {
@@ -353,27 +365,6 @@ describe("the badge is re-asserted, because the page cannot read it back", () =>
   });
 });
 
-describe("iconVariantHref follows the asset naming convention", () => {
-  it("inserts the variant after the favicon token, keeping the extension", () => {
-    expect(iconVariantHref("/favicon.svg", "input")).toBe("/favicon-input.svg");
-    expect(iconVariantHref("/favicon-32x32.png", "done")).toBe("/favicon-done-32x32.png");
-    expect(iconVariantHref("/favicon-16x16.png", "alert")).toBe("/favicon-alert-16x16.png");
-    expect(iconVariantHref("favicon.svg", "input")).toBe("favicon-input.svg");
-    expect(iconVariantHref("/static/icons/favicon.svg", "input")).toBe(
-      "/static/icons/favicon-input.svg",
-    );
-  });
-
-  it("declines a URL it cannot name a variant for", () => {
-    // Returning null leaves that link alone. Pointing it at a guessed URL would
-    // 404 and blank the tab icon, which is worse than showing no dot.
-    expect(iconVariantHref("/logo.svg", "input")).toBeNull();
-    expect(iconVariantHref("/icon-192x192.png", "input")).toBeNull();
-    // "faviconx" is not the favicon token: the lookahead requires a separator.
-    expect(iconVariantHref("/faviconx.svg", "input")).toBeNull();
-  });
-});
-
 describe("browserAttentionSinks binds the sinks to the real browser", () => {
   // Every case here shadows the whole `navigator` object rather than adding and
   // deleting properties on the real one: Chromium SHIPS the Badging API, so
@@ -384,7 +375,7 @@ describe("browserAttentionSinks binds the sinks to the real browser", () => {
   // `unstubGlobals: true` restores it.
   it("omits the badge sink when the Badging API is absent", () => {
     vi.stubGlobal("navigator", {});
-    const sinks = browserAttentionSinks(vi.fn(), { icons: false }, document);
+    const sinks = browserAttentionSinks(vi.fn(), { icons: false }, document.body);
     expect(sinks.setBadge).toBeUndefined();
     expect(sinks.setIcon).toBeUndefined();
   });
@@ -395,7 +386,7 @@ describe("browserAttentionSinks binds the sinks to the real browser", () => {
     const setAppBadge = vi.fn(() => Promise.resolve());
     const clearAppBadge = vi.fn(() => Promise.resolve());
     vi.stubGlobal("navigator", { setAppBadge, clearAppBadge });
-    const sinks = browserAttentionSinks(vi.fn(), { icons: false }, document);
+    const sinks = browserAttentionSinks(vi.fn(), { icons: false }, document.body);
     sinks.setBadge?.(4);
     sinks.setBadge?.(0);
     expect(setAppBadge).toHaveBeenCalledExactlyOnceWith(4);
@@ -408,7 +399,7 @@ describe("browserAttentionSinks binds the sinks to the real browser", () => {
     // and a badge that never goes away.
     const setAppBadge = vi.fn(() => Promise.resolve());
     vi.stubGlobal("navigator", { setAppBadge });
-    const sinks = browserAttentionSinks(vi.fn(), { icons: false }, document);
+    const sinks = browserAttentionSinks(vi.fn(), { icons: false }, document.body);
     sinks.setBadge?.(0);
     expect(setAppBadge).toHaveBeenCalledExactlyOnceWith(0);
   });
@@ -419,45 +410,72 @@ describe("browserAttentionSinks binds the sinks to the real browser", () => {
     // as a page fault for a surface the user never asked about.
     const setAppBadge = vi.fn(() => Promise.reject(new Error("unsupported")));
     vi.stubGlobal("navigator", { setAppBadge });
-    const sinks = browserAttentionSinks(vi.fn(), { icons: false }, document);
+    const sinks = browserAttentionSinks(vi.fn(), { icons: false }, document.body);
     expect(() => sinks.setBadge?.(1)).not.toThrow();
     await Promise.resolve();
     await Promise.resolve();
   });
 
-  it("swaps EVERY icon link and restores each one", () => {
-    // Every link, because which one a browser picks differs between browsers:
-    // Chrome prefers the SVG, so mutating a single element is unreliable.
+  it("puts a dot in the color of the status onto every icon link and takes it away", async () => {
+    // Every link, because which one a browser picks differs between browsers.
     document.head.innerHTML = `
-      <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-      <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+      <link rel="icon" href="${ICON}">
+      <link rel="icon" type="image/png" href="/favicon-32x32.png">
       <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     `;
-    const sinks = browserAttentionSinks(vi.fn(), { icons: true }, document);
-    const hrefs = (): string[] =>
-      [...document.querySelectorAll("link")].map((l) => l.getAttribute("href") ?? "");
+    const root = document.createElement("div");
+    root.style.setProperty("--status-done", "rgb(0 200 0)");
+    root.style.setProperty("--status-failed", "oklch(0.6 0.25 27)");
+    document.body.append(root);
+    const sinks = browserAttentionSinks(vi.fn(), { icons: true }, root);
+    const links = [...document.querySelectorAll("link")];
 
     sinks.setIcon?.("alert");
-    expect(hrefs()).toEqual([
-      "/favicon-alert.svg",
-      "/favicon-alert-32x32.png",
-      // The home-screen icon is NOT swapped: the OS caches it at install time, so
-      // a swap cannot reach it, and rel~="icon" deliberately does not match it.
-      "/apple-touch-icon.png",
-    ]);
+    sinks.setIcon?.("done");
+    await vi.waitFor(() => {
+      expect(links[0]?.href).toMatch(/^data:image\/svg.*circle/);
+    });
+    expect(links[1]?.type).toBe("image/svg+xml");
+    expect(links[1]?.href).toBe(links[0]?.href);
+    // The icon of a home screen stays: the system has kept it since the app was installed.
+    expect(links[2]?.getAttribute("href")).toBe("/apple-touch-icon.png");
+    const pixel = await pixelsOf(links[0]?.href ?? "");
+    expect(pixel(47, 17)).toEqual([0, 200, 0, 255]);
+    expect(pixel(8, 56)).toEqual([0, 0, 255, 255]);
 
     sinks.setIcon?.(null);
-    expect(hrefs()).toEqual(["/favicon.svg", "/favicon-32x32.png", "/apple-touch-icon.png"]);
+    expect(links.map((l) => l.getAttribute("href"))).toEqual([
+      ICON,
+      "/favicon-32x32.png",
+      "/apple-touch-icon.png",
+    ]);
+    expect(links[1]?.type).toBe("image/png");
+    root.remove();
+  });
+
+  it("leaves the icon as it is when nothing wants the user any more, or when it cannot be loaded", async () => {
+    document.head.innerHTML = `<link rel="icon" href="${ICON}">`;
+    const link = document.querySelector("link");
+    const sinks = browserAttentionSinks(vi.fn(), { icons: true }, document.body);
+    sinks.setIcon?.("input");
+    sinks.setIcon?.(null);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(link?.getAttribute("href")).toBe(ICON);
+
+    document.head.innerHTML = `<link rel="icon" href="/__none__/icon.svg">`;
+    browserAttentionSinks(vi.fn(), { icons: true }, document.body).setIcon?.("input");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(document.querySelector("link")?.getAttribute("href")).toBe("/__none__/icon.svg");
   });
 
   it("omits the icon sink when the consumer has not opted in", () => {
     document.head.innerHTML = `<link rel="icon" href="/favicon.svg">`;
-    expect(browserAttentionSinks(vi.fn(), { icons: false }, document).setIcon).toBeUndefined();
+    expect(browserAttentionSinks(vi.fn(), { icons: false }, document.body).setIcon).toBeUndefined();
   });
 
   it("omits the icon sink when the page has no icon link to swap", () => {
     document.head.innerHTML = "";
-    expect(browserAttentionSinks(vi.fn(), { icons: true }, document).setIcon).toBeUndefined();
+    expect(browserAttentionSinks(vi.fn(), { icons: true }, document.body).setIcon).toBeUndefined();
   });
 });
 
@@ -482,16 +500,17 @@ describe("the surfaces follow the document they were bound to", () => {
     document.head.innerHTML = "";
   });
 
-  it("swaps the icon links of the bound document and leaves the importing document's alone", () => {
-    document.head.innerHTML = `<link rel="icon" href="/favicon.svg">`;
+  it("marks the icon of the bound document and leaves the importing document's alone", async () => {
+    document.head.innerHTML = `<link rel="icon" href="${ICON}">`;
     const { doc } = secondDocument();
-    doc.head.innerHTML = `<link rel="icon" href="/inner/favicon.svg">`;
+    doc.head.innerHTML = `<link rel="icon" href="${ICON}">`;
 
-    const sinks = browserAttentionSinks(vi.fn(), { icons: true }, doc);
-    sinks.setIcon?.("alert");
+    browserAttentionSinks(vi.fn(), { icons: true }, doc.body).setIcon?.("alert");
+    await vi.waitFor(() => {
+      expect(doc.querySelector("link")?.href).toMatch(/^data:image\/svg.*circle/);
+    });
 
-    expect(doc.querySelector("link")?.getAttribute("href")).toBe("/inner/favicon-alert.svg");
-    expect(document.querySelector("link")?.getAttribute("href")).toBe("/favicon.svg");
+    expect(document.querySelector("link")?.getAttribute("href")).toBe(ICON);
   });
 
   it("listens for pagehide on the bound window, not the importing one", () => {
