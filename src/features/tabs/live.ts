@@ -107,7 +107,7 @@ type Stands = "settled" | "open" | "away";
 type Lists = TerminalServer["lists"];
 
 export function createLiveTerminals(
-  { calls, lists, signedOut }: TerminalServer,
+  { calls, lists, signedOut, mayKeepLines }: TerminalServer,
   win: Window & typeof globalThis,
   signal: AbortSignal,
 ): LiveTerminals {
@@ -160,6 +160,7 @@ export function createLiveTerminals(
     }
     restoring = false;
     waitsFor = undefined;
+    mayKeepLines?.(data.kept_in_browser !== false);
     const before = view();
     for (const o of readBack) {
       own.delete(o);
