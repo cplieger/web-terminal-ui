@@ -76,7 +76,7 @@ The third argument of `start` is for an app whose terminals are in [an API of it
 
 | Field | What it is |
 | --- | --- |
-| `client` | Your generated client, or an object with its functions for the terminals. Without those the page takes `/ws` and `/api/sessions` |
+| `client` | Your generated client, or an object with its functions for the terminals. Without those the page takes `/ws` and `/api/sessions`, but not in an app where people sign in |
 | `lists` | The live lists of your page |
 | `account` | In an app where people sign in. `ended` is called when a sign-in is over, and resolves once the same person is there again. While `isAway` answers `true` the page says nothing and keeps nothing. The keys of what it keeps in `localStorage` begin with `keptUnder`, and your app deletes them when the sign-in ends. `sections` are what a person sets about their sign-in, for the settings of the page |
 

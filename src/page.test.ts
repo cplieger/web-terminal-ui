@@ -346,17 +346,16 @@ describe("the page of an app with an API of its own", () => {
     expect(settings?.textContent).toContain("signed in as Mika");
   });
 
-  it("takes the terminals from /api/sessions where that API has none, and still the account", async () => {
-    const sections = [{ name: "account", label: "Account", terms: [], open: () => undefined }];
-    record(start(root, { name: "My terminals" }, { client: {}, account: mika({ sections }) }));
+  it("takes the terminals from /api/sessions where that API has none", async () => {
+    record(start(root, { name: "My terminals" }, { client: {} }));
     await until(() => tabs().length === 2);
-    root.querySelector<HTMLElement>("button[aria-label='Settings']")?.click();
-    await until(() => root.querySelector(".wt-settings")?.textContent.includes("Account") === true);
     expect(server.fetch).toHaveBeenCalled();
   });
 
-  it("says what is missing in an API without live lists", () => {
-    const { client } = ownServer();
-    expect(() => start(root, { name: "My terminals" }, { client })).toThrow(/no live lists/u);
+  it("says what is missing in the API of an app where people sign in, or without live lists", () => {
+    const { client, lists } = ownServer();
+    const from = (own: PageServer) => () => start(root, { name: "My terminals" }, own);
+    expect(from({ client: {}, lists: lists!, account: mika() })).toThrow(/no terminals/u);
+    expect(from({ client })).toThrow(/no live lists/u);
   });
 });

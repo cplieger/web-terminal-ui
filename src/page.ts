@@ -67,13 +67,15 @@ export interface PageAccount {
 }
 
 /** `server` as the terminal takes it, or nothing where the app's API has no terminals: they
- *  are at `/ws` and `/api/sessions` then. */
+ *  are at `/ws` and `/api/sessions` then. With accounts they have to be in the API, which says
+ *  when a sign-in has ended. */
 function terminalsOf({ client, lists, account }: PageServer): TerminalServer | undefined {
-  if (typeof client["terminalsAll"] !== "function") {
+  const hasTerminals = typeof client["terminalsAll"] === "function";
+  if (!hasTerminals && account === undefined) {
     return undefined;
   }
-  if (lists === undefined) {
-    throw new Error("web-terminal-ui: the app's API has terminals, but no live lists");
+  if (!hasTerminals || lists === undefined) {
+    throw new Error("web-terminal-ui: the app's API has no terminals, or no live lists");
   }
   return {
     calls: client as unknown as TerminalServer["calls"],
