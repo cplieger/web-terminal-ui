@@ -1,8 +1,8 @@
 // The server's terminals through the app's own API. Written against the shape of the
 // generated client and of the live lists, so that this package needs neither.
 
-/** One terminal, as the list and the answer to a create have it. */
-export interface TerminalRow {
+/** One terminal of the list. */
+interface TerminalRow {
   readonly id: string;
   readonly created_at: string;
   /** A short name for the page's address, which can pass to another terminal. */
@@ -79,7 +79,7 @@ export interface TerminalCalls {
   terminalsCreate(
     args: { readonly body: { id: string; if_none?: boolean } },
     o?: CallOptions,
-  ): Promise<ServerAnswer<TerminalRow>>;
+  ): Promise<ServerAnswer<{ readonly id: string; readonly alias: string }>>;
   terminalsClose(args: { readonly id: string }, o?: CallOptions): Promise<ServerAnswer<unknown>>;
   terminalsRename(
     args: { readonly id: string; readonly body: { name: string } },

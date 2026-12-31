@@ -5,7 +5,6 @@
 
 import type {
   ServerAnswer,
-  TerminalRow,
   TerminalRows,
   TerminalSayings,
   TerminalServer,
@@ -136,14 +135,13 @@ export function createLiveTerminals(
   let creating = 0;
   const closed = new Set<string>();
 
-  function shownRows(): Rows {
-    let rows: Rows = last;
+  function view(): SessionInfo[] {
+    let rows = last;
     for (const o of own) {
       rows = o.on(rows);
     }
-    return rows;
+    return rows.map((r, order) => ({ ...r, order }));
   }
-  const view = (): SessionInfo[] => shownRows().map((r, order) => ({ ...r, order }));
   function tell(): void {
     if (!signal.aborted) {
       on?.list(view());
@@ -233,12 +231,6 @@ export function createLiveTerminals(
 
   // After a lost answer `stands` says what became of the call, where sending it again could
   // undo what somebody else has done since.
-  function send<T>(operation: string, call: () => Promise<ServerAnswer<T>>): Promise<T>;
-  function send<T>(
-    operation: string,
-    call: () => Promise<ServerAnswer<T>>,
-    stands: (() => Promise<Stands>) | undefined,
-  ): Promise<T | undefined>;
   async function send<T>(
     operation: string,
     call: () => Promise<ServerAnswer<T>>,
@@ -374,16 +366,16 @@ export function createLiveTerminals(
       const askedBefore = wanted !== undefined;
       const id = (wanted ??= newId(win));
       creating += 1;
-      let row: StatusRecord;
+      let got: string;
+      let alias: string | undefined;
       let here: boolean;
       try {
-        // With its name, which the page's address takes at once.
-        row = recordOf(
-          await send(CREATE, () =>
-            calls.terminalsCreate({ body: ifNone ? { id, if_none: true } : { id } }),
-          ),
+        const answer = await send(CREATE, () =>
+          calls.terminalsCreate({ body: ifNone ? { id, if_none: true } : { id } }),
         );
-        here = !closed.has(row.id);
+        got = answer?.id ?? id;
+        alias = answer?.alias; // the page's address names the new tab at once
+        here = !closed.has(got);
       } catch (err) {
         // It was opened after all, and somebody has closed it since.
         if (err instanceof SessionAPIError && err.code === "session_unknown") {
@@ -400,14 +392,21 @@ export function createLiveTerminals(
         }
       }
       forget(id);
+      const row: SessionInfo = {
+        id: got,
+        alias,
+        title: "",
+        status: "",
+        createdAt: new win.Date().toISOString(),
+      };
       if (here) {
         own.add({
-          on: (rows) => (rows.some((r) => r.id === row.id) ? rows : [...rows, row]),
+          on: (rows) => (rows.some((r) => r.id === got) ? rows : [...rows, row]),
           answered: true,
         });
       }
       void shown?.now();
-      return view().find((r) => r.id === row.id) ?? row;
+      return view().find((r) => r.id === got) ?? row;
     },
     close(id) {
       noteClosed(id);
@@ -436,7 +435,7 @@ export function createLiveTerminals(
       );
     },
     async markSeen(id, seq) {
-      const program = shownRows().find((r) => r.id === id)?.program ?? "";
+      const program = last.find((r) => r.id === id)?.program ?? "";
       await send("mark seen", () =>
         calls.terminalsSeen({ id, body: { program, status_seq: seq } }, { keepalive: true }),
       );
@@ -527,7 +526,7 @@ export function createLiveTerminals(
   };
 }
 
-function recordOf(t: TerminalRow): StatusRecord {
+function recordOf(t: TerminalRows["terminals"][number]): StatusRecord {
   return {
     id: t.id,
     createdAt: t.created_at,

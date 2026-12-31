@@ -213,7 +213,7 @@ export function createTerminalsServer(): TerminalsServer {
             return refuse(404, "terminal_unknown");
           }
           if (body.if_none === true && living !== undefined) {
-            return ok({ ...living });
+            return ok({ id: living.id, alias: living.alias });
           }
           if (s.limit > 0 && s.rows.length >= s.limit && find(body.id) === undefined) {
             return refuse(409, "terminal_limit");
@@ -221,7 +221,7 @@ export function createTerminalsServer(): TerminalsServer {
           if (find(body.id) === undefined) {
             s.add(body.id);
           }
-          return ok({ ...(find(body.id) as Row) });
+          return ok({ id: body.id, alias: find(body.id)?.alias ?? "" });
         }),
       terminalsClose: ({ id }) =>
         write("close", id, () => {
