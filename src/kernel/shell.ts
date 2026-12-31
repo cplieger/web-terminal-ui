@@ -984,6 +984,7 @@ function createShellInto(
           settleLoading();
         },
       },
+      signedOut: opts.server?.signedOut,
       askBeforeRetry() {
         // One question for every pane that waits: each could open a sign-in window. A
         // feature that never answers must not keep the later ones from being asked.

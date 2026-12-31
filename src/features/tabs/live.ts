@@ -91,7 +91,7 @@ type Stands = "settled" | "open" | "away";
 type Lists = TerminalServer["lists"];
 
 export function createLiveTerminals(
-  { calls, lists }: TerminalServer,
+  { calls, lists, signedOut }: TerminalServer,
   win: Window & typeof globalThis,
   signal: AbortSignal,
 ): LiveTerminals {
@@ -455,7 +455,10 @@ export function createLiveTerminals(
         draw: drawList,
         clear() {
           era += 1;
-          last = [];
+          // The page is covered until the same person is back, and then this list is read
+          // anew. Without its tabs it would try to open one.
+          const isOver = signedOut !== undefined && refusal !== 403;
+          last = isOver ? last : [];
           own.clear();
           readBack = [];
           wanted = undefined;

@@ -26,6 +26,8 @@ createTerminal("#terminal", { features: presetTabbed, server: { calls, lists } }
 - `lists` is the one `liveLists` of your page. The terminal shows two lists of its own with it, so they share your page's one connection. Build the script `@cplieger/httpwire/lists/worker` and serve it at the address you give as `worker`.
 - `server` takes the place of `wsPath` and of the session API under `/api/sessions`. It needs the tabs feature, and a terminal without it does not start.
 
+- `signedOut` is for an app where people sign in. The terminal calls it when the server ends a connection because the sign-in is over, and connects again once it resolves. Cover the page and sign the person in there. Without it an ended sign-in looks like a lost connection.
+
 This package imports neither the client's transport nor `@cplieger/httpwire`. It only describes the shape of what you hand it, so TypeScript tells you at your build when the two do not fit.
 
 ## What the page does with it
