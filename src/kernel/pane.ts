@@ -200,6 +200,8 @@ export interface PaneServices {
   readonly loading: PaneLoading;
   /** `ShellContext.beforeRetry`: settles once every question has an answer. */
   askBeforeRetry(): Promise<void>;
+  /** `TerminalServer.signedOut`. */
+  readonly signedOut: (() => Promise<void>) | undefined;
   onSessionEnded(): void;
   /** This pane's tabpanel half of the ARIA seam, as soon as the panel exists. */
   registerTablist(controller: PaneTablist): void;
@@ -729,6 +731,19 @@ function buildPaneInto(
         await services.askBeforeRetry();
         return true;
       },
+      ...(services.signedOut && {
+        onAccessEnded() {
+          connState.closed();
+          services.signedOut?.().then(
+            () => {
+              engine.connection.connect();
+            },
+            (err: unknown) => {
+              console.error("web-terminal-ui: no sign-in after the last one ended", err);
+            },
+          );
+        },
+      }),
       onProcessExit({ code, reason }) {
         // The definitive 4001 close, or 4004 for a session the server does not
         // know. markReady() first, so an exit that lands before any screen frame

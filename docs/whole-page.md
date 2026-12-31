@@ -63,13 +63,24 @@ The first keeps the prompt above the keyboard of an Android phone. The second ke
 | `name` | The name of your app. Required |
 | `agents` | Every tab runs a program that reports what it is doing. Each tab then shows its [activity dot](tabs.md#the-activity-dot) from the start |
 | `attentionIcons` | Your page serves the [status variants of its icons](tabs.md#cues-outside-the-page) |
-| `persistScrollback` | Keeps the last lines of each terminal in the browser for the next load ([Scrollback persistence](scrollback-persistence.md)). Without it nothing is kept, and what an earlier load kept is deleted |
+| `persistScrollback` | Keeps the last lines of each terminal in the browser for the next load ([Scrollback persistence](scrollback-persistence.md)). Without it nothing is kept, and what an earlier load kept is deleted. The end of a sign-in deletes it too |
 | `programCopy` | With `false`, [no program can write to the clipboard](input.md#the-context-menu-copy-and-paste) |
 | `pictures` | Where [a pasted picture](input.md#pasting-pictures) goes. Without it only text is pasted |
 | `theme` | Your colors, by the names in [Themes](configuration.md#themes). The accent colors the loading screen too |
-| `server` | The terminals in [an API of your own](server-api.md), in place of `/ws` and `/api/sessions` |
 
-All of them but `server` are plain data, so they can come from a JSON file.
+All of them are plain data, so they can come from a JSON file.
+
+## An API of your own
+
+The third argument of `start` is for an app whose terminals are in [an API of its own](server-api.md), in place of `/ws` and `/api/sessions`:
+
+| Field | What it is |
+| --- | --- |
+| `client` | Your generated client, or an object with its functions for the terminals |
+| `lists` | The live lists of your page |
+| `account` | In an app where people sign in. `ended` is called when a sign-in is over, and resolves once the same person is there again. `sections` are what a person sets about their sign-in, for the settings of the page |
+
+An app that is built with `@cplieger/pages` names this module as its home and hands all of it over by itself.
 
 ## Security
 
