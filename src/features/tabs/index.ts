@@ -25,7 +25,7 @@ import { centreChipLabels } from "./ink-centre.js";
 import { SWITCH_ANIMATIONS, SWITCH_CLASSES } from "./switch-anim.js";
 import { createAddressBar, type AddressBar, type RouteOrigin } from "./address-bar.js";
 import { createArrangement } from "./arrangement.js";
-import { createLiveTerminals, WaitingServerError } from "./live.js";
+import { createLiveTerminals, NEEDS_A_PERSON, WaitingServerError } from "./live.js";
 import { formatTabRoute, parseTabRoute, type TabAlias } from "./route.js";
 import type {
   CueStatus,
@@ -288,7 +288,7 @@ const WAITED_OUT: ReadonlySet<SessionErrorCode> = new Set([
 function isRefusal(err: unknown): err is SessionAPIError {
   return (
     err instanceof SessionAPIError &&
-    !(err instanceof WaitingServerError && err.waitsFor === "failed") &&
+    !(err instanceof WaitingServerError && NEEDS_A_PERSON.has(err.waitsFor)) &&
     (err.code === undefined ? err.status === 503 : WAITED_OUT.has(err.code))
   );
 }
@@ -318,6 +318,7 @@ const ERROR_WORDING: Partial<Record<SessionErrorCode, string>> = {
 const WAITS_WORDING: ReadonlyMap<string | undefined, string> = new Map([
   ["installing", "Server is installing what the terminals need"],
   ["retrying", "Server tries a failed installation again"],
+  ["settings", "Look at the settings first. No terminal starts before that"],
   ["failed", "Server could not get ready for terminals. Its log says why"],
 ]);
 
@@ -3381,7 +3382,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
           },
           restoring(waitsFor) {
             const words = WAITS_WORDING.get(waitsFor) ?? ERROR_WORDING.session_restoring ?? "";
-            const reason = waitsFor === "failed" ? words : `${words}, waiting…`;
+            const reason = NEEDS_A_PERSON.has(waitsFor) ? words : `${words}, waiting…`;
             if (!ctx.loadingReason(reason) && !ctx.toast(reason, 8000, "warning")) {
               ctx.announce(reason);
             }

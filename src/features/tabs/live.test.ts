@@ -135,17 +135,18 @@ describe("a page over a server with its own API", () => {
     await until(() => shown(ctx(), "left") !== null);
   });
 
-  it("does not wait for a server that somebody has to repair", async () => {
-    server.notReady = "failed";
+  it.each([
+    ["failed", "Server could not get ready for terminals. Its log says why"],
+    ["settings", "Look at the settings first. No terminal starts before that"],
+  ])("does not wait for a server whose %s need a person", async (why, words) => {
+    server.notReady = why;
     const { surfaces } = await open();
     await until(() => surfaces.toastMessages().length > 0);
     await tick();
-    const asked = server.calls.filter((c) => c === "create").length;
+    const asked = [...server.calls];
     await new Promise((over) => setTimeout(over, 600));
-    expect(server.calls.filter((c) => c === "create")).toHaveLength(asked);
-    expect(surfaces.toastMessages()).toEqual([
-      "Could not open a terminal. Server could not get ready for terminals. Its log says why",
-    ]);
+    expect(server.calls).toEqual(asked);
+    expect(surfaces.toastMessages()).toEqual([`Could not open a terminal. ${words}`]);
   });
 
   it("says why the saved terminals are not back yet, each time it is another reason", async () => {
@@ -411,27 +412,33 @@ describe("a page over a server with its own API", () => {
     server.add("one");
     let isLate = false;
     let halves = 0; // of a call: before the server has it, and before the page has the answer
+    let arrives = (): void => undefined;
+    const arrived = new Promise<void>((over) => {
+      arrives = over;
+    });
     const { root } = await open(
-      { delay: (row) => (row === "all" && isLate && (halves += 1) % 2 === 0 ? 200 : 0) },
+      { delay: (row) => (row === "all" && isLate && (halves += 1) === 2 ? arrived : 0) },
       { signedOut: () => new Promise(() => undefined) },
     );
     await until(() => labels(root).length === 1);
     await tick();
     isLate = true;
-    server.calls.length = 0;
     server.moved();
-    await until(() => server.calls.includes("all"));
+    await until(() => halves === 2);
     root.querySelector<HTMLElement>(".wt-tab-new")?.click();
     await until(() => labels(root).length === 2);
     server.refusesList = 401;
     server.shut();
-    const seen: number[] = [];
-    const end = Date.now() + 500;
+    arrives();
+    const seen = new Set<number>();
     await until(() => {
-      seen.push(labels(root).length);
-      return Date.now() > end;
+      seen.add(labels(root).length);
+      return halves >= 4; // the next list was asked for, and refused
     });
-    expect(new Set(seen)).toEqual(new Set([2]));
+    await tick();
+    seen.add(labels(root).length);
+    expect(halves).toBeGreaterThanOrEqual(4);
+    expect([...seen]).toEqual([2]);
   });
 
   it("gives a new name up while the saved terminals wait for a server that failed", async () => {

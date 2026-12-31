@@ -47,6 +47,9 @@ const CODES: ReadonlyMap<string | undefined, SessionErrorCode> = new Map([
   ["cross_origin_refused", "cross_origin_refused"],
 ]);
 
+/** What a server can wait for that does not end by itself. */
+export const NEEDS_A_PERSON: ReadonlySet<string | undefined> = new Set(["failed", "settings"]);
+
 /** A refusal with what the server waits for: a `not_ready_reason` of `TerminalRows`. */
 export class WaitingServerError extends SessionAPIError {
   constructor(
@@ -247,7 +250,7 @@ export function createLiveTerminals(
       if (a.ok) {
         return a.data;
       }
-      const isWaiting = a.code === "terminals_restoring" && waitsFor !== "failed";
+      const isWaiting = a.code === "terminals_restoring" && !NEEDS_A_PERSON.has(waitsFor);
       if (isWaiting && operation !== CREATE && !signal.aborted) {
         // The server takes it once its saved terminals are back. Who creates one is told to wait.
         await wait(win, a.retryAfterMs ?? RESTORING_MS, signal);
