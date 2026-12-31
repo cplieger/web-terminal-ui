@@ -20,8 +20,9 @@ export type Fate = "ok" | "unsent" | "unanswered";
 export interface Line {
   /** Asked for each call, by the name of its row. */
   fate: (row: string) => Fate;
-  /** How long a call waits before the server has it, and its answer before the page has. */
-  delay: (row: string) => number;
+  /** How long a call waits before the server has it, and its answer before the page has: in
+   *  milliseconds, or until the promise is settled. */
+  delay: (row: string) => number | Promise<void>;
 }
 
 interface TerminalsServer {
@@ -51,7 +52,8 @@ interface TerminalsServer {
 }
 
 const lost = { ok: false, status: 0, failure: "network" } as const;
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number | Promise<void>): Promise<void> =>
+  typeof ms === "number" ? new Promise((r) => setTimeout(r, ms)) : ms;
 
 export function createTerminalsServer(): TerminalsServer {
   const moves = new Set<() => void>();
