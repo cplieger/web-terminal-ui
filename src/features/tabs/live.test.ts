@@ -88,7 +88,8 @@ describe("a page over a server with its own API", () => {
   });
 
   it("goes back to the tab before a new one", async () => {
-    const { root, ctx } = await open();
+    // The list with the new tab's name takes its time.
+    const { root, ctx } = await open({ delay: (row) => (row === "all" ? 100 : 0) });
     await until(() => shown(ctx(), "left") !== null && location.hash !== "");
     const first = shown(ctx(), "left");
     const pushed = pushesSince();
