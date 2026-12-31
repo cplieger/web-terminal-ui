@@ -12,10 +12,11 @@ function withDot(text: string, color: string): string | null {
     return null;
   }
   // Without a viewBox the size below would cut the icon and not scale it.
-  const width = Number.parseFloat(own.getAttribute("width") ?? "");
-  const height = Number.parseFloat(own.getAttribute("height") ?? "");
-  if (!own.hasAttribute("viewBox") && width > 0 && height > 0) {
-    own.setAttribute("viewBox", `0 0 ${String(width)} ${String(height)}`);
+  if (!own.hasAttribute("viewBox")) {
+    const [width, height] = [own.width.baseVal, own.height.baseVal];
+    if ([width, height].every((one) => one.unitType !== SVGLength.SVG_LENGTHTYPE_PERCENTAGE)) {
+      own.setAttribute("viewBox", `0 0 ${String(width.value)} ${String(height.value)}`);
+    }
   }
   own.removeAttribute("x");
   own.removeAttribute("y");
@@ -28,8 +29,16 @@ function withDot(text: string, color: string): string | null {
     dot.setAttribute(name, value);
   }
   // A rule in the icon's own stylesheet would win over attributes.
-  dot.style.setProperty("fill", color, "important");
-  dot.style.setProperty("stroke", "none", "important");
+  for (const [name, value] of Object.entries({
+    display: "inline",
+    visibility: "visible",
+    opacity: "1",
+    fill: color,
+    "fill-opacity": "1",
+    stroke: "none",
+  })) {
+    dot.style.setProperty(name, value, "important");
+  }
   const drawing = icon.createElementNS(SVG, "svg");
   for (const [name, value] of Object.entries({ width: "64", height: "64", viewBox: "0 0 32 32" })) {
     drawing.setAttribute(name, value);
@@ -49,8 +58,8 @@ interface Icon {
 /** Puts a dot onto the icon links of `doc`, in the color it is called with, and takes it away
  *  with null. Undefined where the page has no SVG among its icons. Every link gets it, because
  *  browsers differ in the one they show. `rel~="icon"` leaves the icon of a home screen out:
- *  the system has kept that one since the app was installed. An icon that cannot be loaded, or
- *  a policy that lets no `data:` picture in, leaves the page's own icon where it is. */
+ *  the system has kept that one since the app was installed. A link whose icon cannot be
+ *  loaded, or a policy that lets no `data:` picture in, keeps the page's own. */
 export function statusIcon(doc: Document): ((color: string | null) => void) | undefined {
   const links = [...doc.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]')];
   const isDrawing = (link: HTMLLinkElement): boolean =>
@@ -66,63 +75,59 @@ export function statusIcon(doc: Document): ((color: string | null) => void) | un
     source: (isDrawing(link) ? link : first).href,
   }));
   const loaded = new Map<string, string>();
-  let wanted: string | null = null;
+  /** Counts the calls: only the last one may still change a link. */
+  let calls = 0;
 
-  function restore(): void {
-    for (const { link, href, type } of icons) {
-      link.setAttribute("href", href);
-      if (type !== null) {
-        link.type = type;
+  function restore({ link, href, type }: Icon): void {
+    link.setAttribute("href", href);
+    if (type !== null) {
+      link.type = type;
+    }
+  }
+  /** The address of the icon at `source` with a dot, or null when there is none. */
+  async function draw(source: string, color: string): Promise<string | null> {
+    try {
+      let text = loaded.get(source);
+      if (text === undefined) {
+        const answer = await fetch(source);
+        text = answer.ok ? await answer.text() : "";
       }
-    }
-  }
-  async function load(source: string): Promise<string> {
-    const known = loaded.get(source);
-    if (known !== undefined) {
-      return known;
-    }
-    const answer = await fetch(source);
-    if (!answer.ok) {
-      throw new Error(`the icon answers ${String(answer.status)}`);
-    }
-    const text = await answer.text();
-    loaded.set(source, text);
-    return text;
-  }
-  async function draw(color: string): Promise<void> {
-    const drawn = new Map<string, string>();
-    for (const source of new Set(icons.map((icon) => icon.source))) {
-      const address = withDot(await load(source), color);
+      const address = withDot(text, color);
       if (address === null) {
-        throw new Error("the icon is no SVG");
+        return null;
       }
       const picture = doc.createElement("img");
       picture.src = address;
       await picture.decode();
-      drawn.set(source, address);
-    }
-    if (wanted !== color) {
-      return;
-    }
-    for (const { link, type, source } of icons) {
-      if (type !== null) {
-        link.type = "image/svg+xml";
-      }
-      link.href = drawn.get(source) ?? link.href;
+      loaded.set(source, text);
+      return address;
+    } catch {
+      return null;
     }
   }
 
   return (color) => {
-    wanted = color;
+    const call = ++calls;
     if (color === null) {
-      restore();
+      icons.forEach(restore);
       return;
     }
-    draw(color).catch(() => {
-      // Not the dot of the status before.
-      if (wanted === color) {
-        restore();
-      }
-    });
+    for (const source of new Set(icons.map((icon) => icon.source))) {
+      void draw(source, color).then((address) => {
+        if (call !== calls) {
+          return;
+        }
+        for (const icon of icons.filter((one) => one.source === source)) {
+          if (address === null) {
+            restore(icon); // no dot, and not that of the status before
+            continue;
+          }
+          if (icon.type !== null) {
+            icon.link.type = "image/svg+xml";
+          }
+          icon.link.href = address;
+        }
+      });
+    }
   };
 }

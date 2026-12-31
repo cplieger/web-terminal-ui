@@ -96,21 +96,27 @@ type PictureCall = (
   options: CallOptions,
 ) => Promise<ServerAnswer<{ readonly path: string }>>;
 
-function picturesOf(options: PagePictures, client: PageServer["client"] = {}): PicturesOptions {
+function picturesOf(
+  options: PagePictures,
+  client: PageServer["client"],
+  isAway: () => boolean,
+): PicturesOptions {
   if ("store" in options) {
     return options;
   }
   const { call, ...rest } = options;
-  const add = client[call];
+  const add = Object.hasOwn(client, call) ? client[call] : undefined;
   if (typeof add !== "function") {
     throw new Error(`web-terminal-ui: pictures: the app's API has no "${call}"`);
   }
+  // A paste belongs to the sign-in in which it was made: once that has ended, no picture
+  // follows and no path is typed.
   const store: StorePicture = async (picture, signal) => {
-    const answer = await (add as PictureCall).call(
-      client,
-      { body: picture, bodyType: picture.type },
-      { signal },
-    );
+    const args = { body: picture, bodyType: picture.type };
+    const answer = isAway() ? null : await (add as PictureCall).call(client, args, { signal });
+    if (answer === null || isAway()) {
+      return { status: 401 };
+    }
     return answer.ok ? answer.data : { status: answer.status };
   };
   return { ...rest, store };
@@ -223,7 +229,7 @@ export function start(
         ...(programCopy === undefined ? {} : { programCopy }),
         ...(options.pictures === undefined
           ? {}
-          : { pictures: pictures(picturesOf(options.pictures, server?.client)) }),
+          : { pictures: pictures(picturesOf(options.pictures, server?.client ?? {}, isAway)) }),
       }),
     split: true,
     announce: (...words) => {

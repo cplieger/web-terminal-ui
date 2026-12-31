@@ -609,6 +609,33 @@ describe("an icon with a dot drawn onto it", () => {
     await isDrawn(one);
   });
 
+  it("comes on the icon that can be loaded when another cannot", async () => {
+    const own = iconOf(BLUE);
+    const [good, bad] = [link(own), link("/__none__/dark.svg")];
+    bind();
+    paint("done");
+    await isDrawn(good);
+    expect(bad.getAttribute("href")).toBe("/__none__/dark.svg");
+  });
+
+  it("stays when the load for an earlier one of the same color fails late", async () => {
+    const one = link("/icon.svg");
+    const waiting: ((answer: Response) => void)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>((over) => waiting.push(over))),
+    );
+    bind();
+    paint("input");
+    paint(null);
+    paint("input");
+    waiting[1]?.(new Response(BLUE));
+    await isDrawn(one);
+    waiting[0]?.(new Response("", { status: 502 }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(one.href).toMatch(/^data:/);
+  });
+
   it("leaves a page alone that has no SVG", () => {
     link("/favicon.png", "image/png");
     bind();

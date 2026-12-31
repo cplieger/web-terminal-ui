@@ -77,6 +77,17 @@ describe("what goes to the server", () => {
     expect(fetched).not.toHaveBeenCalled();
   });
 
+  it("sends no other picture once the terminal is gone", async () => {
+    const life = new AbortController();
+    const store = vi.fn<StorePicture>(() => {
+      life.abort();
+      return Promise.resolve({ path: PATH });
+    });
+    const own = pictures({ store, folder: FOLDER });
+    await own.store([await png(), await png()], life.signal);
+    expect(store).toHaveBeenCalledOnce();
+  });
+
   it("ends with the first picture that is not stored", async () => {
     fetched.mockResolvedValueOnce(stored(PATH));
     fetched.mockResolvedValueOnce(new Response("{}", { status: 413 }));
@@ -369,6 +380,36 @@ describe("a paste of the browser", () => {
         undefined,
         "warning",
       );
+    });
+    expect(one.send).not.toHaveBeenCalled();
+  });
+
+  it("types nothing where no picture is taken", async () => {
+    one.release();
+    one = pane({ maxFiles: 0 });
+    one.input.dispatchEvent(pasteEvent([await file()]));
+    await vi.waitFor(() => {
+      expect(one.toast).toHaveBeenCalledExactlyOnceWith(
+        "Skipped 1 image: over 0 at once",
+        undefined,
+        "warning",
+      );
+    });
+    expect(one.send).not.toHaveBeenCalled();
+  });
+
+  it("types nothing into a tab that was opened meanwhile", async () => {
+    one.session.id = null;
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    fetched.mockReturnValue(promise);
+    one.input.dispatchEvent(pasteEvent([await file()]));
+    await vi.waitFor(() => {
+      expect(fetched).toHaveBeenCalledTimes(1);
+    });
+    one.session.id = "s1";
+    resolve(stored(PATH));
+    await vi.waitFor(() => {
+      expect(one.toast).toHaveBeenCalledOnce();
     });
     expect(one.send).not.toHaveBeenCalled();
   });

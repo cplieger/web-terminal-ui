@@ -56,7 +56,7 @@ Your server gets one POST at `store` for each picture, one after the other. The 
 - `store` can be a function instead. It gets the picture as a `Blob` and an `AbortSignal`, and answers `{ path }`, or `{ status }` with the HTTP status of the refusal.
 - The page makes a picture at most 2000 pixels long on its longest edge, unless the browser cannot read it. Check the type and the size on your server all the same, because a script can send anything to that address.
 - `maxFiles` is how many pictures of one paste are sent, 25 by default. A toast says how many were left out. `maxBytes` is the largest picture your server takes, 256 MiB by default.
-- The page types only a path that is directly in `folder` and holds nothing but letters, digits and `. _ -`, since a shell reads it.
+- The page types only a path that is directly in `folder` and whose name begins with a letter, a digit or `_` and holds nothing else but these, `.` and `-`, since a shell reads it.
 - A toast says "Image too large to paste" for a 413 and for a picture over `maxBytes`, and "Image upload failed" for every other failure. The page then types nothing, and what it had sent of the same paste before stays on your server. When another tab is on screen by the time the picture is stored, or the shell has started again, nothing is typed and a toast says so. All of them carry `"warning"`.
 
 ## Predictive echo

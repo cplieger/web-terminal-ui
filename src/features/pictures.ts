@@ -155,6 +155,7 @@ export function pictures(options: PicturesOptions): PicturePaste {
       try {
         // One after the other, so that the server stores them in the order of the paste.
         for (const picture of ready) {
+          signal.throwIfAborted();
           const path = await send(picture, signal);
           if (typeof path !== "string") {
             return path;

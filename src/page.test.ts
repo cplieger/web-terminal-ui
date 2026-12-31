@@ -274,6 +274,28 @@ describe("the page of an app with an API of its own", () => {
     expect(server.fetch).not.toHaveBeenCalled();
   });
 
+  it("types no path once the sign-in has ended", async () => {
+    let away = false;
+    const own = ownServer({ account: mika({ isAway: () => away }) });
+    const picturesAdd = vi.fn(() => {
+      away = true;
+      return Promise.resolve({ ok: true, data: { path: "/srv/a.png" } });
+    });
+    const options = { name: "My terminals", pictures: { call: "picturesAdd", folder: "/srv" } };
+    record(start(root, options, { ...own, client: { ...own.client, picturesAdd } }));
+    await until(() => tabs().length === 1);
+    const send = vi.mocked(fake.engine().connection.sendBinary);
+    send.mockClear();
+    const two = ["a.png", "b.png"].map((name) => new File(["x"], name, { type: "image/png" }));
+    const paste = new ClipboardEvent("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: { files: two } });
+    root.querySelector(".term-input")?.dispatchEvent(paste);
+    await until(() => picturesAdd.mock.calls.length > 0);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(picturesAdd).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("says at the start when its API has no such call", () => {
     const options = { name: "My terminals", pictures: { call: "picturesAdd", folder: "/srv" } };
     expect(() => start(root, options, ownServer())).toThrow(/no "picturesAdd"/);
