@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeServer, until, type FakeSessionServer } from "./features/tabs/test-helpers/split.js";
 import { TEXT_SIZES } from "./kernel/text-size.js";
 import type { TerminalHandle } from "./kernel/types.js";
-import { start, type PageOptions, type PageServer } from "./page.js";
+import { start, type PageAccount, type PageOptions, type PageServer } from "./page.js";
+import { ackEpoch } from "./test-helpers/store-epoch.js";
 import { record } from "./test-helpers/mounted-registry.js";
 
 const fake = await vi.hoisted(async () => {
@@ -29,6 +30,14 @@ beforeEach(() => {
 });
 afterEach(() => {
   document.body.replaceChildren();
+});
+
+/** Mika is signed in. */
+const mika = (more: Partial<PageAccount> = {}): PageAccount => ({
+  ended: () => Promise.resolve(),
+  isAway: () => false,
+  keptUnder: "cp-person:",
+  ...more,
 });
 
 /** An app's own API with one terminal in it. */
@@ -250,7 +259,7 @@ describe("the page of an app with an API of its own", () => {
   it("waits for the next sign-in when the last one has ended", async () => {
     let signIn = (): void => undefined;
     const ended = vi.fn(() => new Promise<void>((over) => (signIn = over)));
-    record(start(root, { name: "My terminals" }, ownServer({ account: { ended } })));
+    record(start(root, { name: "My terminals" }, ownServer({ account: mika({ ended }) })));
     await until(() => tabs().length === 1);
     const connect = vi.mocked(fake.engine().connection.connect);
     const before = connect.mock.calls.length;
@@ -261,23 +270,34 @@ describe("the page of an app with an API of its own", () => {
     await until(() => connect.mock.calls.length === before + 1);
   });
 
-  it("deletes the lines kept in the browser when a sign-in ends", async () => {
-    let signIn = (): void => undefined;
-    const own = ownServer({
-      account: { ended: () => new Promise<void>((over) => (signIn = over)) },
-    });
+  it("keeps lines and says something only while the person is there", async () => {
+    let isAway = false;
+    const own = ownServer({ account: mika({ isAway: () => isAway }) });
+    localStorage.setItem("wt.scrollback.old", `${String(Date.now())}\n{}`);
     record(start(root, { name: "My terminals", persistScrollback: true }, own));
     await until(() => tabs().length === 1);
-    const key = "wt.scrollback.aaaaaaaaaaaaaaaa";
-    localStorage.setItem(key, `${String(Date.now())}\n{}`);
-    fake.callbacks().onAccessEnded?.();
-    expect(localStorage.getItem(key)).toBeNull();
-    signIn();
+    const kept = (): string[] => Object.keys(localStorage).filter((k) => k.includes("scrollback"));
+    expect(kept()).toEqual([]);
+    const store = fake.engine().renderer.boundStore();
+    ackEpoch(store, 1);
+    const writeAndLeave = (index: number): void => {
+      const lines = [[{ t: `line ${String(index)}`, f: -1, b: -1, a: 0, uc: -1 }]];
+      store.applyScroll({ type: "scroll", firstIndex: index, lines });
+      window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    };
+    isAway = true;
+    writeAndLeave(0);
+    expect(kept()).toEqual([]);
+    isAway = false;
+    writeAndLeave(1);
+    expect(kept()).toEqual(["cp-person:wt.scrollback.aaaaaaaaaaaaaaaa"]);
   });
 
   it("keeps its tabs while nobody is signed in, and opens none", async () => {
     let clear = (): void => undefined;
-    const own = ownServer({ account: { ended: () => new Promise<void>(() => undefined) } });
+    const own = ownServer({
+      account: mika({ ended: () => new Promise<void>(() => undefined) }),
+    });
     const create = vi.fn();
     record(
       start(
@@ -313,7 +333,7 @@ describe("the page of an app with an API of its own", () => {
       return undefined;
     });
     const sections = [{ name: "account", label: "Account", terms: [], open }];
-    const own = ownServer({ account: { ended: () => Promise.resolve(), sections } });
+    const own = ownServer({ account: mika({ sections }) });
     record(start(root, { name: "My terminals" }, own));
     await until(() => tabs().length === 1);
     root.querySelector<HTMLElement>("button[aria-label='Settings']")?.click();
@@ -326,7 +346,17 @@ describe("the page of an app with an API of its own", () => {
     expect(settings?.textContent).toContain("signed in as Mika");
   });
 
-  it("says what is missing in an API without terminals", () => {
-    expect(() => start(root, { name: "My terminals" }, { client: {} })).toThrow(/no terminals/u);
+  it("takes the terminals from /api/sessions where that API has none, and still the account", async () => {
+    const sections = [{ name: "account", label: "Account", terms: [], open: () => undefined }];
+    record(start(root, { name: "My terminals" }, { client: {}, account: mika({ sections }) }));
+    await until(() => tabs().length === 2);
+    root.querySelector<HTMLElement>("button[aria-label='Settings']")?.click();
+    await until(() => root.querySelector(".wt-settings")?.textContent.includes("Account") === true);
+    expect(server.fetch).toHaveBeenCalled();
+  });
+
+  it("says what is missing in an API without live lists", () => {
+    const { client } = ownServer();
+    expect(() => start(root, { name: "My terminals" }, { client })).toThrow(/no live lists/u);
   });
 });
