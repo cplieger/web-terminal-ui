@@ -116,4 +116,8 @@ export interface TerminalServer {
   readonly calls: TerminalCalls;
   /** The live lists of your page. The terminal shows two of its own with them. */
   readonly lists: ServerLists;
+  /** Called when the server ends a terminal's connection because the sign-in behind it is
+   *  over. Cover the page, sign the person in, and resolve: the terminal then connects again.
+   *  Without it an ended sign-in looks like a lost connection. */
+  readonly signedOut?: () => Promise<void>;
 }

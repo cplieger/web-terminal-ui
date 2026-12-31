@@ -14,7 +14,7 @@ import "../css/bundles/page.css";
 import { announce, installAnnouncer } from "@cplieger/ui/announce";
 import { toast } from "@cplieger/ui/toast";
 import { pictures, type PicturesOptions } from "./features/pictures.js";
-import { settingsMenu } from "./features/settings-menu.js";
+import { settingsMenu, type SettingsSection } from "./features/settings-menu.js";
 import { hideVisually } from "./kernel/a11y.js";
 import { createTerminal } from "./kernel/kernel.js";
 import { clearLocalScrollback, localScrollbackStorage } from "./kernel/scrollback-storage.js";
@@ -23,7 +23,7 @@ import { LOADING_OVERLAY_CLASSES, type PublicThemeToken } from "./kernel/style-c
 import type { CreateTerminalOptions, TerminalHandle } from "./kernel/types.js";
 import { buildTabbed } from "./presets/tabbed.js";
 
-/** What an app says about its terminal page. All of it but `server` is plain data. */
+/** What an app says about its terminal page, all of it plain data. */
 export interface PageOptions {
   /** The name of the app, which is the page's heading for a screen reader. */
   readonly name: string;
@@ -41,8 +41,35 @@ export interface PageOptions {
   readonly pictures?: PicturesOptions;
   /** The app's colors. The accent also colors the loading screen. */
   readonly theme?: Readonly<Partial<Record<PublicThemeToken, string>>>;
-  /** The terminals in an API of the app's own, in place of `/ws` and `/api/sessions`. */
-  readonly server?: TerminalServer;
+}
+
+/** The app's own API, in place of `/ws` and `/api/sessions`. An app built with
+ *  `@cplieger/pages` hands it over by itself. */
+export interface PageServer {
+  /** The generated client, with the calls of the engine's `terminalwire`. */
+  readonly client: Readonly<Record<string, unknown>>;
+  readonly lists?: TerminalServer["lists"];
+  /** In an app where people sign in. */
+  readonly account?: PageAccount;
+}
+
+export interface PageAccount {
+  /** Call it when a sign-in has ended: it resolves once the same person is there again. */
+  readonly ended: () => Promise<void>;
+  /** What a person sets about their sign-in, for the settings of the page. */
+  readonly sections?: readonly SettingsSection[];
+}
+
+/** `server` as the terminal takes it. */
+function terminalsOf({ client, lists, account }: PageServer): TerminalServer {
+  if (typeof client["terminalsAll"] !== "function" || lists === undefined) {
+    throw new Error("web-terminal-ui: the app's API has no terminals, or no live lists");
+  }
+  return {
+    calls: client as unknown as TerminalServer["calls"],
+    lists,
+    ...(account === undefined ? {} : { signedOut: account.ended }),
+  };
 }
 
 const raiseToast: NonNullable<CreateTerminalOptions["toast"]> = ({
@@ -107,16 +134,12 @@ function furnish(
  *  holds nothing yet, or the loading screen. Call it once: a second call throws and leaves
  *  the page as it is. When the element is missing, or something else ends the start, the
  *  page shows the panel of `createTerminal` with its Reload button. */
-export function start(target: HTMLElement | string, options: PageOptions): TerminalHandle {
-  const {
-    name,
-    agents,
-    attentionIcons,
-    persistScrollback,
-    programCopy,
-    theme = {},
-    server,
-  } = options;
+export function start(
+  target: HTMLElement | string,
+  options: PageOptions,
+  server?: PageServer,
+): TerminalHandle {
+  const { name, agents, attentionIcons, persistScrollback, programCopy, theme = {} } = options;
   const root = typeof target === "string" ? document.querySelector<HTMLElement>(target) : target;
   // With a terminal in it already, `createTerminal` refuses, and nothing is touched before.
   const free = root?.querySelector(".wt-root") === null;
@@ -130,7 +153,7 @@ export function start(target: HTMLElement | string, options: PageOptions): Termi
     features: () =>
       buildTabbed(agents === true, {
         attentionIcons: attentionIcons === true,
-        settings: settingsMenu(),
+        settings: settingsMenu({ sections: server?.account?.sections ?? [] }),
         ...(programCopy === undefined ? {} : { programCopy }),
         ...(options.pictures === undefined ? {} : { pictures: pictures(options.pictures) }),
       }),
@@ -140,6 +163,6 @@ export function start(target: HTMLElement | string, options: PageOptions): Termi
     theme,
     ...(made === null ? {} : { loading: made.loading }),
     ...(persistScrollback === true ? { persistScrollback: localScrollbackStorage() } : {}),
-    ...(server === undefined ? {} : { server }),
+    ...(server === undefined ? {} : { server: terminalsOf(server) }),
   });
 }
