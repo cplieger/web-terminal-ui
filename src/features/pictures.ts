@@ -12,12 +12,20 @@ const LONGEST_EDGE = 2000;
 
 const TYPES: readonly string[] = ["image/png", "image/jpeg", "image/webp"];
 
+/** Stores one picture and answers its path, or the HTTP status of the refusal: 413 says that
+ *  the picture is too large. */
+export type StorePicture = (
+  picture: Blob,
+  signal: AbortSignal,
+) => Promise<{ readonly path: string } | { readonly status: number }>;
+
 /** Options of `pictures`. */
 export interface PicturesOptions {
-  /** The address of your server that stores a picture. It gets one POST for each picture of
-   *  the paste, with the picture as the body and its type as `Content-Type`, and answers
-   *  `{ "path": "<path>" }`. A 413 says that it is too large. */
-  readonly url: string;
+  /** The address of your server that stores a picture, or a function that stores it. The
+   *  address gets one POST for each picture of the paste, with the picture as the body and its
+   *  type as `Content-Type`, and answers `{ "path": "<path>" }`. A 413 says that it is too
+   *  large. */
+  readonly store: string | StorePicture;
   /** The folder your server stores them in: an absolute path of letters, digits and
    *  `. _ - /`. An answer with a path that is not directly in it types nothing. */
   readonly folder: string;
@@ -61,16 +69,22 @@ async function shrink(picture: Blob): Promise<Blob> {
   }
 }
 
-/** The path the answer names, or null when it is not directly in `folder`: it is typed into a
- *  shell, so nothing else may stand in it. */
-function pathIn(answer: unknown, folder: string): string | null {
-  const path = (answer as { readonly path?: unknown } | null)?.path;
-  return typeof path === "string" &&
-    path.startsWith(`${folder}/`) &&
-    /^\w[\w.-]*$/.test(path.slice(folder.length + 1))
-    ? path
-    : null;
-}
+const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === "object" && value !== null;
+
+/** Stores pictures at `url`. */
+const at =
+  (url: string): StorePicture =>
+  async (picture, signal) => {
+    const answer = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": picture.type },
+      body: picture,
+      credentials: "same-origin",
+      signal,
+    });
+    return answer.ok ? ((await answer.json()) as { path: string }) : { status: answer.status };
+  };
 
 const FAILED: StoredPictures = { ok: false, tooLarge: false };
 const TOO_LARGE: StoredPictures = { ok: false, tooLarge: true };
@@ -78,24 +92,29 @@ const TOO_LARGE: StoredPictures = { ok: false, tooLarge: true };
 /** Lets a paste carry pictures: hand it to `clipboard` or to a preset as `pictures`. Each
  *  picture is stored by your server, and its path is typed at the prompt, without Enter. */
 export function pictures(options: PicturesOptions): PicturePaste {
-  const { url, folder, maxFiles = 25, maxBytes = 256 * 1024 * 1024 } = options;
+  const { store, folder, maxFiles = 25, maxBytes = 256 * 1024 * 1024 } = options;
   if (!/^(?:\/[\w-][\w.-]*)+$/.test(folder)) {
     throw new Error(`web-terminal-ui: pictures: "${folder}" is no absolute path of plain names`);
   }
 
-  /** The path of one stored picture, or why there is none. */
+  const put = typeof store === "string" ? at(store) : store;
+
+  /** The path of one stored picture, or why there is none. The path has to be directly in
+   *  `folder`: it is typed into a shell, so nothing else may stand in it. */
   async function send(picture: Blob, signal: AbortSignal): Promise<string | StoredPictures> {
-    const answer = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": picture.type },
-      body: picture,
-      credentials: "same-origin",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(SEND_TIMEOUT_MS)]),
-    });
-    if (!answer.ok) {
-      return answer.status === 413 ? TOO_LARGE : FAILED;
+    const answer: unknown = await put(
+      picture,
+      AbortSignal.any([signal, AbortSignal.timeout(SEND_TIMEOUT_MS)]),
+    );
+    const { path, status } = isObject(answer) ? answer : {};
+    if (
+      typeof path === "string" &&
+      path.startsWith(`${folder}/`) &&
+      /^\w[\w.-]*$/.test(path.slice(folder.length + 1))
+    ) {
+      return path;
     }
-    return pathIn(await answer.json(), folder) ?? FAILED;
+    return status === 413 ? TOO_LARGE : FAILED;
   }
 
   return {

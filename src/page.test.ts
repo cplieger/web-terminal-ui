@@ -193,7 +193,7 @@ describe("the lines a browser keeps", () => {
 });
 
 it("sends a pasted picture where the app says", async () => {
-  await page({ pictures: { url: "/api/pictures", folder: "/srv" } });
+  await page({ pictures: { store: "/api/pictures", folder: "/srv" } });
   const data = new DataTransfer();
   data.items.add(new File(["x"], "a.png", { type: "image/png" }));
   root
@@ -254,6 +254,29 @@ describe("the page of an app with an API of its own", () => {
     record(start(root, { name: "My terminals" }, ownServer()));
     await until(() => tabs().length === 1);
     expect(server.fetch).not.toHaveBeenCalled();
+  });
+
+  it("stores a pasted picture by the call that the app names", async () => {
+    const own = ownServer();
+    const picturesAdd = vi.fn(() => Promise.resolve({ ok: false, status: 413 }));
+    const options = { name: "My terminals", pictures: { call: "picturesAdd", folder: "/srv" } };
+    record(start(root, options, { ...own, client: { ...own.client, picturesAdd } }));
+    await until(() => tabs().length === 1);
+    const picture = new File(["x"], "a.png", { type: "image/png" });
+    const paste = new ClipboardEvent("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: { files: [picture] } });
+    root.querySelector(".term-input")?.dispatchEvent(paste);
+    await until(() => document.body.textContent.includes("Image too large to paste"));
+    expect(picturesAdd).toHaveBeenCalledExactlyOnceWith(
+      { body: expect.any(Blob) as Blob, bodyType: "image/png" },
+      { signal: expect.any(AbortSignal) as AbortSignal },
+    );
+    expect(server.fetch).not.toHaveBeenCalled();
+  });
+
+  it("says at the start when its API has no such call", () => {
+    const options = { name: "My terminals", pictures: { call: "picturesAdd", folder: "/srv" } };
+    expect(() => start(root, options, ownServer())).toThrow(/no "picturesAdd"/);
   });
 
   it("waits for the next sign-in when the last one has ended", async () => {

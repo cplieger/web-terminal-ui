@@ -4,12 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vite
 import type { FeatureInstance, TerminalContext } from "../kernel/types.js";
 import { mountTerminal } from "../test-helpers/mount.js";
 import { clipboard, type ClipboardApi } from "./clipboard.js";
-import { pictures } from "./pictures.js";
+import { pictures, type StorePicture } from "./pictures.js";
 
 const FOLDER = "/srv/pictures";
 const PATH = `${FOLDER}/pasted-2026-08-15T08-42-11.png`;
 const taker = (more: { maxFiles?: number; maxBytes?: number } = {}): ReturnType<typeof pictures> =>
-  pictures({ url: "/api/pictures", folder: FOLDER, ...more });
+  pictures({ store: "/api/pictures", folder: FOLDER, ...more });
 
 async function png(width = 8, height = 8): Promise<Blob> {
   const canvas = new OffscreenCanvas(width, height);
@@ -64,6 +64,19 @@ describe("what goes to the server", () => {
     ]);
   });
 
+  it("goes to a function of the app where it names one", async () => {
+    const store = vi.fn<StorePicture>();
+    store.mockResolvedValueOnce({ path: PATH });
+    store.mockResolvedValueOnce({ status: 413 });
+    const picture = await png();
+    const own = pictures({ store, folder: FOLDER });
+    const { signal } = new AbortController();
+    expect(await own.store([picture], signal)).toEqual({ ok: true, paths: [PATH] });
+    expect(store.mock.calls[0]?.[0]).toBe(picture);
+    expect(await own.store([picture], signal)).toEqual({ ok: false, tooLarge: true });
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
   it("ends with the first picture that is not stored", async () => {
     fetched.mockResolvedValueOnce(stored(PATH));
     fetched.mockResolvedValueOnce(new Response("{}", { status: 413 }));
@@ -110,7 +123,7 @@ describe("what goes to the server", () => {
   it.each(["", "pictures", "/", "/srv/", "/srv/../etc", "/my pictures", "/srv\n", "/srv/$(id)"])(
     "refuses %j as the folder",
     (folder) => {
-      expect(() => pictures({ url: "/x", folder })).toThrow(/no absolute path/);
+      expect(() => pictures({ store: "/x", folder })).toThrow(/no absolute path/);
     },
   );
 });
