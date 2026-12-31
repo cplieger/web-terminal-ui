@@ -52,9 +52,23 @@ afterEach(() => {
 const labels = (root: HTMLElement): string[] =>
   chips(root).map((c) => c.querySelector(".wt-tab-label")?.textContent ?? "");
 
-async function open(line?: Partial<Line>): Promise<ScriptedMount & { root: HTMLElement }> {
+/** Gives the first tab another name, as a person does. */
+function renameFirst(page: HTMLElement, name: string): void {
+  menuItem(openTabMenu(page, labels(page)[0] ?? ""), "Rename\u2026").click();
+  const input = page.querySelector<HTMLInputElement>(".wt-tab-rename");
+  if (input === null) {
+    throw new Error("no field");
+  }
+  input.value = name;
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+}
+
+async function open(
+  line?: Partial<Line>,
+  more?: Partial<TerminalServer>,
+): Promise<ScriptedMount & { root: HTMLElement }> {
   const root = rootIn(1000);
-  const page: TerminalServer = server.page(line);
+  const page: TerminalServer = { ...server.page(line), ...more };
   return { ...(await mountScripted(root, { opts: { server: page } })), root };
 }
 
@@ -84,6 +98,48 @@ describe("a page over a server with its own API", () => {
     server.moved();
     await until(() => shown(ctx(), "left") === "one");
     expect(server.calls).not.toContain("create");
+  });
+
+  it.each([
+    ["starting", "Server is not ready yet, waiting…"],
+    ["installing", "Server is installing what the terminals need, waiting…"],
+    ["retrying", "Server tries a failed installation again, waiting…"],
+  ])("says what a server that is %s waits for, and opens the terminal then", async (why, words) => {
+    server.notReady = why;
+    const { surfaces, ctx } = await open();
+    await until(() => surfaces.toastMessages().length > 0);
+    expect(surfaces.toastMessages()).toEqual([words]);
+    server.notReady = "";
+    await until(() => shown(ctx(), "left") !== null);
+  });
+
+  it("does not wait for a server that somebody has to repair", async () => {
+    server.notReady = "failed";
+    const { surfaces } = await open();
+    await until(() => surfaces.toastMessages().length > 0);
+    await tick();
+    const asked = server.calls.filter((c) => c === "create").length;
+    await new Promise((over) => setTimeout(over, 600));
+    expect(server.calls.filter((c) => c === "create")).toHaveLength(asked);
+    expect(surfaces.toastMessages()).toEqual([
+      "Could not open a terminal. Server could not get ready for terminals. Its log says why",
+    ]);
+  });
+
+  it("says why the saved terminals are not back yet, each time it is another reason", async () => {
+    server.restoring = true;
+    server.notReady = "installing";
+    const { surfaces } = await open();
+    await until(() => surfaces.toastMessages().length > 0);
+    server.notReady = "failed";
+    server.moved();
+    await until(() => surfaces.toastMessages().length > 1);
+    server.moved();
+    await tick();
+    expect(surfaces.toastMessages()).toEqual([
+      "Server is installing what the terminals need, waiting…",
+      "Server could not get ready for terminals. Its log says why",
+    ]);
   });
 
   it("waits for the list when its first reads get no answer, and opens where it was", async () => {
@@ -176,15 +232,8 @@ describe("a page over a server with its own API", () => {
       fate: () => "ok",
     });
     await until(() => labels(root).join() === "before");
-    const page = root;
     const rename = (name: string): void => {
-      menuItem(openTabMenu(page, labels(page)[0] ?? ""), "Rename\u2026").click();
-      const input = page.querySelector<HTMLInputElement>(".wt-tab-rename");
-      if (input === null) {
-        throw new Error("no field");
-      }
-      input.value = name;
-      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      renameFirst(root, name);
     };
     server.refuses = "terminal_unknown";
     rename("draft");
@@ -283,8 +332,9 @@ describe("a page over a server with its own API", () => {
     expect(server.calls).not.toContain("close");
   });
 
-  it("posts a program's message with the tab's name, until somebody has seen what it was about", async () => {
-    const posts: { title: string; body: string | undefined; open: boolean }[] = [];
+  /** The notifications of the page. */
+  function posted(): { title: string; body: string | undefined; open: boolean }[] {
+    const posts: ReturnType<typeof posted> = [];
     vi.stubGlobal(
       "Notification",
       class {
@@ -299,6 +349,72 @@ describe("a page over a server with its own API", () => {
         }
       },
     );
+    return posts;
+  }
+
+  it("keeps its tabs when the sign-in has ended, and takes a program's message off the desktop", async () => {
+    const posts = posted();
+    server.add("one");
+    server.add("two", { name: "builds" });
+    const { root } = await open({}, { signedOut: () => new Promise(() => undefined) });
+    await until(() => labels(root).length === 2);
+    server.change("two", { status: "done", status_seq: 1, seen_seq: 0 });
+    server.say("two", { text: "Task finished" });
+    await until(() => posts.length === 1);
+    server.refusesList = 401;
+    server.shut();
+    expect(posts[0]?.open).toBe(false);
+    await tick();
+    expect(labels(root)).toHaveLength(2);
+  });
+
+  it("keeps a terminal that was opened just before the sign-in ended", async () => {
+    server.add("one");
+    let pause = 0; // before the list is read
+    const { root } = await open(
+      { delay: (row) => (row === "all" ? pause : 0) },
+      { signedOut: () => new Promise(() => undefined) },
+    );
+    await until(() => labels(root).length === 1);
+    pause = 200;
+    root.querySelector<HTMLElement>(".wt-tab-new")?.click();
+    await until(() => server.rows.length === 2);
+    await new Promise((over) => setTimeout(over, 50)); // the answer has come, and no list with it
+    expect(labels(root)).toHaveLength(2);
+    server.refusesList = 401;
+    server.shut();
+    await new Promise((over) => setTimeout(over, 500));
+    expect(labels(root)).toHaveLength(2);
+  });
+
+  it("gives a new name up while the saved terminals wait for a server that failed", async () => {
+    server.add("one", { name: "builds" });
+    const { root, surfaces } = await open();
+    await until(() => labels(root).length === 1);
+    server.restoring = true;
+    server.notReady = "failed";
+    server.moved();
+    await until(() => surfaces.toastMessages().length > 0);
+    renameFirst(root, "deploys");
+    await until(() => server.calls.includes("rename"));
+    await tick();
+    await until(() => labels(root)[0] === "builds");
+    expect(server.calls.filter((c) => c === "rename")).toHaveLength(1);
+  });
+
+  it("shows no terminal any more to somebody who has lost the right to see them", async () => {
+    server.add("one");
+    server.add("two");
+    const { root } = await open({}, { signedOut: () => new Promise(() => undefined) });
+    await until(() => labels(root).length === 2);
+    server.refusesList = 403;
+    server.shut();
+    await until(() => labels(root).length === 0);
+    expect(server.calls).not.toContain("create");
+  });
+
+  it("posts a program's message with the tab's name, until somebody has seen what it was about", async () => {
+    const posts = posted();
     server.add("one");
     server.add("two", { name: "builds" });
     const { root } = await open();

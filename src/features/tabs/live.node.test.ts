@@ -30,6 +30,7 @@ function page(server: Server, line?: Partial<Line>, over: TerminalServer = serve
     said: (m) => said.push(m),
     restoring: () => (restoring += 1),
     back: () => (back += 1),
+    away: () => (back += 1),
   });
   return {
     api,

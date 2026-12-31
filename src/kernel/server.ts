@@ -27,6 +27,9 @@ export interface TerminalRows {
   readonly restoring: boolean;
   /** How many terminals the server keeps at once; 0 or absent is no limit. */
   readonly limit?: number;
+  /** What the server waits for while it can open none: `starting`, `installing`, `retrying`,
+   *  or `failed`, which does not end by waiting. */
+  readonly not_ready_reason?: string;
 }
 
 /** What `terminals.messages` answers: what programs said once in the last minute. */
@@ -57,6 +60,8 @@ export type ServerAnswer<T> =
       readonly status: number;
       readonly failure?: string;
       readonly code?: string;
+      /** The answer's error, with the finer reason some codes have. */
+      readonly envelope?: { readonly reason?: string };
       readonly retryAfterMs?: number;
       readonly headers?: Headers;
     };
@@ -116,4 +121,8 @@ export interface TerminalServer {
   readonly calls: TerminalCalls;
   /** The live lists of your page. The terminal shows two of its own with them. */
   readonly lists: ServerLists;
+  /** Called when the server ends a terminal's connection because the sign-in behind it is
+   *  over. Cover the page, sign the person in, and resolve: the terminal then connects again.
+   *  Without it an ended sign-in looks like a lost connection. */
+  readonly signedOut?: () => Promise<void>;
 }

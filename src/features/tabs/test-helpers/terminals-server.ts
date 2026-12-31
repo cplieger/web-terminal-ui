@@ -42,6 +42,10 @@ interface TerminalsServer {
   limit: number;
   /** What each change of a terminal is refused with, "" for none. */
   refuses: string;
+  /** What the list is refused with, 0 for not. */
+  refusesList: 0 | 401 | 403;
+  /** Tells every page that it may not read the lists, as the line of changes does. */
+  shut(): void;
   moved(): void;
   page(line?: Partial<Line>): TerminalServer;
 }
@@ -51,6 +55,7 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 
 export function createTerminalsServer(): TerminalsServer {
   const moves = new Set<() => void>();
+  const shuts = new Set<() => void>();
   let version = 0;
   let run = 1;
   let born = 0;
@@ -72,6 +77,12 @@ export function createTerminalsServer(): TerminalsServer {
     restoring: false,
     limit: 0,
     refuses: "",
+    refusesList: 0,
+    shut() {
+      for (const shut of shuts) {
+        shut();
+      }
+    },
     moved() {
       version += 1;
       for (const f of [...moves]) {
@@ -177,11 +188,14 @@ export function createTerminalsServer(): TerminalsServer {
     return {
       terminalsAll: () =>
         send("all", () =>
-          ok({
-            restoring: s.restoring,
-            limit: s.limit,
-            terminals: s.restoring ? [] : s.rows.map((r) => ({ ...r })),
-          }),
+          s.refusesList !== 0
+            ? refuse(s.refusesList, "auth_required")
+            : ok({
+                restoring: s.restoring,
+                ...(s.notReady !== "" && { not_ready_reason: s.notReady }),
+                limit: s.limit,
+                terminals: s.restoring ? [] : s.rows.map((r) => ({ ...r })),
+              }),
         ),
       terminalsMessages: () =>
         send("messages", () => ok({ run: String(run), last: number, messages: [...said] })),
@@ -192,7 +206,8 @@ export function createTerminalsServer(): TerminalsServer {
             return refuse(503, "terminals_restoring");
           }
           if (s.notReady !== "") {
-            return refuse(503, "terminal_not_ready");
+            const envelope = { reason: s.notReady };
+            return { ...refuse(503, "terminal_not_ready"), envelope, retryAfterMs: 1 };
           }
           if (s.closed.has(body.id)) {
             return refuse(404, "terminal_unknown");
@@ -287,6 +302,11 @@ export function createTerminalsServer(): TerminalsServer {
         };
         const heard = (): void => void work();
         moves.add(heard);
+        const shut = (): void => {
+          drawn = version;
+          list.clear();
+        };
+        shuts.add(shut);
         queueMicrotask(heard);
         return {
           now: () =>
@@ -298,6 +318,7 @@ export function createTerminalsServer(): TerminalsServer {
             }),
           stop() {
             moves.delete(heard);
+            shuts.delete(shut);
             abort.abort();
           },
         };

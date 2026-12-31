@@ -25,7 +25,7 @@ import { centreChipLabels } from "./ink-centre.js";
 import { SWITCH_ANIMATIONS, SWITCH_CLASSES } from "./switch-anim.js";
 import { createAddressBar, type AddressBar, type RouteOrigin } from "./address-bar.js";
 import { createArrangement } from "./arrangement.js";
-import { createLiveTerminals } from "./live.js";
+import { createLiveTerminals, WaitingServerError } from "./live.js";
 import { formatTabRoute, parseTabRoute, type TabAlias } from "./route.js";
 import type {
   CueStatus,
@@ -286,6 +286,7 @@ const WAITED_OUT: ReadonlySet<SessionErrorCode> = new Set([
 function isRefusal(err: unknown): err is SessionAPIError {
   return (
     err instanceof SessionAPIError &&
+    !(err instanceof WaitingServerError && err.waitsFor === "failed") &&
     (err.code === undefined ? err.status === 503 : WAITED_OUT.has(err.code))
   );
 }
@@ -311,10 +312,19 @@ const ERROR_WORDING: Partial<Record<SessionErrorCode, string>> = {
   cross_origin_refused: "Server does not accept changes from this page's address",
 };
 
+/** The same for what a server that is not ready waits for. */
+const WAITS_WORDING: ReadonlyMap<string | undefined, string> = new Map([
+  ["installing", "Server is installing what the terminals need"],
+  ["retrying", "Server tries a failed installation again"],
+  ["failed", "Server could not get ready for terminals. Its log says why"],
+]);
+
 function errorWording(err: unknown): string | undefined {
-  return err instanceof SessionAPIError && err.code !== undefined
-    ? ERROR_WORDING[err.code]
-    : undefined;
+  if (!(err instanceof SessionAPIError) || err.code === undefined) {
+    return undefined;
+  }
+  const waitsFor = err instanceof WaitingServerError ? WAITS_WORDING.get(err.waitsFor) : undefined;
+  return waitsFor ?? ERROR_WORDING[err.code];
 }
 
 function failureText(failure: string, err: unknown): string {
@@ -3353,6 +3363,13 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             attention.resync();
             serverInput(syncEnded);
           },
+          away() {
+            // What a program has said stays on no desktop for whoever comes next.
+            for (const id of bannerSeq.keys()) {
+              ctx.shell.notifications.retract(id);
+            }
+            bannerSeq.clear();
+          },
           said(m) {
             notify(m, "", m.statusSeq);
             scheduleCommit(); // which closes it where that has been seen already
@@ -3360,8 +3377,9 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
               sounds?.deliver(m);
             }
           },
-          restoring() {
-            const reason = `${ERROR_WORDING.session_restoring ?? ""}, waiting…`;
+          restoring(waitsFor) {
+            const words = WAITS_WORDING.get(waitsFor) ?? ERROR_WORDING.session_restoring ?? "";
+            const reason = waitsFor === "failed" ? words : `${words}, waiting…`;
             if (!ctx.loadingReason(reason) && !ctx.toast(reason, 8000, "warning")) {
               ctx.announce(reason);
             }

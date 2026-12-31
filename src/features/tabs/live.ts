@@ -47,6 +47,19 @@ const CODES: ReadonlyMap<string | undefined, SessionErrorCode> = new Map([
   ["cross_origin_refused", "cross_origin_refused"],
 ]);
 
+/** A refusal with what the server waits for: a `not_ready_reason` of `TerminalRows`. */
+export class WaitingServerError extends SessionAPIError {
+  constructor(
+    operation: string,
+    status: number,
+    retryAfterMs: number | undefined,
+    code: SessionErrorCode | undefined,
+    readonly waitsFor: string | undefined,
+  ) {
+    super(operation, status, retryAfterMs, code);
+  }
+}
+
 /** What a program said once, in the form the notifier and the sound player take. */
 export interface Saying {
   readonly id: string;
@@ -64,8 +77,11 @@ interface LiveHandlers {
   /** The list that was just told could not be read for a while. */
   back(): void;
   said(m: Saying): void;
-  /** The list is not there yet: the saved terminals come back. */
-  restoring(): void;
+  /** The list is not there yet: the saved terminals come back, once the server has what it
+   *  waits for. */
+  restoring(waitsFor: string | undefined): void;
+  /** Nobody may see the terminals until the person has signed in again. */
+  away(): void;
 }
 
 interface LiveTerminals extends SessionAPI {
@@ -91,7 +107,7 @@ type Stands = "settled" | "open" | "away";
 type Lists = TerminalServer["lists"];
 
 export function createLiveTerminals(
-  { calls, lists }: TerminalServer,
+  { calls, lists, signedOut }: TerminalServer,
   win: Window & typeof globalThis,
   signal: AbortSignal,
 ): LiveTerminals {
@@ -101,6 +117,7 @@ export function createLiveTerminals(
   let last: Rows = [];
   let known = false;
   let restoring = false;
+  let waitsFor: string | undefined;
   let failed = false;
   // Goes up when the server or the account takes the list back: nothing of before counts then.
   let era = 0;
@@ -134,13 +151,15 @@ export function createLiveTerminals(
     refusal = undefined;
     if (data.restoring) {
       // What is shown stays until the list is there.
-      if (!restoring) {
+      if (!restoring || waitsFor !== data.not_ready_reason) {
         restoring = true;
-        on?.restoring();
+        waitsFor = data.not_ready_reason;
+        on?.restoring(waitsFor);
       }
       return;
     }
     restoring = false;
+    waitsFor = undefined;
     const before = view();
     for (const o of readBack) {
       own.delete(o);
@@ -227,7 +246,8 @@ export function createLiveTerminals(
       if (a.ok) {
         return a.data;
       }
-      if (a.code === "terminals_restoring" && operation !== CREATE && !signal.aborted) {
+      const isWaiting = a.code === "terminals_restoring" && waitsFor !== "failed";
+      if (isWaiting && operation !== CREATE && !signal.aborted) {
         // The server takes it once its saved terminals are back. Who creates one is told to wait.
         await wait(win, a.retryAfterMs ?? RESTORING_MS, signal);
         began = win.Date.now();
@@ -242,7 +262,13 @@ export function createLiveTerminals(
       if (!lost || signal.aborted || win.Date.now() + pause - began > RESEND_MAX_MS) {
         throw a.status === 0
           ? new Error(`web-terminal-ui: session ${operation} got no answer`)
-          : new SessionAPIError(operation, a.status, a.retryAfterMs, CODES.get(a.code));
+          : new WaitingServerError(
+              operation,
+              a.status,
+              a.retryAfterMs,
+              CODES.get(a.code),
+              a.envelope?.reason ?? waitsFor,
+            );
       }
       await wait(win, pause, signal);
       const now = (await stands?.()) ?? "open";
@@ -332,7 +358,7 @@ export function createLiveTerminals(
     async list() {
       await fresh();
       if (restoring) {
-        throw new SessionAPIError("list", 503, undefined, "session_restoring");
+        throw new WaitingServerError("list", 503, undefined, "session_restoring", waitsFor);
       }
       return view();
     },
@@ -445,6 +471,10 @@ export function createLiveTerminals(
             return a;
           }
           failed = true;
+          if (a.code !== undefined && a.status === 403 && last.length > 0) {
+            last = []; // the person is still there, and may not see them any more
+            tell();
+          }
           if (a.code === undefined) {
             // No answer, or one of a proxy while the server is away: it takes nothing back.
             return { ok: false, status: 0 };
@@ -455,11 +485,22 @@ export function createLiveTerminals(
         draw: drawList,
         clear() {
           era += 1;
-          last = [];
+          // The page is covered until the same person is back, and then this list is read
+          // anew. Without its tabs it would try to open one.
+          const isOver = signedOut !== undefined && refusal !== 403;
+          last = isOver ? view() : [];
           own.clear();
           readBack = [];
           wanted = undefined;
           known = restoring = false;
+          waitsFor = undefined;
+          if (isOver) {
+            on?.away();
+            if (refusal === undefined) {
+              // Without a read nobody knows yet whether the person has gone or only the right.
+              void shown?.now();
+            }
+          }
           tell();
           settled();
         },

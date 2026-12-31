@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeServer, until, type FakeSessionServer } from "./features/tabs/test-helpers/split.js";
 import { TEXT_SIZES } from "./kernel/text-size.js";
 import type { TerminalHandle } from "./kernel/types.js";
-import { start, type PageOptions } from "./page.js";
+import { start, type PageAccount, type PageOptions, type PageServer } from "./page.js";
+import { ackEpoch } from "./test-helpers/store-epoch.js";
 import { record } from "./test-helpers/mounted-registry.js";
 
 const fake = await vi.hoisted(async () => {
@@ -30,6 +31,50 @@ beforeEach(() => {
 afterEach(() => {
   document.body.replaceChildren();
 });
+
+/** Mika is signed in. */
+const mika = (more: Partial<PageAccount> = {}): PageAccount => ({
+  ended: () => Promise.resolve(),
+  isAway: () => false,
+  keptUnder: "cp-person:",
+  ...more,
+});
+
+/** An app's own API with one terminal in it. */
+function ownServer(more: Partial<PageServer> = {}): PageServer {
+  const row = {
+    ...{ id: "aaaaaaaaaaaaaaaa", created_at: "2026-12-31T00:00:00Z", alias: "a", program: "p" },
+    ...{ title: "sh", name: "", status: "idle", reports_activity: false },
+    ...{ activity_count: 0, status_seq: 0, seen_seq: 0 },
+  };
+  const answers: Record<string, unknown> = {
+    terminalsAll: { terminals: [row], restoring: false },
+    terminalsMessages: { run: "r", last: 0, messages: [] },
+  };
+  const ok = (data: unknown) => () => Promise.resolve({ ok: true, data, headers: new Headers() });
+  return {
+    client: {
+      ...Object.fromEntries(Object.entries(answers).map(([name, data]) => [name, ok(data)])),
+      terminalsOpenCheck: ok(undefined),
+      terminalsSeen: ok(undefined),
+      terminalsOpenAddress: ({ id }: { id: string }) => `/api/terminals/${id}/open`,
+    },
+    lists: {
+      show({ read, draw }) {
+        const now = async () => {
+          const answer = await read({ signal: new AbortController().signal });
+          if (answer.ok) {
+            draw(answer.data);
+          }
+          return { ok: true } as const;
+        };
+        now().catch(reportError);
+        return { now, stop: () => undefined };
+      },
+    },
+    ...more,
+  };
+}
 
 async function page(options: Partial<PageOptions> = {}): Promise<TerminalHandle> {
   const terminal = record(start(root, { name: "My terminals", ...options }));
@@ -199,5 +244,118 @@ describe("the fonts", () => {
     const width = (100 * px * companion.advance) / companion.unitsPerEm;
     expect(drawnFrom(family, "\u2588".repeat(100), px)).toBeCloseTo(width, 0);
     expect(drawnFrom(stack[1] ?? "", "m".repeat(100), px)).toBeCloseTo(width, 0);
+  });
+});
+
+describe("the page of an app with an API of its own", () => {
+  const tabs = (): Element[] => [...root.querySelectorAll(".wt-tab")];
+
+  it("shows the terminals of that API and asks no other address", async () => {
+    record(start(root, { name: "My terminals" }, ownServer()));
+    await until(() => tabs().length === 1);
+    expect(server.fetch).not.toHaveBeenCalled();
+  });
+
+  it("waits for the next sign-in when the last one has ended", async () => {
+    let signIn = (): void => undefined;
+    const ended = vi.fn(() => new Promise<void>((over) => (signIn = over)));
+    record(start(root, { name: "My terminals" }, ownServer({ account: mika({ ended }) })));
+    await until(() => tabs().length === 1);
+    const connect = vi.mocked(fake.engine().connection.connect);
+    const before = connect.mock.calls.length;
+    fake.callbacks().onAccessEnded?.();
+    expect(ended).toHaveBeenCalledOnce();
+    expect(connect).toHaveBeenCalledTimes(before);
+    signIn();
+    await until(() => connect.mock.calls.length === before + 1);
+  });
+
+  it("keeps lines and says something only while the person is there", async () => {
+    let isAway = false;
+    const own = ownServer({ account: mika({ isAway: () => isAway }) });
+    localStorage.setItem("wt.scrollback.old", `${String(Date.now())}\n{}`);
+    record(start(root, { name: "My terminals", persistScrollback: true }, own));
+    await until(() => tabs().length === 1);
+    const kept = (): string[] => Object.keys(localStorage).filter((k) => k.includes("scrollback"));
+    expect(kept()).toEqual([]);
+    const store = fake.engine().renderer.boundStore();
+    ackEpoch(store, 1);
+    const writeAndLeave = (index: number): void => {
+      const lines = [[{ t: `line ${String(index)}`, f: -1, b: -1, a: 0, uc: -1 }]];
+      store.applyScroll({ type: "scroll", firstIndex: index, lines });
+      window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    };
+    isAway = true;
+    writeAndLeave(0);
+    expect(kept()).toEqual([]);
+    isAway = false;
+    writeAndLeave(1);
+    expect(kept()).toEqual(["cp-person:wt.scrollback.aaaaaaaaaaaaaaaa"]);
+  });
+
+  it("keeps its tabs while nobody is signed in, and opens none", async () => {
+    let clear = (): void => undefined;
+    const own = ownServer({
+      account: mika({ ended: () => new Promise<void>(() => undefined) }),
+    });
+    const create = vi.fn();
+    record(
+      start(
+        root,
+        { name: "My terminals" },
+        {
+          ...own,
+          client: { ...own.client, terminalsCreate: create },
+          lists: {
+            show(list) {
+              const before = clear;
+              clear = () => {
+                before();
+                list.clear();
+              };
+              return own.lists!.show(list);
+            },
+          },
+        },
+      ),
+    );
+    await until(() => tabs().length === 1);
+    clear();
+    await new Promise((over) => setTimeout(over, 300));
+    expect(tabs()).toHaveLength(1);
+    expect(create).not.toHaveBeenCalled();
+    expect(toasts()).toEqual([]);
+  });
+
+  it("has the sections of the account in its settings", async () => {
+    const open = vi.fn((box: HTMLElement) => {
+      box.append("signed in as Mika");
+      return undefined;
+    });
+    const sections = [{ name: "account", label: "Account", terms: [], open }];
+    const own = ownServer({ account: mika({ sections }) });
+    record(start(root, { name: "My terminals" }, own));
+    await until(() => tabs().length === 1);
+    root.querySelector<HTMLElement>("button[aria-label='Settings']")?.click();
+    const settings = root.querySelector(".wt-settings");
+    await until(() => settings?.textContent.includes("Account") === true);
+    [...(settings?.querySelectorAll<HTMLElement>("a, button") ?? [])]
+      .find((one) => one.textContent.trim() === "Account")
+      ?.click();
+    await until(() => open.mock.calls.length === 1);
+    expect(settings?.textContent).toContain("signed in as Mika");
+  });
+
+  it("takes the terminals from /api/sessions where that API has none", async () => {
+    record(start(root, { name: "My terminals" }, { client: {} }));
+    await until(() => tabs().length === 2);
+    expect(server.fetch).toHaveBeenCalled();
+  });
+
+  it("says what is missing in the API of an app where people sign in, or without live lists", () => {
+    const { client, lists } = ownServer();
+    const from = (own: PageServer) => () => start(root, { name: "My terminals" }, own);
+    expect(from({ client: {}, lists: lists!, account: mika() })).toThrow(/no terminals/u);
+    expect(from({ client })).toThrow(/no live lists/u);
   });
 });

@@ -14,7 +14,7 @@ import "../css/bundles/page.css";
 import { announce, installAnnouncer } from "@cplieger/ui/announce";
 import { toast } from "@cplieger/ui/toast";
 import { pictures, type PicturesOptions } from "./features/pictures.js";
-import { settingsMenu } from "./features/settings-menu.js";
+import { settingsMenu, type SettingsSection } from "./features/settings-menu.js";
 import { hideVisually } from "./kernel/a11y.js";
 import { createTerminal } from "./kernel/kernel.js";
 import { clearLocalScrollback, localScrollbackStorage } from "./kernel/scrollback-storage.js";
@@ -23,7 +23,7 @@ import { LOADING_OVERLAY_CLASSES, type PublicThemeToken } from "./kernel/style-c
 import type { CreateTerminalOptions, TerminalHandle } from "./kernel/types.js";
 import { buildTabbed } from "./presets/tabbed.js";
 
-/** What an app says about its terminal page. All of it but `server` is plain data. */
+/** What an app says about its terminal page, all of it plain data. */
 export interface PageOptions {
   /** The name of the app, which is the page's heading for a screen reader. */
   readonly name: string;
@@ -33,7 +33,8 @@ export interface PageOptions {
   /** The page serves the status variants of its icons; `docs/tabs.md` names the files. */
   readonly attentionIcons?: boolean;
   /** Keep the last lines of each terminal in this browser, for the next load of the page.
-   *  Without it nothing is kept, and what an earlier load kept is deleted. */
+   *  Without it nothing is kept, and what an earlier load kept is deleted. The end of a
+   *  sign-in deletes it too. */
   readonly persistScrollback?: boolean;
   /** Whether a program may write to the clipboard, true by default; see `docs/input.md`. */
   readonly programCopy?: boolean;
@@ -41,9 +42,50 @@ export interface PageOptions {
   readonly pictures?: PicturesOptions;
   /** The app's colors. The accent also colors the loading screen. */
   readonly theme?: Readonly<Partial<Record<PublicThemeToken, string>>>;
-  /** The terminals in an API of the app's own, in place of `/ws` and `/api/sessions`. */
-  readonly server?: TerminalServer;
 }
+
+/** The app's own API, in place of `/ws` and `/api/sessions`. An app built with
+ *  `@cplieger/pages` hands it over by itself. */
+export interface PageServer {
+  /** The generated client, with the calls of the engine's `terminalwire`. */
+  readonly client: Readonly<Record<string, unknown>>;
+  readonly lists?: TerminalServer["lists"];
+  /** In an app where people sign in. */
+  readonly account?: PageAccount;
+}
+
+export interface PageAccount {
+  /** Call it when a sign-in has ended: it resolves once the same person is there again. */
+  readonly ended: () => Promise<void>;
+  /** Whether nobody may see the page now: it says and keeps nothing then. */
+  readonly isAway: () => boolean;
+  /** How the key of everything begins that is kept in `localStorage` for this person. The
+   *  app deletes it when the sign-in ends. */
+  readonly keptUnder: string;
+  /** What a person sets about their sign-in, for the settings of the page. */
+  readonly sections?: readonly SettingsSection[];
+}
+
+/** `server` as the terminal takes it, or nothing where the app's API has no terminals: they
+ *  are at `/ws` and `/api/sessions` then. With accounts they have to be in the API, which says
+ *  when a sign-in has ended. */
+function terminalsOf({ client, lists, account }: PageServer): TerminalServer | undefined {
+  const hasTerminals = typeof client["terminalsAll"] === "function";
+  if (!hasTerminals && account === undefined) {
+    return undefined;
+  }
+  if (!hasTerminals || lists === undefined) {
+    throw new Error("web-terminal-ui: the app's API has no terminals, or no live lists");
+  }
+  return {
+    calls: client as unknown as TerminalServer["calls"],
+    lists,
+    ...(account === undefined ? {} : { signedOut: account.ended }),
+  };
+}
+
+/** The handle of a message that nobody may see. */
+const UNSAID = { update: (): void => undefined, dismiss: (): void => undefined };
 
 const raiseToast: NonNullable<CreateTerminalOptions["toast"]> = ({
   message,
@@ -107,39 +149,60 @@ function furnish(
  *  holds nothing yet, or the loading screen. Call it once: a second call throws and leaves
  *  the page as it is. When the element is missing, or something else ends the start, the
  *  page shows the panel of `createTerminal` with its Reload button. */
-export function start(target: HTMLElement | string, options: PageOptions): TerminalHandle {
-  const {
-    name,
-    agents,
-    attentionIcons,
-    persistScrollback,
-    programCopy,
-    theme = {},
-    server,
-  } = options;
+export function start(
+  target: HTMLElement | string,
+  options: PageOptions,
+  server?: PageServer,
+): TerminalHandle {
+  const { name, agents, attentionIcons, persistScrollback, programCopy, theme = {} } = options;
   const root = typeof target === "string" ? document.querySelector<HTMLElement>(target) : target;
   // With a terminal in it already, `createTerminal` refuses, and nothing is touched before.
   const free = root?.querySelector(".wt-root") === null;
   const made = root !== null && free ? furnish(root, name, theme["--accent"]) : null;
 
-  if (persistScrollback !== true) {
+  const account = server?.account;
+  const isAway = (): boolean => account?.isAway() === true;
+  const own = account === undefined ? {} : { prefix: `${account.keptUnder}wt.scrollback.` };
+  const doesKeep = persistScrollback === true;
+  if (!doesKeep || account !== undefined) {
+    // With accounts, what stands under no person's key is from before there were any.
     clearLocalScrollback();
   }
+  if (!doesKeep) {
+    clearLocalScrollback(own);
+  }
   installAnnouncer();
+  const kept = doesKeep ? localScrollbackStorage(own) : undefined;
+  const terminals = server === undefined ? undefined : terminalsOf(server);
   return createTerminal(made?.main ?? target, {
     features: () =>
       buildTabbed(agents === true, {
         attentionIcons: attentionIcons === true,
-        settings: settingsMenu(),
+        settings: settingsMenu({ sections: account?.sections ?? [] }),
         ...(programCopy === undefined ? {} : { programCopy }),
         ...(options.pictures === undefined ? {} : { pictures: pictures(options.pictures) }),
       }),
     split: true,
-    announce,
-    toast: raiseToast,
+    announce: (...words) => {
+      if (!isAway()) {
+        announce(...words);
+      }
+    },
+    toast: (message) => (isAway() ? UNSAID : raiseToast(message)),
     theme,
     ...(made === null ? {} : { loading: made.loading }),
-    ...(persistScrollback === true ? { persistScrollback: localScrollbackStorage() } : {}),
-    ...(server === undefined ? {} : { server }),
+    ...(kept === undefined
+      ? {}
+      : {
+          persistScrollback: {
+            ...kept,
+            save: (session, entry) => {
+              if (!isAway()) {
+                kept.save(session, entry);
+              }
+            },
+          },
+        }),
+    ...(terminals === undefined ? {} : { server: terminals }),
   });
 }
