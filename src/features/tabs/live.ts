@@ -246,7 +246,8 @@ export function createLiveTerminals(
       if (a.ok) {
         return a.data;
       }
-      if (a.code === "terminals_restoring" && operation !== CREATE && !signal.aborted) {
+      const isWaiting = a.code === "terminals_restoring" && waitsFor !== "failed";
+      if (isWaiting && operation !== CREATE && !signal.aborted) {
         // The server takes it once its saved terminals are back. Who creates one is told to wait.
         await wait(win, a.retryAfterMs ?? RESTORING_MS, signal);
         began = win.Date.now();
@@ -487,7 +488,7 @@ export function createLiveTerminals(
           // The page is covered until the same person is back, and then this list is read
           // anew. Without its tabs it would try to open one.
           const isOver = signedOut !== undefined && refusal !== 403;
-          last = isOver ? last : [];
+          last = isOver ? view() : [];
           own.clear();
           readBack = [];
           wanted = undefined;

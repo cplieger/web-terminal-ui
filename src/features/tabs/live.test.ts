@@ -52,6 +52,17 @@ afterEach(() => {
 const labels = (root: HTMLElement): string[] =>
   chips(root).map((c) => c.querySelector(".wt-tab-label")?.textContent ?? "");
 
+/** Gives the first tab another name, as a person does. */
+function renameFirst(page: HTMLElement, name: string): void {
+  menuItem(openTabMenu(page, labels(page)[0] ?? ""), "Rename\u2026").click();
+  const input = page.querySelector<HTMLInputElement>(".wt-tab-rename");
+  if (input === null) {
+    throw new Error("no field");
+  }
+  input.value = name;
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+}
+
 async function open(
   line?: Partial<Line>,
   more?: Partial<TerminalServer>,
@@ -221,15 +232,8 @@ describe("a page over a server with its own API", () => {
       fate: () => "ok",
     });
     await until(() => labels(root).join() === "before");
-    const page = root;
     const rename = (name: string): void => {
-      menuItem(openTabMenu(page, labels(page)[0] ?? ""), "Rename\u2026").click();
-      const input = page.querySelector<HTMLInputElement>(".wt-tab-rename");
-      if (input === null) {
-        throw new Error("no field");
-      }
-      input.value = name;
-      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      renameFirst(root, name);
     };
     server.refuses = "terminal_unknown";
     rename("draft");
@@ -362,6 +366,33 @@ describe("a page over a server with its own API", () => {
     expect(posts[0]?.open).toBe(false);
     await tick();
     expect(labels(root)).toHaveLength(2);
+  });
+
+  it("keeps a terminal that was opened just before the sign-in ended", async () => {
+    server.add("one");
+    const { root } = await open({}, { signedOut: () => new Promise(() => undefined) });
+    await until(() => labels(root).length === 1);
+    server.refusesList = 401;
+    root.querySelector<HTMLElement>(".wt-tab-new")?.click();
+    await until(() => labels(root).length === 2);
+    server.shut();
+    await tick();
+    expect(labels(root)).toHaveLength(2);
+  });
+
+  it("gives a new name up while the saved terminals wait for a server that failed", async () => {
+    server.add("one", { name: "builds" });
+    const { root, surfaces } = await open();
+    await until(() => labels(root).length === 1);
+    server.restoring = true;
+    server.notReady = "failed";
+    server.moved();
+    await until(() => surfaces.toastMessages().length > 0);
+    renameFirst(root, "deploys");
+    await until(() => server.calls.includes("rename"));
+    await tick();
+    await until(() => labels(root)[0] === "builds");
+    expect(server.calls.filter((c) => c === "rename")).toHaveLength(1);
   });
 
   it("shows no terminal any more to somebody who has lost the right to see them", async () => {
