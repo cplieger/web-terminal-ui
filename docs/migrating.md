@@ -4,6 +4,13 @@ To find the steps between two pins, run `git diff <old tag>..<new tag> -- docs/m
 
 Each section below names one change a consumer has to act on, newest first, and lists the edits in the order to make them. The sections cover every such change since the last stable release, v9.0.0. The engine's own changes, for code that calls `@cplieger/web-terminal-engine` directly and for the server's Go module, are in the engine's [migrating guide](https://github.com/cplieger/web-terminal-engine/blob/dev/docs/migrating.md).
 
+## The answer to a new terminal is the whole terminal
+
+This concerns a page with the option `server`. A new tab has its name, title and status with the answer to `terminalsCreate`, where it waited for the next list. So the browser's Back button leads from a new tab to the tab before.
+
+1. Raise the server's Go module, `github.com/cplieger/web-terminal-engine/v6`, to the version whose `terminals.create` answers a terminal ([its migrating guide](https://github.com/cplieger/web-terminal-engine/blob/dev/docs/migrating.md)), and generate your client again.
+2. A `terminalsCreate` that is not the engine's own row answers a terminal as in `terminalsAll`, where it answered the `id`.
+
 ## The page's fonts have a stylesheet of their own
 
 The `@font-face` rules moved from `css/page.css` to `css/fonts.css`, which `css/MANIFEST` names after it. The package has the font files under `fonts/` now, with their licenses, and an entry for bundlers in place of each manifest: `@cplieger/web-terminal-ui/css/page`, `/css/single`, `/css/touch` and `/css/tabbed`. An app that shows nothing but terminals can [start the whole page](whole-page.md) with one call, and [a paste can carry pictures](input.md#pasting-pictures).

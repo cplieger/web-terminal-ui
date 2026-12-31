@@ -326,6 +326,18 @@ describe("what this page asks for", () => {
     expect(server.rows.map((r) => r.id)).toEqual([(await second).id, (await third).id]);
   });
 
+  it("tells the server that a new terminal's cue was seen, before a read has it", async () => {
+    const server = createTerminalsServer();
+    let isLate = false;
+    const p = page(server, { delay: (row) => (row === "all" && isLate ? 60_000 : 0) });
+    await settle();
+    isLate = true;
+    const { id } = (await settled(p.api.create())) as StatusRecord;
+    server.change(id, { status: "done", status_seq: 1 });
+    await settled(p.api.markSeen(id, 1));
+    expect(server.rows[0]?.seen_seq).toBe(1);
+  });
+
   it("takes the living terminal of another page where it only needs one", async () => {
     const server = createTerminalsServer();
     const [a, b] = [page(server), page(server)];

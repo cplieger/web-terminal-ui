@@ -136,13 +136,14 @@ export function createLiveTerminals(
   let creating = 0;
   const closed = new Set<string>();
 
-  function view(): SessionInfo[] {
-    let rows = last;
+  function shownRows(): Rows {
+    let rows: Rows = last;
     for (const o of own) {
       rows = o.on(rows);
     }
-    return rows.map((r, order) => ({ ...r, order }));
+    return rows;
   }
+  const view = (): SessionInfo[] => shownRows().map((r, order) => ({ ...r, order }));
   function tell(): void {
     if (!signal.aborted) {
       on?.list(view());
@@ -373,7 +374,7 @@ export function createLiveTerminals(
       const askedBefore = wanted !== undefined;
       const id = (wanted ??= newId(win));
       creating += 1;
-      let row: SessionInfo;
+      let row: StatusRecord;
       let here: boolean;
       try {
         // With its name, which the page's address takes at once.
@@ -435,7 +436,7 @@ export function createLiveTerminals(
       );
     },
     async markSeen(id, seq) {
-      const program = last.find((r) => r.id === id)?.program ?? "";
+      const program = shownRows().find((r) => r.id === id)?.program ?? "";
       await send("mark seen", () =>
         calls.terminalsSeen({ id, body: { program, status_seq: seq } }, { keepalive: true }),
       );
