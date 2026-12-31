@@ -400,13 +400,38 @@ describe("a page over a server with its own API", () => {
     await until(() => labels(root).length === 1);
     pause = 200;
     root.querySelector<HTMLElement>(".wt-tab-new")?.click();
-    await until(() => server.rows.length === 2);
-    await new Promise((over) => setTimeout(over, 50)); // the answer has come, and no list with it
-    expect(labels(root)).toHaveLength(2);
+    await until(() => labels(root).length === 2); // by the answer, and no list with it
     server.refusesList = 401;
     server.shut();
     await new Promise((over) => setTimeout(over, 500));
     expect(labels(root)).toHaveLength(2);
+  });
+
+  it("keeps it too when a list from before it arrives after the sign-in ended", async () => {
+    server.add("one");
+    let isLate = false;
+    let halves = 0; // of a call: before the server has it, and before the page has the answer
+    const { root } = await open(
+      { delay: (row) => (row === "all" && isLate && (halves += 1) % 2 === 0 ? 200 : 0) },
+      { signedOut: () => new Promise(() => undefined) },
+    );
+    await until(() => labels(root).length === 1);
+    await tick();
+    isLate = true;
+    server.calls.length = 0;
+    server.moved();
+    await until(() => server.calls.includes("all"));
+    root.querySelector<HTMLElement>(".wt-tab-new")?.click();
+    await until(() => labels(root).length === 2);
+    server.refusesList = 401;
+    server.shut();
+    const seen: number[] = [];
+    const end = Date.now() + 500;
+    await until(() => {
+      seen.push(labels(root).length);
+      return Date.now() > end;
+    });
+    expect(new Set(seen)).toEqual(new Set([2]));
   });
 
   it("gives a new name up while the saved terminals wait for a server that failed", async () => {

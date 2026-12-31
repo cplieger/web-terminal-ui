@@ -466,8 +466,12 @@ export function createLiveTerminals(
       on = handlers;
       shown = lists.show<TerminalRows>({
         async read(o) {
+          const mine = era;
           const after = [...own].filter((x) => x.answered);
           const a = await calls.terminalsAll(o);
+          if (era !== mine) {
+            return { ok: false, status: 0 };
+          }
           readBack = after;
           if (a.ok) {
             return a;

@@ -261,6 +261,7 @@ describe("tabs: sounds from the status stream", () => {
     const playing = fake().ctx().oscillators[0];
     expect(playing?.cancelled).toBe(false);
 
+    server.list = server.list.filter((s) => s.id !== "s2");
     monitor.emit({ id: "s2", removed: true } as SessionStatus);
     await until(() => chips(root).length === 1);
     expect(chips(root)).toHaveLength(1);
