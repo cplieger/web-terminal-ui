@@ -86,6 +86,48 @@ describe("a page over a server with its own API", () => {
     expect(server.calls).not.toContain("create");
   });
 
+  it.each([
+    ["starting", "Server is not ready yet, waiting…"],
+    ["installing", "Server is installing what the terminals need, waiting…"],
+    ["retrying", "Server tries a failed installation again, waiting…"],
+  ])("says what a server that is %s waits for, and opens the terminal then", async (why, words) => {
+    server.notReady = why;
+    const { surfaces, ctx } = await open();
+    await until(() => surfaces.toastMessages().length > 0);
+    expect(surfaces.toastMessages()).toEqual([words]);
+    server.notReady = "";
+    await until(() => shown(ctx(), "left") !== null);
+  });
+
+  it("does not wait for a server that somebody has to repair", async () => {
+    server.notReady = "failed";
+    const { surfaces } = await open();
+    await until(() => surfaces.toastMessages().length > 0);
+    await tick();
+    const asked = server.calls.filter((c) => c === "create").length;
+    await new Promise((over) => setTimeout(over, 600));
+    expect(server.calls.filter((c) => c === "create")).toHaveLength(asked);
+    expect(surfaces.toastMessages()).toEqual([
+      "Could not open a terminal. Server could not get ready for terminals. Its log says why",
+    ]);
+  });
+
+  it("says why the saved terminals are not back yet, each time it is another reason", async () => {
+    server.restoring = true;
+    server.notReady = "installing";
+    const { surfaces } = await open();
+    await until(() => surfaces.toastMessages().length > 0);
+    server.notReady = "failed";
+    server.moved();
+    await until(() => surfaces.toastMessages().length > 1);
+    server.moved();
+    await tick();
+    expect(surfaces.toastMessages()).toEqual([
+      "Server is installing what the terminals need, waiting…",
+      "Server could not get ready for terminals. Its log says why",
+    ]);
+  });
+
   it("waits for the list when its first reads get no answer, and opens where it was", async () => {
     server.add("one");
     server.add("two");

@@ -179,6 +179,7 @@ export function createTerminalsServer(): TerminalsServer {
         send("all", () =>
           ok({
             restoring: s.restoring,
+            ...(s.notReady !== "" && { not_ready_reason: s.notReady }),
             limit: s.limit,
             terminals: s.restoring ? [] : s.rows.map((r) => ({ ...r })),
           }),
@@ -192,7 +193,8 @@ export function createTerminalsServer(): TerminalsServer {
             return refuse(503, "terminals_restoring");
           }
           if (s.notReady !== "") {
-            return refuse(503, "terminal_not_ready");
+            const envelope = { reason: s.notReady };
+            return { ...refuse(503, "terminal_not_ready"), envelope, retryAfterMs: 1 };
           }
           if (s.closed.has(body.id)) {
             return refuse(404, "terminal_unknown");

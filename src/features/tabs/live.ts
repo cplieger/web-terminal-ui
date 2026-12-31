@@ -47,6 +47,19 @@ const CODES: ReadonlyMap<string | undefined, SessionErrorCode> = new Map([
   ["cross_origin_refused", "cross_origin_refused"],
 ]);
 
+/** A refusal with what the server waits for: a `not_ready_reason` of `TerminalRows`. */
+export class WaitingServerError extends SessionAPIError {
+  constructor(
+    operation: string,
+    status: number,
+    retryAfterMs: number | undefined,
+    code: SessionErrorCode | undefined,
+    readonly waitsFor: string | undefined,
+  ) {
+    super(operation, status, retryAfterMs, code);
+  }
+}
+
 /** What a program said once, in the form the notifier and the sound player take. */
 export interface Saying {
   readonly id: string;
@@ -64,8 +77,9 @@ interface LiveHandlers {
   /** The list that was just told could not be read for a while. */
   back(): void;
   said(m: Saying): void;
-  /** The list is not there yet: the saved terminals come back. */
-  restoring(): void;
+  /** The list is not there yet: the saved terminals come back, once the server has what it
+   *  waits for. */
+  restoring(waitsFor: string | undefined): void;
 }
 
 interface LiveTerminals extends SessionAPI {
@@ -101,6 +115,7 @@ export function createLiveTerminals(
   let last: Rows = [];
   let known = false;
   let restoring = false;
+  let waitsFor: string | undefined;
   let failed = false;
   // Goes up when the server or the account takes the list back: nothing of before counts then.
   let era = 0;
@@ -134,13 +149,15 @@ export function createLiveTerminals(
     refusal = undefined;
     if (data.restoring) {
       // What is shown stays until the list is there.
-      if (!restoring) {
+      if (!restoring || waitsFor !== data.not_ready_reason) {
         restoring = true;
-        on?.restoring();
+        waitsFor = data.not_ready_reason;
+        on?.restoring(waitsFor);
       }
       return;
     }
     restoring = false;
+    waitsFor = undefined;
     const before = view();
     for (const o of readBack) {
       own.delete(o);
@@ -242,7 +259,13 @@ export function createLiveTerminals(
       if (!lost || signal.aborted || win.Date.now() + pause - began > RESEND_MAX_MS) {
         throw a.status === 0
           ? new Error(`web-terminal-ui: session ${operation} got no answer`)
-          : new SessionAPIError(operation, a.status, a.retryAfterMs, CODES.get(a.code));
+          : new WaitingServerError(
+              operation,
+              a.status,
+              a.retryAfterMs,
+              CODES.get(a.code),
+              a.envelope?.reason ?? waitsFor,
+            );
       }
       await wait(win, pause, signal);
       const now = (await stands?.()) ?? "open";
@@ -332,7 +355,7 @@ export function createLiveTerminals(
     async list() {
       await fresh();
       if (restoring) {
-        throw new SessionAPIError("list", 503, undefined, "session_restoring");
+        throw new WaitingServerError("list", 503, undefined, "session_restoring", waitsFor);
       }
       return view();
     },
