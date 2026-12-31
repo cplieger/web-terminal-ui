@@ -3353,6 +3353,13 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
             attention.resync();
             serverInput(syncEnded);
           },
+          away() {
+            // What a program has said stays on no desktop for whoever comes next.
+            for (const id of bannerSeq.keys()) {
+              ctx.shell.notifications.retract(id);
+            }
+            bannerSeq.clear();
+          },
           said(m) {
             notify(m, "", m.statusSeq);
             scheduleCommit(); // which closes it where that has been seen already

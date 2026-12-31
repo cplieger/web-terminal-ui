@@ -52,9 +52,12 @@ afterEach(() => {
 const labels = (root: HTMLElement): string[] =>
   chips(root).map((c) => c.querySelector(".wt-tab-label")?.textContent ?? "");
 
-async function open(line?: Partial<Line>): Promise<ScriptedMount & { root: HTMLElement }> {
+async function open(
+  line?: Partial<Line>,
+  more?: Partial<TerminalServer>,
+): Promise<ScriptedMount & { root: HTMLElement }> {
   const root = rootIn(1000);
-  const page: TerminalServer = server.page(line);
+  const page: TerminalServer = { ...server.page(line), ...more };
   return { ...(await mountScripted(root, { opts: { server: page } })), root };
 }
 
@@ -283,8 +286,9 @@ describe("a page over a server with its own API", () => {
     expect(server.calls).not.toContain("close");
   });
 
-  it("posts a program's message with the tab's name, until somebody has seen what it was about", async () => {
-    const posts: { title: string; body: string | undefined; open: boolean }[] = [];
+  /** The notifications of the page. */
+  function posted(): { title: string; body: string | undefined; open: boolean }[] {
+    const posts: ReturnType<typeof posted> = [];
     vi.stubGlobal(
       "Notification",
       class {
@@ -299,6 +303,38 @@ describe("a page over a server with its own API", () => {
         }
       },
     );
+    return posts;
+  }
+
+  it("keeps its tabs when the sign-in has ended, and takes a program's message off the desktop", async () => {
+    const posts = posted();
+    server.add("one");
+    server.add("two", { name: "builds" });
+    const { root } = await open({}, { signedOut: () => new Promise(() => undefined) });
+    await until(() => labels(root).length === 2);
+    server.change("two", { status: "done", status_seq: 1, seen_seq: 0 });
+    server.say("two", { text: "Task finished" });
+    await until(() => posts.length === 1);
+    server.refusesList = 401;
+    server.shut();
+    expect(posts[0]?.open).toBe(false);
+    await tick();
+    expect(labels(root)).toHaveLength(2);
+  });
+
+  it("shows no terminal any more to somebody who has lost the right to see them", async () => {
+    server.add("one");
+    server.add("two");
+    const { root } = await open({}, { signedOut: () => new Promise(() => undefined) });
+    await until(() => labels(root).length === 2);
+    server.refusesList = 403;
+    server.shut();
+    await until(() => labels(root).length === 0);
+    expect(server.calls).not.toContain("create");
+  });
+
+  it("posts a program's message with the tab's name, until somebody has seen what it was about", async () => {
+    const posts = posted();
     server.add("one");
     server.add("two", { name: "builds" });
     const { root } = await open();
