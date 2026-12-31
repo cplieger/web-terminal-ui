@@ -367,14 +367,15 @@ export function createLiveTerminals(
       const askedBefore = wanted !== undefined;
       const id = (wanted ??= newId(win));
       creating += 1;
-      let got: string;
+      // With its short name, by which the page's address names it at once.
+      let got: { readonly id: string; readonly alias?: string };
       let here: boolean;
       try {
         const answer = await send(CREATE, () =>
           calls.terminalsCreate({ body: ifNone ? { id, if_none: true } : { id } }),
         );
-        got = answer?.id ?? id;
-        here = !closed.has(got);
+        got = answer ?? { id };
+        here = !closed.has(got.id);
       } catch (err) {
         // It was opened after all, and somebody has closed it since.
         if (err instanceof SessionAPIError && err.code === "session_unknown") {
@@ -392,19 +393,19 @@ export function createLiveTerminals(
       }
       forget(id);
       const row: SessionInfo = {
-        id: got,
+        ...got,
         title: "",
         status: "",
         createdAt: new win.Date().toISOString(),
       };
       if (here) {
         own.add({
-          on: (rows) => (rows.some((r) => r.id === got) ? rows : [...rows, row]),
+          on: (rows) => (rows.some((r) => r.id === got.id) ? rows : [...rows, row]),
           answered: true,
         });
       }
       void shown?.now();
-      return view().find((r) => r.id === got) ?? row;
+      return view().find((r) => r.id === got.id) ?? row;
     },
     close(id) {
       noteClosed(id);
