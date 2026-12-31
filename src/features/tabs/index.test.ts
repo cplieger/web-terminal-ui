@@ -4830,8 +4830,14 @@ describe("tabs: the switcher's gesture recogniser", () => {
     term = await mountTerminal(root, { features: () => [tabs()] });
     await until(() => root.querySelectorAll(".wt-tab").length === 3);
     const cur = root.querySelector<HTMLElement>(".wt-switcher-current");
+    // Each event comes 5 ms after the one before: by the real clock a busy machine
+    // would turn a flick into a slow drag, and Safari's whole milliseconds into none.
+    let clock = 0;
     const at = (type: string, x: number, y: number, target: EventTarget | null): void => {
-      target?.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, bubbles: true }));
+      const event = new MouseEvent(type, { clientX: x, clientY: y, bubbles: true });
+      clock += 5;
+      Object.defineProperty(event, "timeStamp", { value: clock });
+      target?.dispatchEvent(event);
     };
     return {
       root,
@@ -4891,10 +4897,8 @@ describe("tabs: the switcher's gesture recogniser", () => {
 
     // The first move that travels far enough locks HORIZONTAL. Later travel
     // upward must not re-decide: a gesture that changed its mind halfway would
-    // open the list under the user's sideways swipe. Safari counts an event's time in
-    // whole milliseconds, and a flick needs some to have a speed.
+    // open the list under the user's sideways swipe.
     h.down(200, 300);
-    await new Promise((r) => setTimeout(r, 5));
     h.move(120, 300);
     h.move(110, 180);
     h.up(110, 180);
