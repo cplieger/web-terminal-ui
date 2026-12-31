@@ -18,9 +18,12 @@ import { presetSingle, type PresetOptions } from "./single.js";
  *  presetTabbed({...})`, which keeps the call inside createTerminal's failure
  *  boundary (see CreateTerminalOptions.features). */
 export interface TabbedPresetOptions extends PresetOptions {
-  /** Put a dot onto the page's icon while a background session wants the user. Off by
-   *  default, for a terminal that is a part of a page. */
-  attentionIcons?: boolean;
+  /** Swap the page's icon links to a status variant while a background session
+   *  wants the user. Off by default, and enabling it is a promise that the
+   *  variant assets are served — see TabsOptions.attentionIcons for the naming
+   *  contract those files must satisfy. `"drawn"` draws a dot onto the page's own SVG
+   *  icon instead and needs no file. */
+  attentionIcons?: boolean | "drawn";
   /** `settingsMenu(...)` of `@cplieger/web-terminal-ui/features/settings-menu`: the tab
    *  bar then ends with a button that opens it. A composition without it loads nothing
    *  of the menu. */
@@ -51,7 +54,7 @@ export function buildTabbed(
       keyboardToggle: kb,
       activityMonitor: monitor,
       presumeReports: agentShell,
-      attentionIcons: opts.attentionIcons === true,
+      attentionIcons: opts.attentionIcons ?? false,
       ...(opts.settings === undefined ? {} : { settings: opts.settings }),
     }),
     animations(),

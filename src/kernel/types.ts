@@ -256,9 +256,14 @@ export interface SplitController {
 
 /** How the page's attention surfaces are bound. */
 export interface AttentionOptions {
-  /** Put a dot in the color of the status onto the page's own icon, in every
-   *  `link[rel~="icon"]`. It takes an SVG among them, and no other file. */
-  readonly icons: boolean;
+  /** Swap every `link[rel~="icon"]` href to the reported variant: the `favicon`
+   *  token of the filename gains `-<icon>` (`/favicon.svg` becomes
+   *  `/favicon-input.svg`, `/favicon-32x32.png` becomes `/favicon-input-32x32.png`),
+   *  so the consumer serves one file per variant it reports; a link whose filename
+   *  does not start with `favicon` is left alone. Off by default because the
+   *  variants are the consumer's own assets. With `"drawn"` no such file is needed: a
+   *  dot in the color of the status is drawn onto the page's own SVG icon. */
+  readonly icons: boolean | "drawn";
 }
 
 /** What wants the user across the page, as one feature reports it. */
@@ -266,9 +271,9 @@ export interface AttentionState {
   /** How many sessions want the user: the document title's `(N) ` prefix and the
    *  installed app's badge number. 0 clears both. */
   readonly count: number;
-  /** The most pressing of them, which colors the dot on the page's icon, or null for
-   *  the icon as it is. Applied only under `AttentionOptions.icons`. */
-  readonly icon: "input" | "done" | "alert" | null;
+  /** The icon variant for the most pressing of them, or null for the page's own
+   *  icon. Applied only under `AttentionOptions.icons`. */
+  readonly icon: string | null;
 }
 
 /** Renders an attention state onto the document. */

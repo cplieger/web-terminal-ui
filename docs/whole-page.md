@@ -41,7 +41,7 @@ The module imports its stylesheet, so your bundler has to read CSS and copy the 
 
 It has tabs, split view, the [settings menu](settings-menu.md), a dot on the icon of the browser tab [when a terminal wants you](tabs.md#cues-outside-the-page), toasts at the top of the window, the announcements for a screen reader, and a loading screen until the first terminal is drawn. The name of your app is the page's heading for a screen reader, and the terminal is its main part.
 
-Put these two lines into the `head` of your page:
+Put these lines into the `head` of your page:
 
 ```html
 <meta
@@ -52,9 +52,14 @@ Put these two lines into the `head` of your page:
   name="color-scheme"
   content="dark"
 />
+<link
+  rel="icon"
+  type="image/svg+xml"
+  href="/icon.svg"
+/>
 ```
 
-The first keeps the prompt above the keyboard of an Android phone. The second keeps the window dark until the stylesheet is there.
+The first keeps the prompt above the keyboard of an Android phone. The second keeps the window dark until the stylesheet is there. The third is your own icon. The page puts its dot onto it, which it can do with an SVG only.
 
 ## The options
 

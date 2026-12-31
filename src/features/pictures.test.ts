@@ -112,7 +112,8 @@ describe("what goes to the server", () => {
 
   it("is nothing at all when one of them is larger than the server takes", async () => {
     const { size: bytes } = await png();
-    expect(await store([await png()], { maxBytes: bytes - 1 })).toEqual({
+    const small = new Blob(["x"], { type: "image/png" });
+    expect(await store([small, await png()], { maxBytes: bytes - 1 })).toEqual({
       ok: false,
       tooLarge: true,
     });

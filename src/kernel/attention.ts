@@ -13,7 +13,7 @@ export interface AttentionSinks {
   /** Set the mark the document title starts with, or clear it with "". */
   setTitleMark: (text: string) => void;
   setBadge?: ((count: number) => void) | undefined;
-  setIcon?: ((icon: AttentionState["icon"]) => void) | undefined;
+  setIcon?: ((variant: string | null) => void) | undefined;
 }
 
 /** The reporter plus its release. */
@@ -27,6 +27,19 @@ export interface AttentionSurface extends AttentionReporter {
  *  chat client uses, so it needs no legend. */
 export function titleMarkFor(count: number): string {
   return count > 0 ? `(${String(count)}) ` : "";
+}
+
+/** iconVariantHref rewrites an icon URL to its variant: the `favicon` token of
+ *  the filename gains `-<variant>`, keeping the extension so each link keeps its
+ *  own format. Null for a filename that does not start with `favicon`, which
+ *  leaves that link alone rather than pointing it at a 404. */
+export function iconVariantHref(href: string, variant: string): string | null {
+  const match = /(^|\/)favicon(?=[-.])/.exec(href);
+  if (!match) {
+    return null;
+  }
+  const at = match.index + match[0].length;
+  return `${href.slice(0, at)}-${variant}${href.slice(at)}`;
 }
 
 /** Render reports onto `sinks`. The title and icon are change-gated: the title is
@@ -122,11 +135,12 @@ export function createAttention(sinks: AttentionSinks, win: Window): AttentionSu
   };
 }
 
-const ICON_COLORS = {
-  input: "--status-input",
-  done: "--status-done",
-  alert: "--status-failed",
-} as const satisfies Record<string, PublicThemeToken>;
+/** The colors of the dot, by the names that the icon files have. */
+const ICON_COLORS = new Map<string, PublicThemeToken>([
+  ["input", "--status-input"],
+  ["done", "--status-done"],
+  ["alert", "--status-failed"],
+]);
 
 /** Bind the sinks to the browser realm of `root`, the terminal's element. Every capability decision is made
  *  HERE, once, so the render never probes. */
@@ -135,11 +149,12 @@ export function browserAttentionSinks(
   opts: AttentionOptions,
   root: HTMLElement,
 ): AttentionSinks {
+  const doc = root.ownerDocument;
   const sinks: AttentionSinks = { setTitleMark };
 
   // Read through `unknown` because the Badging API is absent on most browsers
   // and exists only on an installed app's icon.
-  const nav: unknown = root.ownerDocument.defaultView?.navigator;
+  const nav: unknown = doc.defaultView?.navigator;
   const setAppBadge = (nav as { setAppBadge?: unknown } | undefined)?.setAppBadge;
   const clearAppBadge = (nav as { clearAppBadge?: unknown } | undefined)?.clearAppBadge;
   if (typeof setAppBadge === "function") {
@@ -162,13 +177,40 @@ export function browserAttentionSinks(
     };
   }
 
-  const paint = opts.icons ? statusIcon(root.ownerDocument) : undefined;
-  if (paint !== undefined) {
-    sinks.setIcon = (icon): void => {
-      // The colors are read when they are needed, since an app can change its theme.
-      const styles = root.ownerDocument.defaultView?.getComputedStyle(root);
-      paint(icon === null ? null : (styles?.getPropertyValue(ICON_COLORS[icon]).trim() ?? null));
-    };
+  if (opts.icons === "drawn") {
+    const paint = statusIcon(doc);
+    if (paint !== undefined) {
+      sinks.setIcon = (variant): void => {
+        const token = variant === null ? undefined : ICON_COLORS.get(variant);
+        // Read when it is needed, since an app can change its theme.
+        const styles = doc.defaultView?.getComputedStyle(root);
+        paint(token === undefined ? null : (styles?.getPropertyValue(token).trim() ?? null));
+      };
+    }
+  } else if (opts.icons) {
+    // Every icon link, because which one a browser picks differs (Chrome prefers
+    // the SVG). `rel~="icon"` deliberately skips apple-touch-icon: the OS caches
+    // it at install time, so a swap cannot reach it.
+    const links = [...doc.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]')];
+    const originals = new Map<HTMLLinkElement, string>();
+    for (const link of links) {
+      originals.set(link, link.getAttribute("href") ?? "");
+    }
+    if (links.length > 0) {
+      sinks.setIcon = (variant): void => {
+        for (const link of links) {
+          const original = originals.get(link) ?? "";
+          if (variant === null) {
+            link.setAttribute("href", original);
+            continue;
+          }
+          const next = iconVariantHref(original, variant);
+          if (next !== null) {
+            link.setAttribute("href", next);
+          }
+        }
+      };
+    }
   }
 
   return sinks;

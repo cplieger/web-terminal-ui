@@ -106,7 +106,8 @@ function picturesOf(options: PagePictures, client: PageServer["client"] = {}): P
     throw new Error(`web-terminal-ui: pictures: the app's API has no "${call}"`);
   }
   const store: StorePicture = async (picture, signal) => {
-    const answer = await (add as PictureCall)(
+    const answer = await (add as PictureCall).call(
+      client,
       { body: picture, bodyType: picture.type },
       { signal },
     );
@@ -217,7 +218,7 @@ export function start(
   return createTerminal(made?.main ?? target, {
     features: () =>
       buildTabbed(agents === true, {
-        attentionIcons: true,
+        attentionIcons: "drawn",
         settings: settingsMenu({ sections: account?.sections ?? [] }),
         ...(programCopy === undefined ? {} : { programCopy }),
         ...(options.pictures === undefined
