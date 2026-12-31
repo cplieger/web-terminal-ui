@@ -71,7 +71,7 @@ export interface PageAccount {
  *  when a sign-in has ended. */
 function terminalsOf(
   { client, lists, account }: PageServer,
-  mayKeep: (may: boolean) => void,
+  mayKeepLines: (may: boolean) => void,
 ): TerminalServer | undefined {
   const hasTerminals = typeof client["terminalsAll"] === "function";
   if (!hasTerminals && account === undefined) {
@@ -80,19 +80,10 @@ function terminalsOf(
   if (!hasTerminals || lists === undefined) {
     throw new Error("web-terminal-ui: the app's API has no terminals, or no live lists");
   }
-  const calls = client as unknown as TerminalServer["calls"];
   return {
-    calls: {
-      ...calls,
-      async terminalsAll(o) {
-        const answer = await calls.terminalsAll(o);
-        if (answer.ok && !answer.data.restoring) {
-          mayKeep(answer.data.kept_in_browser !== false);
-        }
-        return answer;
-      },
-    },
+    calls: client as unknown as TerminalServer["calls"],
     lists,
+    mayKeepLines,
     ...(account === undefined ? {} : { signedOut: account.ended }),
   };
 }

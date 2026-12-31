@@ -27,8 +27,8 @@ export interface TerminalRows {
   readonly restoring: boolean;
   /** How many terminals the server keeps at once; 0 or absent is no limit. */
   readonly limit?: number;
-  /** `false` where no page may keep a terminal's lines in the browser. The whole page (`start`)
-   *  obeys it. */
+  /** `false` where no page may keep a terminal's lines in the browser. See
+   *  `TerminalServer.mayKeepLines`. */
   readonly kept_in_browser?: boolean;
   /** What the server waits for while it can open none: `starting`, `installing`, `retrying`,
    *  or `failed`, which does not end by waiting. */
@@ -128,4 +128,8 @@ export interface TerminalServer {
    *  over. Cover the page, sign the person in, and resolve: the terminal then connects again.
    *  Without it an ended sign-in looks like a lost connection. */
   readonly signedOut?: () => Promise<void>;
+  /** Called with each list the page takes, before its tabs are drawn: whether the server lets
+   *  a page keep the lines of its terminals in the browser. With a `persistScrollback` of your
+   *  own, save nothing after `false`, and delete what is there. `start` does so by itself. */
+  readonly mayKeepLines?: (may: boolean) => void;
 }

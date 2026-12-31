@@ -27,6 +27,7 @@ createTerminal("#terminal", { features: presetTabbed, server: { calls, lists } }
 - `server` takes the place of `wsPath` and of the session API under `/api/sessions`. It needs the tabs feature, and a terminal without it does not start.
 
 - `signedOut` is for an app where people sign in. The terminal calls it when the server ends a connection because the sign-in is over, and connects again once it resolves. Cover the page and sign the person in there. Without it an ended sign-in looks like a lost connection.
+- `mayKeepLines` is for a page with a [`persistScrollback`](scrollback-persistence.md) of its own. The terminal calls it with each list it takes, and passes `false` when the server does not want lines kept in the browser. Save nothing from then on, and delete what is there. [The whole page](whole-page.md) does so by itself.
 
 This package imports neither the client's transport nor `@cplieger/httpwire`. It only describes the shape of what you hand it, so TypeScript tells you at your build when the two do not fit.
 
