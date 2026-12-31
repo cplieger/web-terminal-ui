@@ -135,17 +135,18 @@ describe("a page over a server with its own API", () => {
     await until(() => shown(ctx(), "left") !== null);
   });
 
-  it("does not wait for a server that somebody has to repair", async () => {
-    server.notReady = "failed";
+  it.each([
+    ["failed", "Server could not get ready for terminals. Its log says why"],
+    ["settings", "Look at the settings first. No terminal starts before that"],
+  ])("does not wait for a server whose %s need a person", async (why, words) => {
+    server.notReady = why;
     const { surfaces } = await open();
     await until(() => surfaces.toastMessages().length > 0);
     await tick();
     const asked = server.calls.filter((c) => c === "create").length;
     await new Promise((over) => setTimeout(over, 600));
     expect(server.calls.filter((c) => c === "create")).toHaveLength(asked);
-    expect(surfaces.toastMessages()).toEqual([
-      "Could not open a terminal. Server could not get ready for terminals. Its log says why",
-    ]);
+    expect(surfaces.toastMessages()).toEqual([`Could not open a terminal. ${words}`]);
   });
 
   it("says why the saved terminals are not back yet, each time it is another reason", async () => {
