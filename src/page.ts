@@ -13,12 +13,12 @@ import "../css/bundles/page.css";
 
 import { announce, installAnnouncer } from "@cplieger/ui/announce";
 import { toast } from "@cplieger/ui/toast";
-import { pictures, type PicturesOptions } from "./features/pictures.js";
+import { pictures, type PicturesOptions, type StorePicture } from "./features/pictures.js";
 import { settingsMenu, type SettingsSection } from "./features/settings-menu.js";
 import { hideVisually } from "./kernel/a11y.js";
 import { createTerminal } from "./kernel/kernel.js";
 import { clearLocalScrollback, localScrollbackStorage } from "./kernel/scrollback-storage.js";
-import type { TerminalServer } from "./kernel/server.js";
+import type { CallOptions, ServerAnswer, TerminalServer } from "./kernel/server.js";
 import { LOADING_OVERLAY_CLASSES, type PublicThemeToken } from "./kernel/style-contract.js";
 import type { CreateTerminalOptions, TerminalHandle } from "./kernel/types.js";
 import { buildTabbed } from "./presets/tabbed.js";
@@ -30,8 +30,6 @@ export interface PageOptions {
   /** Every tab runs a program that reports what it is doing, as an agent does, so each tab
    *  shows its activity dot from the start. */
   readonly agents?: boolean;
-  /** The page serves the status variants of its icons; `docs/tabs.md` names the files. */
-  readonly attentionIcons?: boolean;
   /** Keep the last lines of each terminal in this browser, for the next load of the page.
    *  Without it nothing is kept, and what an earlier load kept is deleted. The end of a
    *  sign-in deletes it too. */
@@ -39,10 +37,15 @@ export interface PageOptions {
   /** Whether a program may write to the clipboard, true by default; see `docs/input.md`. */
   readonly programCopy?: boolean;
   /** Where a pasted picture goes. Without it only text is pasted. */
-  readonly pictures?: PicturesOptions;
+  readonly pictures?: PagePictures;
   /** The app's colors. The accent also colors the loading screen. */
   readonly theme?: Readonly<Partial<Record<PublicThemeToken, string>>>;
 }
+
+/** Where a pasted picture goes: `store` is an address, or `call` the function of the app's
+ *  client for a call that takes the picture as its body and answers its `path`. */
+export type PagePictures = Omit<PicturesOptions, "store"> &
+  ({ readonly store: string } | { readonly call: string });
 
 /** The app's own API, in place of `/ws` and `/api/sessions`. An app built with
  *  `@cplieger/pages` hands it over by itself. */
@@ -86,6 +89,37 @@ function terminalsOf(
     mayKeepLines,
     ...(account === undefined ? {} : { signedOut: account.ended }),
   };
+}
+
+type PictureCall = (
+  args: { readonly body: Blob; readonly bodyType: string },
+  options: CallOptions,
+) => Promise<ServerAnswer<{ readonly path: string }>>;
+
+function picturesOf(
+  options: PagePictures,
+  client: PageServer["client"],
+  isAway: () => boolean,
+): PicturesOptions {
+  if ("store" in options) {
+    return options;
+  }
+  const { call, ...rest } = options;
+  const add = Object.hasOwn(client, call) ? client[call] : undefined;
+  if (typeof add !== "function") {
+    throw new Error(`web-terminal-ui: pictures: the app's API has no "${call}"`);
+  }
+  // A paste belongs to the sign-in in which it was made: once that has ended, no picture
+  // follows and no path is typed.
+  const store: StorePicture = async (picture, signal) => {
+    const args = { body: picture, bodyType: picture.type };
+    const answer = isAway() ? null : await (add as PictureCall).call(client, args, { signal });
+    if (answer === null || isAway()) {
+      return { status: 401 };
+    }
+    return answer.ok ? answer.data : { status: answer.status };
+  };
+  return { ...rest, store };
 }
 
 /** The handle of a message that nobody may see. */
@@ -158,7 +192,7 @@ export function start(
   options: PageOptions,
   server?: PageServer,
 ): TerminalHandle {
-  const { name, agents, attentionIcons, persistScrollback, programCopy, theme = {} } = options;
+  const { name, agents, persistScrollback, programCopy, theme = {} } = options;
   const root = typeof target === "string" ? document.querySelector<HTMLElement>(target) : target;
   // With a terminal in it already, `createTerminal` refuses, and nothing is touched before.
   const free = root?.querySelector(".wt-root") === null;
@@ -190,10 +224,12 @@ export function start(
   return createTerminal(made?.main ?? target, {
     features: () =>
       buildTabbed(agents === true, {
-        attentionIcons: attentionIcons === true,
+        attentionIcons: "drawn",
         settings: settingsMenu({ sections: account?.sections ?? [] }),
         ...(programCopy === undefined ? {} : { programCopy }),
-        ...(options.pictures === undefined ? {} : { pictures: pictures(options.pictures) }),
+        ...(options.pictures === undefined
+          ? {}
+          : { pictures: pictures(picturesOf(options.pictures, server?.client ?? {}, isAway)) }),
       }),
     split: true,
     announce: (...words) => {

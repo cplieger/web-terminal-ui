@@ -200,8 +200,10 @@ export interface TabsOptions {
    *  `favicon`, variants with `-input`, `-done` and `-alert` inserted after that
    *  token must be served (`/favicon-32x32.png` needs `/favicon-input-32x32.png`),
    *  and a missing one is a blank tab icon. Safari ignores later icon changes; the
-   *  title count is not gated on this, so nothing is lost there. */
-  attentionIcons?: boolean;
+   *  title count is not gated on this, so nothing is lost there. `"drawn"` needs no
+   *  such file: a dot in the color of the status is drawn onto the page's own icon,
+   *  where that is an SVG. */
+  attentionIcons?: boolean | "drawn";
   /** The settingsMenu feature value: both bars then end with a button that opens it. */
   settings?: TerminalFeature<SettingsMenuApi>;
 }
@@ -822,7 +824,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       );
       let warnedSeen = false;
       // Painted only by the commit, from layoutFor's indicators.
-      const attention = ctx.shell.attention({ icons: opts.attentionIcons === true });
+      const attention = ctx.shell.attention({ icons: opts.attentionIcons ?? false });
 
       // visibilityState, not document.hasFocus(), which is false for a
       // visible-but-unfocused window where the terminal IS on screen.

@@ -261,8 +261,9 @@ export interface AttentionOptions {
    *  `/favicon-input.svg`, `/favicon-32x32.png` becomes `/favicon-input-32x32.png`),
    *  so the consumer serves one file per variant it reports; a link whose filename
    *  does not start with `favicon` is left alone. Off by default because the
-   *  variants are the consumer's own assets. */
-  readonly icons: boolean;
+   *  variants are the consumer's own assets. With `"drawn"` no such file is needed: a
+   *  dot in the color of the status is drawn onto the page's own SVG icon. */
+  readonly icons: boolean | "drawn";
 }
 
 /** What wants the user across the page, as one feature reports it. */

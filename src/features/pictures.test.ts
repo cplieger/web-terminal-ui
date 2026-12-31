@@ -4,12 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vite
 import type { FeatureInstance, TerminalContext } from "../kernel/types.js";
 import { mountTerminal } from "../test-helpers/mount.js";
 import { clipboard, type ClipboardApi } from "./clipboard.js";
-import { pictures } from "./pictures.js";
+import { pictures, type StorePicture } from "./pictures.js";
 
 const FOLDER = "/srv/pictures";
 const PATH = `${FOLDER}/pasted-2026-08-15T08-42-11.png`;
 const taker = (more: { maxFiles?: number; maxBytes?: number } = {}): ReturnType<typeof pictures> =>
-  pictures({ url: "/api/pictures", folder: FOLDER, ...more });
+  pictures({ store: "/api/pictures", folder: FOLDER, ...more });
 
 async function png(width = 8, height = 8): Promise<Blob> {
   const canvas = new OffscreenCanvas(width, height);
@@ -21,19 +21,15 @@ async function size(blob: Blob | undefined): Promise<[number, number]> {
   const bitmap = await createImageBitmap(blob ?? new Blob());
   return [bitmap.width, bitmap.height];
 }
-const stored = (paths: readonly string[]): Response => Response.json({ uploaded: paths });
+const stored = (path: string): Response => Response.json({ path });
 
 type Fetch = Mock<(url: string, init: RequestInit) => Promise<Response>>;
 let fetched: Fetch;
-/** The files of the only request. */
-function sent(): File[] {
-  expect(fetched).toHaveBeenCalledTimes(1);
-  const body = fetched.mock.calls[0]?.[1].body;
-  return body instanceof FormData ? (body.getAll("files") as File[]) : [];
-}
+/** The picture of each request. */
+const sent = (): Blob[] => fetched.mock.calls.map(([, { body }]) => body as Blob);
 
 beforeEach(() => {
-  fetched = vi.fn(() => Promise.resolve(stored([PATH])));
+  fetched = vi.fn(() => Promise.resolve(stored(PATH)));
   vi.stubGlobal("fetch", fetched);
 });
 afterEach(() => {
@@ -48,23 +44,58 @@ describe("what goes to the server", () => {
   ): ReturnType<ReturnType<typeof taker>["store"]> =>
     taker(more).store(found, new AbortController().signal);
 
-  it("is one request with every picture, named by the time and its number", async () => {
-    vi.useFakeTimers({ now: new Date("2026-08-15T08:42:11.123Z"), toFake: ["Date"] });
-    fetched.mockResolvedValue(stored([PATH, PATH.replace(".png", "-2.jpg")]));
+  it("is a request for each picture, in the order of the paste", async () => {
+    const second = PATH.replace(".png", "-2.jpg");
     const broken = new Blob(["x"], { type: "image/jpeg" });
-
-    expect(await store([await png(), broken])).toEqual({
-      ok: true,
-      paths: [PATH, PATH.replace(".png", "-2.jpg")],
+    let open = 0;
+    fetched.mockImplementation(async (_, { body }) => {
+      open++;
+      expect(open).toBe(1);
+      await settled();
+      open--;
+      return stored((body as Blob).type === "image/jpeg" ? second : PATH);
     });
 
-    expect(sent().map(({ name, type }) => [name, type])).toEqual([
-      ["pasted-2026-08-15T08-42-11.png", "image/png"],
-      ["pasted-2026-08-15T08-42-11-2.jpg", "image/jpeg"],
+    expect(await store([await png(), broken])).toEqual({ ok: true, paths: [PATH, second] });
+
+    expect(fetched.mock.calls.map(([url, { method, headers }]) => [url, method, headers])).toEqual([
+      ["/api/pictures", "POST", { "Content-Type": "image/png" }],
+      ["/api/pictures", "POST", { "Content-Type": "image/jpeg" }],
     ]);
-    expect(fetched.mock.calls[0]?.[0]).toBe("/api/pictures");
-    expect(fetched.mock.calls[0]?.[1].method).toBe("POST");
-    vi.useRealTimers();
+  });
+
+  it("goes to a function of the app where it names one", async () => {
+    const store = vi.fn<StorePicture>();
+    store.mockResolvedValueOnce({ path: PATH });
+    store.mockResolvedValueOnce({ status: 413 });
+    const picture = await png();
+    const own = pictures({ store, folder: FOLDER });
+    const { signal } = new AbortController();
+    expect(await own.store([picture], signal)).toEqual({ ok: true, paths: [PATH] });
+    expect(store.mock.calls[0]?.[0]).toBe(picture);
+    expect(await own.store([picture], signal)).toEqual({ ok: false, tooLarge: true });
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it("sends no other picture once the terminal is gone", async () => {
+    const life = new AbortController();
+    const store = vi.fn<StorePicture>(() => {
+      life.abort();
+      return Promise.resolve({ path: PATH });
+    });
+    const own = pictures({ store, folder: FOLDER });
+    await own.store([await png(), await png()], life.signal);
+    expect(store).toHaveBeenCalledOnce();
+  });
+
+  it("ends with the first picture that is not stored", async () => {
+    fetched.mockResolvedValueOnce(stored(PATH));
+    fetched.mockResolvedValueOnce(new Response("{}", { status: 413 }));
+    expect(await store([await png(), await png(), await png()])).toEqual({
+      ok: false,
+      tooLarge: true,
+    });
+    expect(fetched).toHaveBeenCalledTimes(2);
   });
 
   it("is a picture of at most 2000 pixels on its longest edge", async () => {
@@ -90,17 +121,21 @@ describe("what goes to the server", () => {
     expect(fetched).not.toHaveBeenCalled();
   });
 
-  it("is nothing at all when they are larger than the server takes", async () => {
+  it("is nothing at all when one of them is larger than the server takes", async () => {
     const { size: bytes } = await png();
-    expect(await store([await png()], { maxBytes: bytes })).toEqual({ ok: false, tooLarge: true });
+    const small = new Blob(["x"], { type: "image/png" });
+    expect(await store([small, await png()], { maxBytes: bytes - 1 })).toEqual({
+      ok: false,
+      tooLarge: true,
+    });
     expect(fetched).not.toHaveBeenCalled();
-    expect(await store([await png()], { maxBytes: bytes + 2048 })).toMatchObject({ ok: true });
+    expect(await store([await png()], { maxBytes: bytes })).toMatchObject({ ok: true });
   });
 
   it.each(["", "pictures", "/", "/srv/", "/srv/../etc", "/my pictures", "/srv\n", "/srv/$(id)"])(
     "refuses %j as the folder",
     (folder) => {
-      expect(() => pictures({ url: "/x", folder })).toThrow(/no absolute path/);
+      expect(() => pictures({ store: "/x", folder })).toThrow(/no absolute path/);
     },
   );
 });
@@ -279,7 +314,7 @@ describe("a paste of the browser", () => {
     ["nothing", () => Promise.reject(new TypeError("offline")), "Image upload failed"],
     ["null", () => Promise.resolve(Response.json(null)), "Image upload failed"],
     ["no JSON", () => Promise.resolve(new Response("<html>")), "Image upload failed"],
-    ["a path too many", () => Promise.resolve(stored([PATH, PATH])), "Image upload failed"],
+    ["paths", () => Promise.resolve(Response.json({ path: [PATH] })), "Image upload failed"],
     ...[
       "\u001b[2J",
       "/etc/passwd",
@@ -292,7 +327,7 @@ describe("a paste of the browser", () => {
       `${FOLDER}s/a.png`,
     ].map((path): [string, () => Promise<Response>, string] => [
       `the path ${JSON.stringify(path)}`,
-      () => Promise.resolve(stored([path])),
+      () => Promise.resolve(stored(path)),
       "Image upload failed",
     ]),
   ] as readonly [string, () => Promise<Response>, string][])(
@@ -315,7 +350,9 @@ describe("a paste of the browser", () => {
     one.release();
     one = pane({ maxFiles: 2 });
     const paths = [PATH, PATH.replace(".png", "-2.png")];
-    fetched.mockResolvedValue(stored(paths));
+    for (const path of paths) {
+      fetched.mockResolvedValueOnce(stored(path));
+    }
     one.input.dispatchEvent(pasteEvent(await Promise.all(Array.from({ length: count }, file))));
     await vi.waitFor(() => {
       expect(one.send).toHaveBeenCalledTimes(1);
@@ -336,13 +373,43 @@ describe("a paste of the browser", () => {
       expect(fetched).toHaveBeenCalledTimes(1);
     });
     change(one);
-    resolve(stored([PATH]));
+    resolve(stored(PATH));
     await vi.waitFor(() => {
       expect(one.toast).toHaveBeenCalledExactlyOnceWith(
         "Image uploaded but not inserted: the terminal changed",
         undefined,
         "warning",
       );
+    });
+    expect(one.send).not.toHaveBeenCalled();
+  });
+
+  it("types nothing where no picture is taken", async () => {
+    one.release();
+    one = pane({ maxFiles: 0 });
+    one.input.dispatchEvent(pasteEvent([await file()]));
+    await vi.waitFor(() => {
+      expect(one.toast).toHaveBeenCalledExactlyOnceWith(
+        "Skipped 1 image: over 0 at once",
+        undefined,
+        "warning",
+      );
+    });
+    expect(one.send).not.toHaveBeenCalled();
+  });
+
+  it("types nothing into a tab that was opened meanwhile", async () => {
+    one.session.id = null;
+    const { promise, resolve } = Promise.withResolvers<Response>();
+    fetched.mockReturnValue(promise);
+    one.input.dispatchEvent(pasteEvent([await file()]));
+    await vi.waitFor(() => {
+      expect(fetched).toHaveBeenCalledTimes(1);
+    });
+    one.session.id = "s1";
+    resolve(stored(PATH));
+    await vi.waitFor(() => {
+      expect(one.toast).toHaveBeenCalledOnce();
     });
     expect(one.send).not.toHaveBeenCalled();
   });

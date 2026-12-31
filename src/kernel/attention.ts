@@ -1,3 +1,5 @@
+import { statusIcon } from "./status-icon.js";
+import type { PublicThemeToken } from "./style-contract.js";
 import type { AttentionOptions, AttentionReporter, AttentionState } from "./types.js";
 
 const NO_ATTENTION: AttentionState = { count: 0, icon: null };
@@ -133,13 +135,21 @@ export function createAttention(sinks: AttentionSinks, win: Window): AttentionSu
   };
 }
 
-/** Bind the sinks to `doc`'s browser realm. Every capability decision is made
+/** The colors of the dot, by the names that the icon files have. */
+const ICON_COLORS = new Map<string, PublicThemeToken>([
+  ["input", "--status-input"],
+  ["done", "--status-done"],
+  ["alert", "--status-failed"],
+]);
+
+/** Bind the sinks to the browser realm of `root`, the terminal's element. Every capability decision is made
  *  HERE, once, so the render never probes. */
 export function browserAttentionSinks(
   setTitleMark: (text: string) => void,
   opts: AttentionOptions,
-  doc: Document,
+  root: HTMLElement,
 ): AttentionSinks {
+  const doc = root.ownerDocument;
   const sinks: AttentionSinks = { setTitleMark };
 
   // Read through `unknown` because the Badging API is absent on most browsers
@@ -167,7 +177,17 @@ export function browserAttentionSinks(
     };
   }
 
-  if (opts.icons) {
+  if (opts.icons === "drawn") {
+    const paint = statusIcon(doc);
+    if (paint !== undefined) {
+      sinks.setIcon = (variant): void => {
+        const token = variant === null ? undefined : ICON_COLORS.get(variant);
+        // Read when it is needed, since an app can change its theme.
+        const styles = doc.defaultView?.getComputedStyle(root);
+        paint(token === undefined ? null : (styles?.getPropertyValue(token).trim() ?? null));
+      };
+    }
+  } else if (opts.icons) {
     // Every icon link, because which one a browser picks differs (Chrome prefers
     // the SVG). `rel~="icon"` deliberately skips apple-touch-icon: the OS caches
     // it at install time, so a swap cannot reach it.

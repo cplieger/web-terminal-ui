@@ -99,7 +99,7 @@ export function clipboard(opts: ClipboardOptions = {}): TerminalFeature<Clipboar
       function sameShell(): () => boolean {
         const session = ctx.session.id;
         const shell = shells;
-        return () => (session === null || ctx.session.id === session) && shells === shell;
+        return () => ctx.session.id === session && shells === shell;
       }
 
       const life = new AbortController();
@@ -126,7 +126,9 @@ export function clipboard(opts: ClipboardOptions = {}): TerminalFeature<Clipboar
           return;
         }
         // Typed, not bracketed, and no Enter: the user goes on writing around it.
-        ctx.send(new TextEncoder().encode(`${stored.paths.join(" ")} `));
+        if (stored.paths.length > 0) {
+          ctx.send(new TextEncoder().encode(`${stored.paths.join(" ")} `));
+        }
         const skipped = found.length - taker.maxFiles;
         if (skipped > 0) {
           ctx.toast(

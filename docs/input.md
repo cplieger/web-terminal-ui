@@ -41,22 +41,23 @@ import { pictures } from "@cplieger/web-terminal-ui/features/pictures";
 
 createTerminal("#terminal", {
   features: () =>
-    presetTabbed({ pictures: pictures({ url: "/api/pictures", folder: "/srv/pictures" }) }),
+    presetTabbed({ pictures: pictures({ store: "/api/pictures", folder: "/srv/pictures" }) }),
 });
 ```
 
 It works with the browser's own paste into the terminal, with Ctrl+Shift+V and with Paste of the menu. A paste that holds both a picture and text takes the picture.
 
-Your server gets one `multipart/form-data` POST at `url` with every picture in the field `files`. It stores them directly in `folder` and answers their paths in the same order:
+Your server gets one POST at `store` for each picture, one after the other. The body is the picture, and `Content-Type` is `image/png`, `image/jpeg` or `image/webp`. It stores the picture directly in `folder`, under a name that no other picture there has, and answers the path:
 
 ```json
-{ "uploaded": ["/srv/pictures/pasted-2026-08-15T08-42-11.png"] }
+{ "path": "/srv/pictures/pasted-2026-08-15T08-42-11-2.png" }
 ```
 
-- Each file is a PNG, JPEG or WebP. The page makes a larger one at most 2000 pixels long on its longest edge, unless the browser cannot read it. Its name is the time in UTC, and the later pictures of one paste end in `-2`, `-3` and so on. Check the name and the size on your server all the same, because a script can send anything to that address.
-- `maxFiles` is how many pictures of one paste are sent, 25 by default. A toast says how many were left out. `maxBytes` is the largest request your server takes, 256 MiB by default.
-- The page types only a path that is directly in `folder` and holds nothing but letters, digits and `. _ -`, since a shell reads it.
-- A toast says "Image too large to paste" for a 413 and for a paste over `maxBytes`, and "Image upload failed" for every other failure. When another tab is on screen by the time the picture is stored, or the shell has started again, nothing is typed and a toast says so. All of them carry `"warning"`.
+- `store` can be a function instead. It gets the picture as a `Blob` and an `AbortSignal`, and answers `{ path }`, or `{ status }` with the HTTP status of the refusal.
+- The page makes a picture at most 2000 pixels long on its longest edge, unless the browser cannot read it. Check the type and the size on your server all the same, because a script can send anything to that address.
+- `maxFiles` is how many pictures of one paste are sent, 25 by default. A toast says how many were left out. `maxBytes` is the largest picture your server takes, 256 MiB by default.
+- The page types only a path that is directly in `folder` and whose name begins with a letter, a digit or `_` and holds nothing else but these, `.` and `-`, since a shell reads it.
+- A toast says "Image too large to paste" for a 413 and for a picture over `maxBytes`, and "Image upload failed" for every other failure. The page then types nothing, and what it had sent of the same paste before stays on your server. When another tab is on screen by the time the picture is stored, or the shell has started again, nothing is typed and a toast says so. All of them carry `"warning"`.
 
 ## Predictive echo
 

@@ -455,7 +455,7 @@ function createShellInto(
           paintTitle();
         },
         options,
-        doc,
+        root,
       ),
       win,
     );

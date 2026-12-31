@@ -3,7 +3,7 @@
 // render paths are exercised without an installed app, a Badging API or icon
 // assets; only the browserAttentionSinks block needs the DOM.
 
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { beforeEach, describe, it, expect, vi, afterEach } from "vitest";
 import {
   browserAttentionSinks,
   createAttention,
@@ -384,7 +384,7 @@ describe("browserAttentionSinks binds the sinks to the real browser", () => {
   // `unstubGlobals: true` restores it.
   it("omits the badge sink when the Badging API is absent", () => {
     vi.stubGlobal("navigator", {});
-    const sinks = browserAttentionSinks(vi.fn(), { icons: false }, document);
+    const sinks = browserAttentionSinks(vi.fn(), { icons: false }, document.body);
     expect(sinks.setBadge).toBeUndefined();
     expect(sinks.setIcon).toBeUndefined();
   });
@@ -395,7 +395,7 @@ describe("browserAttentionSinks binds the sinks to the real browser", () => {
     const setAppBadge = vi.fn(() => Promise.resolve());
     const clearAppBadge = vi.fn(() => Promise.resolve());
     vi.stubGlobal("navigator", { setAppBadge, clearAppBadge });
-    const sinks = browserAttentionSinks(vi.fn(), { icons: false }, document);
+    const sinks = browserAttentionSinks(vi.fn(), { icons: false }, document.body);
     sinks.setBadge?.(4);
     sinks.setBadge?.(0);
     expect(setAppBadge).toHaveBeenCalledExactlyOnceWith(4);
@@ -408,7 +408,7 @@ describe("browserAttentionSinks binds the sinks to the real browser", () => {
     // and a badge that never goes away.
     const setAppBadge = vi.fn(() => Promise.resolve());
     vi.stubGlobal("navigator", { setAppBadge });
-    const sinks = browserAttentionSinks(vi.fn(), { icons: false }, document);
+    const sinks = browserAttentionSinks(vi.fn(), { icons: false }, document.body);
     sinks.setBadge?.(0);
     expect(setAppBadge).toHaveBeenCalledExactlyOnceWith(0);
   });
@@ -419,7 +419,7 @@ describe("browserAttentionSinks binds the sinks to the real browser", () => {
     // as a page fault for a surface the user never asked about.
     const setAppBadge = vi.fn(() => Promise.reject(new Error("unsupported")));
     vi.stubGlobal("navigator", { setAppBadge });
-    const sinks = browserAttentionSinks(vi.fn(), { icons: false }, document);
+    const sinks = browserAttentionSinks(vi.fn(), { icons: false }, document.body);
     expect(() => sinks.setBadge?.(1)).not.toThrow();
     await Promise.resolve();
     await Promise.resolve();
@@ -433,7 +433,7 @@ describe("browserAttentionSinks binds the sinks to the real browser", () => {
       <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
       <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     `;
-    const sinks = browserAttentionSinks(vi.fn(), { icons: true }, document);
+    const sinks = browserAttentionSinks(vi.fn(), { icons: true }, document.body);
     const hrefs = (): string[] =>
       [...document.querySelectorAll("link")].map((l) => l.getAttribute("href") ?? "");
 
@@ -452,12 +452,203 @@ describe("browserAttentionSinks binds the sinks to the real browser", () => {
 
   it("omits the icon sink when the consumer has not opted in", () => {
     document.head.innerHTML = `<link rel="icon" href="/favicon.svg">`;
-    expect(browserAttentionSinks(vi.fn(), { icons: false }, document).setIcon).toBeUndefined();
+    expect(browserAttentionSinks(vi.fn(), { icons: false }, document.body).setIcon).toBeUndefined();
   });
 
   it("omits the icon sink when the page has no icon link to swap", () => {
     document.head.innerHTML = "";
-    expect(browserAttentionSinks(vi.fn(), { icons: true }, document).setIcon).toBeUndefined();
+    expect(browserAttentionSinks(vi.fn(), { icons: true }, document.body).setIcon).toBeUndefined();
+  });
+});
+
+describe("an icon with a dot drawn onto it", () => {
+  const made: string[] = [];
+  /** An icon that the page has loaded, at an address of its own. */
+  function iconOf(svg: string): string {
+    const address = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+    made.push(address);
+    return address;
+  }
+  const svg = (rest: string, attributes = 'viewBox="0 0 32 32"'): string =>
+    `<svg xmlns="http://www.w3.org/2000/svg" ${attributes}>${rest}</svg>`;
+  const BLUE = svg('<rect width="32" height="32" fill="#00f"/>');
+  const link = (href: string, type = "image/svg+xml", rel = "icon"): HTMLLinkElement => {
+    const one = document.createElement("link");
+    one.rel = rel;
+    one.type = type;
+    one.setAttribute("href", href);
+    document.head.append(one);
+    return one;
+  };
+  const isDrawn = async (one: HTMLLinkElement): Promise<void> => {
+    await vi.waitFor(() => {
+      expect(one.href).toMatch(/^data:image\/svg/);
+    });
+  };
+  async function pixelsOf(one: HTMLLinkElement): Promise<(x: number, y: number) => number[]> {
+    const image = new Image();
+    image.src = one.href;
+    await image.decode();
+    const canvas = new OffscreenCanvas(64, 64);
+    const pen = canvas.getContext("2d");
+    pen?.drawImage(image, 0, 0, 64, 64);
+    return (x, y) => [...(pen?.getImageData(x, y, 1, 1).data ?? [])];
+  }
+  let root: HTMLElement;
+  const paint = (icon: string | null): void => {
+    sinks.setIcon?.(icon);
+  };
+  let sinks: AttentionSinks;
+  const bind = (): void => {
+    sinks = browserAttentionSinks(vi.fn(), { icons: "drawn" }, root);
+  };
+  beforeEach(() => {
+    document.head.innerHTML = "";
+    root = document.createElement("div");
+    root.style.setProperty("--status-input", "rgb(200 200 0)");
+    root.style.setProperty("--status-done", "rgb(0 200 0)");
+    root.style.setProperty("--status-failed", "oklch(0.6 0.25 27)");
+    document.body.append(root);
+  });
+  afterEach(() => {
+    root.remove();
+    document.head.innerHTML = "";
+    made.splice(0).forEach((address) => {
+      URL.revokeObjectURL(address);
+    });
+  });
+
+  it("has the color of the status in every link, and is taken away again", async () => {
+    const own = iconOf(BLUE);
+    const all = [link(own), link("/favicon-32x32.png", "image/png")];
+    const home = link("/apple-touch-icon.png", "image/png", "apple-touch-icon");
+    bind();
+    paint("alert");
+    paint("done");
+    for (const one of all) {
+      await isDrawn(one);
+      expect(one.type).toBe("image/svg+xml");
+      const pixel = await pixelsOf(one);
+      expect(pixel(47, 17)).toEqual([0, 200, 0, 255]);
+      expect(pixel(8, 56)).toEqual([0, 0, 255, 255]);
+    }
+    expect(home.getAttribute("href")).toBe("/apple-touch-icon.png");
+    paint(null);
+    expect(all.map((one) => [one.getAttribute("href"), one.type])).toEqual([
+      [own, "image/svg+xml"],
+      ["/favicon-32x32.png", "image/png"],
+    ]);
+  });
+
+  it.each([
+    [
+      "a size and no viewBox",
+      svg('<rect width="512" height="512" fill="#00f"/>', 'width="512" height="512"'),
+    ],
+    [
+      "a size in its style",
+      svg(
+        '<rect width="32" height="32" fill="#00f"/>',
+        'viewBox="0 0 32 32" style="width:512px;height:512px" x="9"',
+      ),
+    ],
+    [
+      "a stylesheet for circles",
+      svg(
+        '<style>circle{fill:#fff;stroke:#fff;stroke-width:9}</style><rect width="32" height="32" fill="#00f"/>',
+      ),
+    ],
+  ])("is whole on an icon with %s", async (_, icon) => {
+    const one = link(iconOf(icon));
+    bind();
+    paint("done");
+    await isDrawn(one);
+    const pixel = await pixelsOf(one);
+    expect(pixel(47, 17)).toEqual([0, 200, 0, 255]);
+    expect(pixel(3, 3)).toEqual([0, 0, 255, 255]);
+    expect(pixel(60, 60)).toEqual([0, 0, 255, 255]);
+    expect(pixel(33, 17)).toEqual([0, 0, 255, 255]);
+  });
+
+  it("keeps a light and a dark icon apart", async () => {
+    const [light, dark] = [link(iconOf(BLUE)), link(iconOf(BLUE.replace("#00f", "#f00")))];
+    bind();
+    paint("input");
+    await isDrawn(dark);
+    expect((await pixelsOf(light))(8, 56)).toEqual([0, 0, 255, 255]);
+    expect((await pixelsOf(dark))(8, 56)).toEqual([255, 0, 0, 255]);
+  });
+
+  it("does not come once nobody is wanted any more", async () => {
+    const own = iconOf(BLUE);
+    const one = link(own);
+    bind();
+    paint("input");
+    paint(null);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(one.getAttribute("href")).toBe(own);
+  });
+
+  it("is not that of another status when the icon cannot be loaded, and comes the next time", async () => {
+    const own = "/icon.svg?v=2";
+    const one = link(own, "");
+    const answers = [new Response(BLUE), new Response("", { status: 502 }), new Response(BLUE)];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(answers.pop())),
+    );
+    bind();
+    paint("done");
+    await isDrawn(one);
+    paint(null);
+    bind();
+    paint("done");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(one.getAttribute("href")).toBe(own);
+    paint("input");
+    await isDrawn(one);
+  });
+
+  it("comes on the icon that can be loaded when another cannot", async () => {
+    const own = iconOf(BLUE);
+    const [good, bad] = [link(own), link("/__none__/dark.svg")];
+    bind();
+    paint("done");
+    await isDrawn(good);
+    expect(bad.getAttribute("href")).toBe("/__none__/dark.svg");
+  });
+
+  it("stays when the load for an earlier one of the same color fails late", async () => {
+    const one = link("/icon.svg");
+    const waiting: ((answer: Response) => void)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>((over) => waiting.push(over))),
+    );
+    bind();
+    paint("input");
+    paint(null);
+    paint("input");
+    waiting[1]?.(new Response(BLUE));
+    await isDrawn(one);
+    waiting[0]?.(new Response("", { status: 502 }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(one.href).toMatch(/^data:/);
+  });
+
+  it("leaves a page alone that has no SVG", () => {
+    link("/favicon.png", "image/png");
+    bind();
+    expect(sinks.setIcon).toBeUndefined();
+  });
+
+  it("stays away where the icon is no SVG after all", async () => {
+    const own = iconOf("<html></html>");
+    const one = link(own);
+    bind();
+    paint("done");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(one.getAttribute("href")).toBe(own);
   });
 });
 
@@ -487,7 +678,7 @@ describe("the surfaces follow the document they were bound to", () => {
     const { doc } = secondDocument();
     doc.head.innerHTML = `<link rel="icon" href="/inner/favicon.svg">`;
 
-    const sinks = browserAttentionSinks(vi.fn(), { icons: true }, doc);
+    const sinks = browserAttentionSinks(vi.fn(), { icons: true }, doc.body);
     sinks.setIcon?.("alert");
 
     expect(doc.querySelector("link")?.getAttribute("href")).toBe("/inner/favicon-alert.svg");
