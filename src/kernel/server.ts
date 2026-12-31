@@ -27,7 +27,8 @@ export interface TerminalRows {
   readonly restoring: boolean;
   /** How many terminals the server keeps at once; 0 or absent is no limit. */
   readonly limit?: number;
-  /** `false` where no page may keep a terminal's lines in the browser. */
+  /** `false` where no page may keep a terminal's lines in the browser. The whole page (`start`)
+   *  obeys it. */
   readonly kept_in_browser?: boolean;
   /** What the server waits for while it can open none: `starting`, `installing`, `retrying`,
    *  or `failed`, which does not end by waiting. */
