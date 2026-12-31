@@ -270,21 +270,64 @@ describe("the page of an app with an API of its own", () => {
     await until(() => connect.mock.calls.length === before + 1);
   });
 
+  const kept = (): string[] => Object.keys(localStorage).filter((k) => k.includes("scrollback"));
+  /** The program writes a line, and the person leaves the page. */
+  const writer = (): ((index: number) => void) => {
+    const store = fake.engine().renderer.boundStore();
+    ackEpoch(store, 1);
+    return (index) => {
+      const lines = [[{ t: `line ${String(index)}`, f: -1, b: -1, a: 0, uc: -1 }]];
+      store.applyScroll({ type: "scroll", firstIndex: index, lines });
+      window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    };
+  };
+
+  it("keeps no lines, and deletes those it has, once the server says so", async () => {
+    const list = { kept_in_browser: true };
+    const reads: (() => Promise<unknown>)[] = [];
+    const own = ownServer({ account: mika() });
+    const lists: PageServer["lists"] = {
+      show(one) {
+        const shown = own.lists!.show(one);
+        reads.push(shown.now);
+        return shown;
+      },
+    };
+    const terminalsAll = (): Promise<unknown> =>
+      (own.client["terminalsAll"] as () => Promise<{ data: object }>)().then((a) => ({
+        ...a,
+        data: { ...a.data, ...list },
+      }));
+    record(
+      start(
+        root,
+        { name: "My terminals", persistScrollback: true },
+        { ...own, client: { ...own.client, terminalsAll }, lists },
+      ),
+    );
+    await until(() => tabs().length === 1);
+    const writeAndLeave = writer();
+    writeAndLeave(0);
+    expect(kept()).toEqual(["cp-person:wt.scrollback.aaaaaaaaaaaaaaaa"]);
+    list.kept_in_browser = false;
+    await Promise.all(reads.map((read) => read()));
+    expect(kept()).toEqual([]);
+    writeAndLeave(1);
+    expect(kept()).toEqual([]);
+    list.kept_in_browser = true;
+    await Promise.all(reads.map((read) => read()));
+    writeAndLeave(2);
+    expect(kept()).toHaveLength(1);
+  });
+
   it("keeps lines and says something only while the person is there", async () => {
     let isAway = false;
     const own = ownServer({ account: mika({ isAway: () => isAway }) });
     localStorage.setItem("wt.scrollback.old", `${String(Date.now())}\n{}`);
     record(start(root, { name: "My terminals", persistScrollback: true }, own));
     await until(() => tabs().length === 1);
-    const kept = (): string[] => Object.keys(localStorage).filter((k) => k.includes("scrollback"));
     expect(kept()).toEqual([]);
-    const store = fake.engine().renderer.boundStore();
-    ackEpoch(store, 1);
-    const writeAndLeave = (index: number): void => {
-      const lines = [[{ t: `line ${String(index)}`, f: -1, b: -1, a: 0, uc: -1 }]];
-      store.applyScroll({ type: "scroll", firstIndex: index, lines });
-      window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
-    };
+    const writeAndLeave = writer();
     isAway = true;
     writeAndLeave(0);
     expect(kept()).toEqual([]);

@@ -69,7 +69,10 @@ export interface PageAccount {
 /** `server` as the terminal takes it, or nothing where the app's API has no terminals: they
  *  are at `/ws` and `/api/sessions` then. With accounts they have to be in the API, which says
  *  when a sign-in has ended. */
-function terminalsOf({ client, lists, account }: PageServer): TerminalServer | undefined {
+function terminalsOf(
+  { client, lists, account }: PageServer,
+  mayKeep: (may: boolean) => void,
+): TerminalServer | undefined {
   const hasTerminals = typeof client["terminalsAll"] === "function";
   if (!hasTerminals && account === undefined) {
     return undefined;
@@ -77,8 +80,18 @@ function terminalsOf({ client, lists, account }: PageServer): TerminalServer | u
   if (!hasTerminals || lists === undefined) {
     throw new Error("web-terminal-ui: the app's API has no terminals, or no live lists");
   }
+  const calls = client as unknown as TerminalServer["calls"];
   return {
-    calls: client as unknown as TerminalServer["calls"],
+    calls: {
+      ...calls,
+      async terminalsAll(o) {
+        const answer = await calls.terminalsAll(o);
+        if (answer.ok && !answer.data.restoring) {
+          mayKeep(answer.data.kept_in_browser !== false);
+        }
+        return answer;
+      },
+    },
     lists,
     ...(account === undefined ? {} : { signedOut: account.ended }),
   };
@@ -164,6 +177,7 @@ export function start(
   const isAway = (): boolean => account?.isAway() === true;
   const own = account === undefined ? {} : { prefix: `${account.keptUnder}wt.scrollback.` };
   const doesKeep = persistScrollback === true;
+  let mayKeep = true;
   if (!doesKeep || account !== undefined) {
     // With accounts, what stands under no person's key is from before there were any.
     clearLocalScrollback();
@@ -173,7 +187,15 @@ export function start(
   }
   installAnnouncer();
   const kept = doesKeep ? localScrollbackStorage(own) : undefined;
-  const terminals = server === undefined ? undefined : terminalsOf(server);
+  const terminals =
+    server === undefined
+      ? undefined
+      : terminalsOf(server, (may) => {
+          mayKeep = may;
+          if (!may) {
+            clearLocalScrollback(own);
+          }
+        });
   return createTerminal(made?.main ?? target, {
     features: () =>
       buildTabbed(agents === true, {
@@ -197,7 +219,7 @@ export function start(
           persistScrollback: {
             ...kept,
             save: (session, entry) => {
-              if (!isAway()) {
+              if (mayKeep && !isAway()) {
                 kept.save(session, entry);
               }
             },
