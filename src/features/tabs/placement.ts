@@ -1722,7 +1722,7 @@ class Folder {
       return NOOP;
     }
     const strip = this.stripAt(t);
-    const pick = strip.find((f) => f.endedAt === null || f.endedAt > t) ?? strip[0] ?? undefined;
+    const pick = strip.find((f) => f.endedAt === null || f.endedAt > t) ?? strip[0];
     if (pick === undefined) {
       return NOOP;
     }

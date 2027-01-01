@@ -836,7 +836,7 @@ export function tabs(opts: TabsOptions = {}): TerminalFeature<TabsApi> {
       // The only writer of the session model besides the commit's own dispatches.
       let model: TabsModel = pageVisibility(createModel({ presumeReports }), pageVisible());
       // The layout the screen shows; `next` while a commit applies it.
-      let committed: Layout = EMPTY_LAYOUT;
+      let committed = EMPTY_LAYOUT;
       let applying: Layout | null = null;
       let pendingCommit: { readonly timer: "frame" | "timeout"; readonly id: number } | null = null;
       // Kernel facts raised while a commit applies its own changes, dispatched
