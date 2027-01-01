@@ -165,6 +165,12 @@ export const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
  *  visible page, a task on a hidden one. */
 export const nextCommit = (): Promise<void> =>
   new Promise((r) => {
+    // Begun in the same task as the commit's own timer, this one ends after it. One begun
+    // in a frame can end before it: browsers hold back a timer set by a chain of timers.
+    if (document.visibilityState === "hidden") {
+      setTimeout(r, 0);
+      return;
+    }
     requestAnimationFrame(() => {
       setTimeout(r, 0);
     });

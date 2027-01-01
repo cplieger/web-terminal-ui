@@ -14,6 +14,7 @@ import { mountTerminal } from "../../test-helpers/mount.js";
 import type { TerminalFeature, TerminalHandle } from "../../kernel/types.js";
 import type { ActivityMonitorApi } from "../activity-monitor.js";
 import { until } from "../../test-helpers/until.js";
+import { nextCommit } from "./test-helpers/split.js";
 
 /** A status event carrying the secondary-activity fields. They are declared here
  *  rather than on the engine's SessionStatus for the reason model.ts's
@@ -61,15 +62,6 @@ function fakeMonitor(): {
       return nextCommit();
     },
   };
-}
-
-/** A server event is painted by the commit in the next animation frame. */
-function nextCommit(): Promise<void> {
-  return new Promise((r) => {
-    requestAnimationFrame(() => {
-      setTimeout(r, 0);
-    });
-  });
 }
 
 let term: TerminalHandle | undefined;

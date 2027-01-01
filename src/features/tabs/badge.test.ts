@@ -10,6 +10,7 @@ import { mountTerminal } from "../../test-helpers/mount.js";
 import type { TerminalFeature, TerminalHandle } from "../../kernel/types.js";
 import type { ActivityMonitorApi } from "../activity-monitor.js";
 import { until } from "../../test-helpers/until.js";
+import { nextCommit } from "./test-helpers/split.js";
 
 interface OsBadge {
   badge: number;
@@ -91,7 +92,7 @@ function fakeMonitor(): {
       for (const cb of [...subs]) {
         cb(s);
       }
-      return nextTask();
+      return nextCommit();
     },
     open: () => {
       for (const cb of [...opens]) {
@@ -158,16 +159,6 @@ afterEach(() => {
   document.title = "";
 });
 
-/** A server or page event is painted by the commit in the next animation
- *  frame, and a re-assert lands on the task after it. */
-function nextTask(): Promise<void> {
-  return new Promise((r) => {
-    requestAnimationFrame(() => {
-      setTimeout(r, 0);
-    });
-  });
-}
-
 async function mount(): Promise<{ root: HTMLElement; monitor: ReturnType<typeof fakeMonitor> }> {
   const monitor = fakeMonitor();
   const root = document.createElement("div");
@@ -223,14 +214,14 @@ describe("the app badge follows the real unread state", () => {
   it("re-asserts on the next read even when the count does not change", async () => {
     const { root } = await stuckAfterRead();
     chip(root, 0).click();
-    await nextTask();
+    await nextCommit();
     expect(os.badge).toBe(0);
   });
 
   it("re-asserts when a fresh cue arrives on the session the user is watching", async () => {
     const { monitor } = await stuckAfterRead();
     await monitor.emit({ id: "s2", status: "input", title: "two", createdAt: "2", statusSeq: 2 });
-    await nextTask();
+    await nextCommit();
     expect(os.badge).toBe(0);
   });
 
@@ -238,7 +229,7 @@ describe("the app badge follows the real unread state", () => {
     await stuckAfterRead();
     setVisibility("hidden");
     setVisibility("visible");
-    await nextTask();
+    await nextCommit();
     expect(os.badge).toBe(0);
   });
 
@@ -250,7 +241,7 @@ describe("the app badge follows the real unread state", () => {
     const writes = os.writes;
 
     setVisibility("visible");
-    await nextTask();
+    await nextCommit();
     expect(os.badge).toBe(0);
     expect(os.writes - writes).toBe(1);
   });
@@ -258,14 +249,14 @@ describe("the app badge follows the real unread state", () => {
   it("re-asserts when the window gains focus", async () => {
     await stuckAfterRead();
     window.dispatchEvent(new Event("focus"));
-    await nextTask();
+    await nextCommit();
     expect(os.badge).toBe(0);
   });
 
   it("re-asserts on pageshow", async () => {
     await stuckAfterRead();
     window.dispatchEvent(new Event("pageshow"));
-    await nextTask();
+    await nextCommit();
     expect(os.badge).toBe(0);
   });
 
@@ -280,7 +271,7 @@ describe("the app badge follows the real unread state", () => {
   it("re-asserts when the tray opens and acknowledges every tab", async () => {
     const { root } = await stuckAfterRead();
     root.querySelector<HTMLElement>(".wt-switcher-switch")?.click();
-    await nextTask();
+    await nextCommit();
     expect(os.badge).toBe(0);
   });
 
@@ -314,7 +305,7 @@ describe("the app badge follows the real unread state", () => {
       statusSeq: 1,
       seenSeq: 1,
     });
-    await nextTask();
+    await nextCommit();
     expect(os.badge).toBe(0);
   });
 
@@ -370,7 +361,7 @@ describe("no seen state is kept in the browser", () => {
     await monitor.emit({ id: "s2", status: "done", title: "two", createdAt: "2", statusSeq: 1 });
     localStorage.setItem("wt-cue-seen/s2", "done");
     window.dispatchEvent(new StorageEvent("storage", { key: "wt-cue-seen/s2" }));
-    await nextTask();
+    await nextCommit();
     expect(os.badge).toBe(1);
     expect(document.title.startsWith("(1) ")).toBe(true);
   });
@@ -409,7 +400,7 @@ describe("a delivered notification closes once its session is read", () => {
     expect(banners.map((b) => [b.tag, b.closed])).toEqual([["s1", false]]);
 
     setVisibility("visible");
-    await nextTask();
+    await nextCommit();
     expect(banners[0]?.closed).toBe(true);
   });
 
