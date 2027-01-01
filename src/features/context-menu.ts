@@ -27,8 +27,8 @@ export interface ContextMenuOptions {
  *  select text; everywhere else cancelling keeps the platform's menu from
  *  appearing beside ours. */
 function isAppleTouchDevice(nav: Navigator): boolean {
-  const ua = nav.userAgent || "";
-  const platform = nav.platform || "";
+  const ua = nav.userAgent;
+  const platform = nav.platform;
   if (/iP(hone|ad|od)/.test(ua) || /iP(hone|ad|od)/.test(platform)) {
     return true;
   }
