@@ -69,7 +69,7 @@
     "minimatch": "^11.0.31"
   },
   "devDependencies": {
-    "@cplieger/httpwire": "1.0.0-dev.127",
+    "@cplieger/httpwire": "1.0.0-dev.142",
     "@cplieger/reactive": "3.0.0-dev.22",
     "@eslint/js": "10.0.1",
     "@stryker-mutator/core": "10.3.0",
